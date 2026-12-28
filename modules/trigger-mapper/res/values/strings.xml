@@ -1,0 +1,3 @@
+<resources>
+    <string name="explanation">Receives key events to map the two Nubia shoulder sensors in selected games. Can perform taps and system navigation. Reads window package changes to select a profile. No network, screen contents or input logs.</string>
+</resources>

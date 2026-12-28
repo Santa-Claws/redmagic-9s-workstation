@@ -23,3 +23,5 @@ After selecting your normal tiro build target in the Android build environment, 
 ## Verify
 
 Check both controls open and that navigation leaves the fan and trigger values unchanged. Search for fan and trigger separately. On a same-version update the existing Settings Intelligence index returned no results for fan. The Nubia controls later became searchable without clearing app data. Individual query terms still need separate checks. Fan Control and the trigger switch both worked. Use [Trigger Check](../trigger-check/) to assess event delivery. Discard the disposable checkout to undo source changes.
+
+The optional **Trigger mappings** row opens the separately installed [Nubia Trigger Mapper](../trigger-mapper/). The dashboard checks for its explicit activity when resumed. This shortcut grants no accessibility capabilities.

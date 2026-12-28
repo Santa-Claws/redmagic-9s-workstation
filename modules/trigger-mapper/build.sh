@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Build a test APK with a disposable self-signed key. No ADB actions.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+: "${ANDROID_JAR:?Set ANDROID_JAR to the absolute path of API 36 android.jar}"
+mkdir -p out
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir "$tmp/classes"
+javac --release 11 -d "$tmp/tests" Bindings.java BindingsTest.java
+java -ea -cp "$tmp/tests" org.redmagicworkstation.triggermapper.BindingsTest
+aapt2 compile --dir res -o "$tmp/res.zip"
+aapt2 link -I "$ANDROID_JAR" --manifest AndroidManifest.xml "$tmp/res.zip" -o "$tmp/app.apk"
+javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" Mapper.java MappingService.java Profile.java Bindings.java
+d8 --min-api 31 --lib "$ANDROID_JAR" --output "$tmp" "$tmp"/classes/org/redmagicworkstation/triggermapper/*.class
+(cd "$tmp" && zip -q app.apk classes.dex)
+zipalign -f 4 "$tmp/app.apk" "$tmp/aligned.apk"
+keytool -genkeypair -alias lab -keyalg RSA -keysize 3072 -validity 365 \
+    -keystore "$tmp/lab.p12" -storepass disposable -dname 'CN=Trigger Mapper Lab'
+apksigner sign --ks "$tmp/lab.p12" --ks-pass pass:disposable \
+    --out "$tmp/test.apk" "$tmp/aligned.apk"
+apksigner verify "$tmp/test.apk"
+aapt2 dump permissions "$tmp/test.apk" > "$tmp/permissions"
+if grep -q 'uses-permission' "$tmp/permissions"; then exit 1; fi
+cp "$tmp/test.apk" out/TriggerMapper.apk

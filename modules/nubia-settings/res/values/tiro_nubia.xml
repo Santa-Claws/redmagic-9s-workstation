@@ -8,4 +8,6 @@
     <string name="tiro_trigger_title">Trigger buttons</string>
     <string name="tiro_trigger_summary">Enable or disable the shoulder triggers</string>
     <string name="tiro_trigger_keywords">Nubia, RedMagic, shoulder buttons, gaming, triggers</string>
+    <string name="tiro_mapper_title">Trigger mappings</string>
+    <string name="tiro_mapper_summary">Open Nubia Trigger Mapper for game profiles and tap targets</string>
 </resources>

@@ -1,0 +1,178 @@
+package org.redmagicworkstation.triggermapper;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.app.KeyguardManager;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import android.view.accessibility.AccessibilityEvent;
+import android.widget.*;
+
+public final class MappingService extends AccessibilityService {
+    static MappingService current;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Bindings bindings = new Bindings();
+    private String pending;
+    private long deadline;
+    private SharedPreferences profile;
+    private FrameLayout editor;
+    private WindowManager wm;
+
+    @Override protected void onServiceConnected() {
+        current = this;
+        wm = getSystemService(WindowManager.class);
+    }
+
+    void arm(String pkg) {
+        pending = pkg;
+        deadline = SystemClock.elapsedRealtime() + 15000;
+    }
+
+    private boolean unlocked() {
+        return getSystemService(PowerManager.class).isInteractive()
+            && !getSystemService(KeyguardManager.class).isDeviceLocked()
+            && !getSystemService(KeyguardManager.class).isKeyguardLocked();
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        String pkg = String.valueOf(event.getPackageName());
+        if (editor != null && pkg.equals(getPackageName())) return;
+        SharedPreferences previous = profile;
+        profile = null;
+        if (event.getDisplayId() == Display.DEFAULT_DISPLAY && unlocked()) {
+            try {
+                if (Profile.allowed(getPackageManager().getApplicationInfo(pkg, 0))) {
+                    SharedPreferences p = Profile.prefs(this, pkg);
+                    if (p.getBoolean("enabled", false)) profile = p;
+                }
+            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
+        }
+        if (previous != profile) closeEditor();
+        if (pkg.equals(pending) && profile != null && SystemClock.elapsedRealtime() < deadline) {
+            pending = null;
+            SharedPreferences target = profile;
+            handler.postDelayed(() -> {
+                if (profile == target && unlocked() && current == this) showEditor(target);
+            }, 650);
+        }
+    }
+
+    @Override protected boolean onKeyEvent(KeyEvent event) {
+        int i = Profile.sensor(event);
+        if (i == -1) return false;
+        if (event.getAction() == KeyEvent.ACTION_UP) return bindings.release(i);
+        if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+        return bindings.down(i, event.getRepeatCount(), () -> perform(i));
+    }
+
+    private boolean perform(int i) {
+        if (editor != null || (pending != null && SystemClock.elapsedRealtime() < deadline)
+                || profile == null || !unlocked() || !profile.getBoolean("enabled", false))
+            return false;
+        switch (profile.getInt("action" + i, 0)) {
+            case 1:
+                Rect r = wm.getCurrentWindowMetrics().getBounds();
+                String key = prefix(r, i);
+                int x = profile.getInt(key + "x", -1), y = profile.getInt(key + "y", -1);
+                if (!r.contains(x, y)) return false;
+                Path point = new Path();
+                point.moveTo(x, y);
+                return dispatchGesture(new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(point, 0, 50)).build(), null, null);
+            case 2: return performGlobalAction(GLOBAL_ACTION_BACK);
+            case 3: return performGlobalAction(GLOBAL_ACTION_HOME);
+            case 4: return true;
+            default: return false;
+        }
+    }
+
+    private String prefix(Rect bounds, int i) {
+        return wm.getDefaultDisplay().getRotation() + "-" + bounds.width() + "x" + bounds.height() + "-" + i;
+    }
+
+    private void showEditor(SharedPreferences p) {
+        closeEditor();
+        FrameLayout layer = new FrameLayout(this);
+        editor = layer;
+        layer.setBackgroundColor(0x44101821);
+        Rect bounds = wm.getCurrentWindowMetrics().getBounds();
+        int size = Math.round(62 * getResources().getDisplayMetrics().density);
+        TextView[] dots = new TextView[2];
+        for (int i = 0; i < 2; i++) {
+            if (p.getInt("action" + i, 0) != 1) continue;
+            String key = prefix(bounds, i);
+            TextView dot = dots[i] = new TextView(this);
+            dot.setText(i == 0 ? "L +" : "R +");
+            dot.setTextSize(19);
+            dot.setGravity(Gravity.CENTER);
+            dot.setTextColor(Color.BLACK);
+            dot.setBackgroundColor(i == 0 ? 0xcc62f3cc : 0xccffaa6b);
+            layer.addView(dot, size, size);
+            dot.setX(p.getInt(key + "x", bounds.width() * (1 + i * 2) / 4) - size / 2);
+            dot.setY(p.getInt(key + "y", bounds.height() / 2) - size / 2);
+            dot.setOnTouchListener((v, e) -> {
+                if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    v.setX(Math.max(0, Math.min(layer.getWidth()-size, e.getRawX()-size/2)));
+                    v.setY(Math.max(0, Math.min(layer.getHeight()-size, e.getRawY()-size/2)));
+                }
+                return true;
+            });
+        }
+        LinearLayout bar = new LinearLayout(this);
+        Button save = new Button(this), cancel = new Button(this);
+        save.setText("Save targets");
+        cancel.setText("Cancel");
+        bar.addView(save);
+        bar.addView(cancel);
+        FrameLayout.LayoutParams box = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        box.topMargin = size;
+        layer.addView(bar, box);
+        cancel.setOnClickListener(v -> closeEditor());
+        save.setOnClickListener(v -> {
+            if (p == profile && unlocked() && bounds.equals(wm.getCurrentWindowMetrics().getBounds())) {
+                SharedPreferences.Editor edit = p.edit();
+                int[] xy = new int[2];
+                for (int i = 0; i < 2; i++) if (dots[i] != null) {
+                    dots[i].getLocationOnScreen(xy);
+                    String key = prefix(bounds, i);
+                    edit.putInt(key + "x", xy[0] + size/2).putInt(key + "y", xy[1] + size/2);
+                }
+                edit.apply();
+            }
+            closeEditor();
+        });
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(-1, -1,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+        params.setFitInsetsTypes(0);
+        wm.addView(layer, params);
+        handler.postDelayed(() -> { if (editor == layer) closeEditor(); }, 45000);
+    }
+
+    private void closeEditor() {
+        if (editor != null) wm.removeView(editor);
+        editor = null;
+    }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        closeEditor();
+    }
+
+    @Override public void onInterrupt() {
+        pending = null;
+        profile = null;
+        closeEditor();
+    }
+
+    @Override public void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        onInterrupt();
+        if (current == this) current = null;
+        super.onDestroy();
+    }
+}
