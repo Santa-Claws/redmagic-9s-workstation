@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <!-- Experimental LineageOS 23.2 platform + OS 11 device/vendor update.
+       Source availability and firmware hashes do not establish bootability. -->
+  <remote name="redmagic-nubia" fetch="https://github.com/nubia-sm8650-devs/" />
+  <project name="android_device_nubia_tiro" path="device/nubia/tiro" remote="redmagic-nubia" revision="6c4a5f2c0f105e4b3eca4c0b32eef8d082337543" upstream="lineage-24.0" />
+  <project name="android_device_nubia_sm8650-common" path="device/nubia/sm8650-common" remote="redmagic-nubia" revision="d542710e64c2682e24a081fa20b74ce59294e539" upstream="lineage-23.2" />
+  <project name="proprietary_vendor_nubia_tiro" path="vendor/nubia/tiro" remote="redmagic-nubia" revision="a6f864b31d53c07232dc0fa696b2461df30bed9f" upstream="lineage-24.0" />
+  <project name="proprietary_vendor_nubia_sm8650-common" path="vendor/nubia/sm8650-common" remote="redmagic-nubia" revision="a836e2ef5f17c740f6bef9411a0bed6996626c11" upstream="lineage-23.2" />
+  <project name="android_kernel_nubia_sm8650" path="kernel/nubia/sm8650" remote="redmagic-nubia" revision="e29c60a9a80dda940bd418e3d1773d10c2815fa0" upstream="lineage-23.2" />
+  <project name="android_kernel_nubia_sm8650-devicetrees" path="kernel/nubia/sm8650-devicetrees" remote="redmagic-nubia" revision="5e29b7e2f2944c6fa96a9f6ddc82615de1abc8fc" upstream="lineage-23.2" />
+  <project name="android_kernel_nubia_sm8650-modules" path="kernel/nubia/sm8650-modules" remote="redmagic-nubia" revision="de2b5e344fece7499fae8d7a2f445666fa2a85fc" upstream="lineage-23.2" />
+</manifest>

@@ -1,0 +1,8 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -eu
+cd "$HOME/rm9s-lab"
+f=$(mktemp)
+trap 'unlink "$f"' EXIT
+echo "127.0.0.1 localhost" > "$f"
+curl -4fsSI -o /dev/null -w '%{remote_ip} cdn.alpinelinux.org\n' https://cdn.alpinelinux.org/v3.25/main/aarch64/APKINDEX.tar.gz >> "$f"
+env -u LD_PRELOAD proot -r alpine -w /root -b "$f:/etc/hosts" /usr/bin/env -i PATH=/bin:/sbin:/usr/bin:/usr/sbin HOME=/root /sbin/apk "$@"

@@ -1,0 +1,5 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -eu
+cd "$HOME/rm9s-lab"
+if [ "$#" = 0 ]; then set -- /bin/sh; fi
+exec env -u LD_PRELOAD proot -r alpine -w /root /usr/bin/env -i PATH=/bin:/usr/bin:/sbin:/usr/sbin HOME=/root TERM=xterm-256color "$@"

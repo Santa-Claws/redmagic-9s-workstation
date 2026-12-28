@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:settings="http://schemas.android.com/apk/res-auto"
+    android:title="@string/tiro_nubia_title"
+    android:key="tiro_nubia_dashboard">
+
+    <Preference
+        android:key="tiro_nubia_fan"
+        android:title="@string/tiro_fan_title"
+        android:summary="@string/tiro_fan_summary"
+        android:icon="@drawable/ic_tiro_fan"
+        settings:keywords="@string/tiro_fan_keywords">
+        <intent android:action="org.lineageos.settings.FAN_SETTINGS"
+            android:targetPackage="org.lineageos.settings"
+            android:targetClass="org.lineageos.settings.fan.FanActivity" />
+    </Preference>
+
+    <Preference
+        android:key="tiro_nubia_triggers"
+        android:title="@string/tiro_trigger_title"
+        android:summary="@string/tiro_trigger_summary"
+        android:icon="@drawable/ic_tiro_triggers"
+        settings:keywords="@string/tiro_trigger_keywords">
+        <intent android:action="org.lineageos.settings.TRIGGER_SETTINGS"
+            android:targetPackage="org.lineageos.settings"
+            android:targetClass="org.lineageos.settings.trigger.TriggerActivity" />
+    </Preference>
+</PreferenceScreen>

@@ -1,0 +1,37 @@
+# REDMAGIC 9S Pro Workstation
+
+Hardware controls for LineageOS and a native ARM64 Linux desktop experiment for the REDMAGIC 9S Pro (NX769J, tiro). The goal is to switch between the phone and Hyprland while Android keeps running.
+
+**Experimental source for developers.** This repository contains no flashable ROM, firmware, APKs or signing keys. The same device identifier can cover different hardware and firmware variants. Never infer flash compatibility from the codename alone.
+
+## What has run on hardware
+
+| Component | Observed result | Open work |
+| --- | --- | --- |
+| [Nubia dashboard](modules/nubia-settings/) | On a custom LineageOS 23.2 build, Settings → Nubia opened Fan Control and Trigger buttons | Verify search after reindexing and measure airflow |
+| [Game Space switch](docs/development/slider.md) | On LineageOS a temporary USB listener opened fan settings on ON and returned Home on OFF | Retest desktop switching on LineageOS |
+| [Arch and Hyprland](docs/development/trierarch.md) | On stock REDMAGIC OS 11, the switch opened Hyprland and returned to Android. Speaker playback worked | Test external displays, input and idle power |
+| [Vulkan compute](benchmarks/vulkan/) | Verified 65,536 results in the stock OS desktop session | Measure compositor acceleration separately |
+
+Cellular reliability and long-term daily use on this LineageOS build remain unverified.
+
+## Start developing
+
+Run the offline checks from the repository root on Linux with Bash, Python 3.10+ and Go. No phone, Android checkout or signing keys are needed. The controller test uses a temporary localhost socket.
+
+```sh
+python3 -B tests/test_nubia_settings.py
+python3 -B -m unittest discover -s tests -p 'test_sign_release.py'
+bash tests/slider-preview.sh
+bash tests/slider-session.sh
+python3 -B tests/slider-control.py
+go test scripts/slider/portable/*.go
+```
+
+For Android bring-up, inspect the [pinned device manifest](configs/android/tiro-os11-local-manifest.xml). It mixes device revisions from different upstream branches and requires a separate LineageOS source tree. It does not pin the entire platform. The [AVB configuration helper](scripts/setup/prepare-avb-config.py) edits a disposable checkout in place. The [offline signer](scripts/setup/sign-release.py) assumes Android host tools, a matching target-files archive and private project keys. It writes unencrypted key material during initialization. Keep it on encrypted storage. Never install rehearsal builds or change a patch date to claim missing fixes.
+
+## Contributing
+
+Open an issue or pull request with one focused change. Include the OS family, relevant version, expected behavior and test result. Distinguish replay tests from hardware observations. For device changes, describe how to undo them. Remove serial numbers, account names, network details and personal paths from reports. Keep logs, backups, binaries, signing material and proprietary vendor files offline.
+
+Independent project. Device sources are tracked by [nubia-sm8650-devs](https://github.com/nubia-sm8650-devs), with platform code from [LineageOS](https://github.com/LineageOS) and desktop integration from [Trierarch](https://github.com/Beauty114514/trierarch-app).

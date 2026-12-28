@@ -1,0 +1,36 @@
+#!/data/data/com.termux/files/usr/bin/python
+"""Launch a private ARM64 tree, resolving requested hosts through Android on entry."""
+import argparse
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import tempfile
+
+p = argparse.ArgumentParser()
+p.add_argument('--resolve', action='append', default=[])
+p.add_argument('tree', choices=('arch', 'alpine'))
+p.add_argument('cmd', nargs=argparse.REMAINDER)
+args = p.parse_args()
+root = Path.home() / 'rm9s-lab' / args.tree
+if not (root / 'usr').is_dir():
+    p.error('Missing guest tree')
+command = args.cmd or (['/usr/bin/bash', '--noprofile', '--norc'] if args.tree == 'arch' else ['/bin/sh'])
+env = os.environ.copy()
+env.pop('LD_PRELOAD', None)
+with tempfile.NamedTemporaryFile(mode='w') as hosts:
+    print('127.0.0.1 localhost\n::1 localhost', file=hosts)
+    for name in dict.fromkeys(args.resolve):
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}', name):
+            p.error('Invalid hostname')
+        addrs = socket.getaddrinfo(name, 443, type=socket.SOCK_STREAM)
+        for ip in dict.fromkeys(a[4][0] for a in addrs):
+            print(ip, name, file=hosts)
+    hosts.flush()
+    cmd = ['proot', '-r', str(root), '-w', '/root', '-b', hosts.name + ':/etc/hosts']
+    for dev in ('null', 'zero', 'urandom', 'random', 'tty'):
+        cmd.extend(['-b', '/dev/' + dev])
+    cmd.extend(['/usr/bin/env', '-i', 'PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+                'TERM=xterm-256color', 'HOME=/root', 'LANG=C.UTF-8', *command])
+    raise SystemExit(subprocess.call(cmd, env=env))

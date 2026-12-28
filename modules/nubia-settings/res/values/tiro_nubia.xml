@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tiro_nubia_title">Nubia</string>
+    <string name="tiro_nubia_summary">Cooling fan and shoulder triggers</string>
+    <string name="tiro_fan_title">Fan Control</string>
+    <string name="tiro_fan_summary">Turn the cooling fan on or off and adjust its speed</string>
+    <string name="tiro_fan_keywords">Nubia, RedMagic, cooling, fan speed</string>
+    <string name="tiro_trigger_title">Trigger buttons</string>
+    <string name="tiro_trigger_summary">Enable or disable the shoulder triggers</string>
+    <string name="tiro_trigger_keywords">Nubia, RedMagic, shoulder buttons, gaming, triggers</string>
+</resources>
