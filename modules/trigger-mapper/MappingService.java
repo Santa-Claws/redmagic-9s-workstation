@@ -94,6 +94,13 @@ public final class MappingService extends AccessibilityService {
         return wm.getDefaultDisplay().getRotation() + "-" + bounds.width() + "x" + bounds.height() + "-" + i;
     }
 
+    private void position(FrameLayout layer, View dot, float x, float y, int size) {
+        int[] offset = new int[2];
+        layer.getLocationOnScreen(offset);
+        dot.setX(TargetPosition.local(x, offset[0], layer.getWidth(), size));
+        dot.setY(TargetPosition.local(y, offset[1], layer.getHeight(), size));
+    }
+
     private void showEditor(SharedPreferences p) {
         closeEditor();
         FrameLayout layer = new FrameLayout(this);
@@ -112,12 +119,14 @@ public final class MappingService extends AccessibilityService {
             dot.setTextColor(Color.BLACK);
             dot.setBackgroundColor(i == 0 ? 0xcc62f3cc : 0xccffaa6b);
             layer.addView(dot, size, size);
-            dot.setX(p.getInt(key + "x", bounds.width() * (1 + i * 2) / 4) - size / 2);
-            dot.setY(p.getInt(key + "y", bounds.height() / 2) - size / 2);
+            int x = p.getInt(key + "x", bounds.width() * (1 + i * 2) / 4);
+            int y = p.getInt(key + "y", bounds.height() / 2);
+            layer.post(() -> {
+                if (layer == editor) position(layer, dot, x, y, size);
+            });
             dot.setOnTouchListener((v, e) -> {
                 if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                    v.setX(Math.max(0, Math.min(layer.getWidth()-size, e.getRawX()-size/2)));
-                    v.setY(Math.max(0, Math.min(layer.getHeight()-size, e.getRawY()-size/2)));
+                    position(layer, v, e.getRawX(), e.getRawY(), size);
                 }
                 return true;
             });

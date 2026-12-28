@@ -15,6 +15,12 @@ The Android [accessibility key filter](https://developer.android.com/reference/a
 
 Window events can lag focus changes. Use only on a test device with harmless targets. Avoid multi-window, external displays, sensitive apps and purchase buttons. Disable the service after testing. The service cannot guarantee a tap stays in a game during a focus change. Android's [dispatchGesture](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#dispatchGesture(android.accessibilityservice.GestureDescription,%20android.accessibilityservice.AccessibilityService.GestureResultCallback,%20android.os.Handler)) can cancel active touches. Simultaneous aiming, rapid fire, held taps and drag gestures are unsupported. Check the game's input rules.
 
+## On-device results
+
+On LineageOS 23.2 for tiro, Settings → Nubia → Trigger mappings opened the companion. In Trigger Check, the right shoulder retained F8 and the left tapped Reset Counts. This proves a single tap in the tester. In-game multitouch, other apps and other rotations still need physical testing.
+
+The portrait overlay started 93 pixels below the display origin. Target positions are stored in screen coordinates. Subtract the overlay location for both initial layout and drag updates. The corrected marker had identical bounds before saving and after reopening. The host regression test covers ten save/restore cycles.
+
 ## Build and test
 
 Follow the [tester build requirements](../trigger-check/README.md#build), running this directory's build.sh instead. It creates out/TriggerMapper.apk using a fresh disposable test key. Keep this APK separate from Settings. Reinstalling with a new key requires removing the old test build and loses profiles.
