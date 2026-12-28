@@ -8,12 +8,14 @@ mkdir -p out
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/classes"
+javac --release 11 -d "$tmp/tests" ../trigger-input/Shoulder{,Test}.java
+java -ea -cp "$tmp/tests" org.redmagicworkstation.input.ShoulderTest
 javac --release 11 -d "$tmp/tests" Bindings.java BindingsTest.java
 java -ea -cp "$tmp/tests" org.redmagicworkstation.triggermapper.BindingsTest
 aapt2 compile --dir res -o "$tmp/res.zip"
 aapt2 link -I "$ANDROID_JAR" --manifest AndroidManifest.xml "$tmp/res.zip" -o "$tmp/app.apk"
-javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" Mapper.java MappingService.java Profile.java Bindings.java
-d8 --min-api 31 --lib "$ANDROID_JAR" --output "$tmp" "$tmp"/classes/org/redmagicworkstation/triggermapper/*.class
+javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" ../trigger-input/Shoulder.java Mapper.java MappingService.java Profile.java Bindings.java
+d8 --min-api 31 --lib "$ANDROID_JAR" --output "$tmp" "$tmp"/classes/org/redmagicworkstation/input/Shoulder.class "$tmp"/classes/org/redmagicworkstation/triggermapper/*.class
 (cd "$tmp" && zip -q app.apk classes.dex)
 zipalign -f 4 "$tmp/app.apk" "$tmp/aligned.apk"
 keytool -genkeypair -alias lab -keyalg RSA -keysize 3072 -validity 365 \

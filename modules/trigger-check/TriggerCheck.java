@@ -71,9 +71,11 @@ public final class TriggerCheck extends Activity {
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
-        int i = key == KeyEvent.KEYCODE_F7 ? 0 : key == KeyEvent.KEYCODE_F8 ? 1 : -1;
-        if (i < 0 || event.getDevice() == null ||
-                !event.getDevice().getName().equals("nubia_tgk_aw_sar" + i + "_ch0")) {
+        android.view.InputDevice device = event.getDevice();
+        int function = key == KeyEvent.KEYCODE_F7 ? 7 : key == KeyEvent.KEYCODE_F8 ? 8 : -1;
+        int i = device == null ? -1 : org.redmagicworkstation.input.Shoulder.identify(
+                device.getName(), device.isExternal(), device.isVirtual(), event.getScanCode(), function);
+        if (i < 0) {
             return super.dispatchKeyEvent(event);
         }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {

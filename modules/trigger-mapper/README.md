@@ -5,7 +5,7 @@
 ## What it does
 
 - Select Trigger Check or a launchable app marked as a game by Android. Profiles start disabled. App categorization can omit games.
-- Set each shoulder to original key, single tap, Back, Home or ignore. Only F7/F8 from the matching Nubia sensors are mapped. Holds do not auto-repeat.
+- Set each shoulder to original key, single tap, Back, Home or ignore. The [shared input matcher](../trigger-input/Shoulder.java) supports the individual Nubia sensors and their grouped goodix_fp input device. Holds do not auto-repeat.
 - Save the profile, or use **Save & position targets in app** for a tap action. Drag the translucent L and R squares until their centers cover the desired controls. Save the targets within 45 seconds. The editor temporarily blocks app touches. Cancel discards target changes, leaving the saved actions in place.
 - Positions are separate per app, display size and rotation. Reopen the editor after rotating. A missing target passes the original key through.
 

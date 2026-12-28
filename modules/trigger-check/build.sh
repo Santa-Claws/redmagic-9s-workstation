@@ -8,9 +8,11 @@ mkdir -p out
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/classes"
+javac --release 11 -d "$tmp/tests" ../trigger-input/Shoulder{,Test}.java
+java -ea -cp "$tmp/tests" org.redmagicworkstation.input.ShoulderTest
 aapt2 link -I "$ANDROID_JAR" --manifest AndroidManifest.xml -o "$tmp/app.apk"
-javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" TriggerCheck.java
-d8 --min-api 29 --lib "$ANDROID_JAR" --output "$tmp" "$tmp"/classes/org/redmagicworkstation/triggercheck/*.class
+javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" ../trigger-input/Shoulder.java TriggerCheck.java
+d8 --min-api 29 --lib "$ANDROID_JAR" --output "$tmp" "$tmp"/classes/org/redmagicworkstation/input/Shoulder.class "$tmp"/classes/org/redmagicworkstation/triggercheck/*.class
 (cd "$tmp" && zip -q app.apk classes.dex)
 zipalign -f 4 "$tmp/app.apk" "$tmp/aligned.apk"
 keytool -genkeypair -alias lab -keyalg RSA -keysize 3072 -validity 365 \

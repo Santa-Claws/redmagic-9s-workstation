@@ -24,6 +24,8 @@ final class Profile {
         int key = event.getKeyCode();
         if (key != KeyEvent.KEYCODE_F7 && key != KeyEvent.KEYCODE_F8) return -1;
         android.view.InputDevice device = event.getDevice();
-        return device == null ? -1 : Bindings.sensor(device.getName(), key == KeyEvent.KEYCODE_F7 ? 7 : 8);
+        return device == null ? -1 : org.redmagicworkstation.input.Shoulder.identify(
+                device.getName(), device.isExternal(), device.isVirtual(), event.getScanCode(),
+                key == KeyEvent.KEYCODE_F7 ? 7 : 8);
     }
 }

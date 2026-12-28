@@ -9,7 +9,7 @@ Hardware controls for LineageOS and a native ARM64 Linux desktop experiment for 
 | Component | Observed result | Open work |
 | --- | --- | --- |
 | [Nubia dashboard](modules/nubia-settings/) | On LineageOS 23.2, Settings search finds the Nubia controls. Fan Control and the trigger toggle work | Measure cooling under load |
-| [Trigger Check](modules/trigger-check/) | Both sensors emitted kernel F7/F8 events with triggers enabled | Verify foreground key delivery and disabled behavior |
+| [Trigger Check](modules/trigger-check/) | Foreground Android app received both triggers separately and together, matching kernel counts | Verify disabled behavior |
 | [Trigger Mapper](modules/trigger-mapper/) | Experimental per-game mappings and tap target editor compiled for Android 16 | Verify on-device delivery, focus handling and rollback |
 | [Game Space switch](docs/development/slider.md) | On LineageOS a temporary USB listener opened fan settings on ON and returned Home on OFF | Retest desktop switching on LineageOS |
 | [Arch and Hyprland](docs/development/trierarch.md) | On stock REDMAGIC OS 11, the switch opened Hyprland and returned to Android. Speaker playback worked | Test external displays, input and idle power |

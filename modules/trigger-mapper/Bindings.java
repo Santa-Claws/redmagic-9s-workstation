@@ -4,12 +4,6 @@ package org.redmagicworkstation.triggermapper;
 final class Bindings {
     private final boolean[] taken = new boolean[2];
 
-    static int sensor(String name, int function) {
-        if (function == 7 && "nubia_tgk_aw_sar0_ch0".equals(name)) return 0;
-        if (function == 8 && "nubia_tgk_aw_sar1_ch0".equals(name)) return 1;
-        return -1;
-    }
-
     boolean release(int side) {
         boolean handled = taken[side];
         taken[side] = false;
