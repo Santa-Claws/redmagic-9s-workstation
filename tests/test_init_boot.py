@@ -4,8 +4,21 @@ from pathlib import Path
 import struct
 import unittest
 
-ramdisk = runpy.run_path(str(Path(__file__).resolve().parents[1] /
-    'scripts/diagnostics/inspect-init-boot.py'))['ramdisk']
+module = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+    'scripts/diagnostics/inspect-init-boot.py'))
+ramdisk = module['ramdisk']
+
+
+class PreinitTest(unittest.TestCase):
+    def test_expected_mapping(self):
+        module['check_preinit']({'PREINITDEVICE': 'sda1'}, '/dev/block/sda1')
+
+    def test_missing_or_changed_mapping(self):
+        for value in ('', 'sda2', '../sda1', '/dev/block/sda1'):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                module['check_preinit']({'PREINITDEVICE': value}, '/dev/block/sda1')
+        with self.assertRaises(ValueError):
+            module['check_preinit']({}, '/dev/block/')
 
 
 class HeaderTest(unittest.TestCase):

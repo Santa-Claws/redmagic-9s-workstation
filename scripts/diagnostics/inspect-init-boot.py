@@ -44,7 +44,13 @@ def ramdisk(image):
     return files
 
 
-def inspect(stock, patched, apk, expected):
+def check_preinit(config, target):
+    device = config.get('PREINITDEVICE', '')
+    require(device not in ('', '.', '..') and '/' not in device
+            and target == '/dev/block/' + device, 'pre-init block mapping mismatch')
+
+
+def inspect(stock, patched, apk, expected, metadata_target=None):
     require(hashlib.sha256(stock).hexdigest() == expected, 'original digest mismatch')
     require(hashlib.sha256(apk.read_bytes()).hexdigest() == APK_SHA256, 'unexpected Magisk APK')
     require(len(patched) <= len(stock), 'patch exceeds original partition image')
@@ -67,6 +73,9 @@ def inspect(stock, patched, apk, expected):
                        ('RECOVERYMODE', 'false'), ('VENDORBOOT', 'false'),
                        ('SHA1', hashlib.sha1(stock).hexdigest())]:
         require(config.get(key) == value, 'unexpected Magisk metadata: '+key)
+    if metadata_target is not None:
+        check_preinit(config, metadata_target)
+        print('Pre-init device matches the supplied metadata target.')
     with zipfile.ZipFile(apk) as z:
         arm = 'lib/arm64-v8a/lib'
         require(changed['init'] == z.read(arm+'magiskinit.so'), 'init payload mismatch')
@@ -83,5 +92,7 @@ if __name__ == '__main__':
     for arg in ('original', 'patched', 'apk'):
         parser.add_argument(arg, type=Path)
     parser.add_argument('--original-sha256', required=True)
+    parser.add_argument('--metadata-target', help='Absolute block path from the same phone after reboot')
     args = parser.parse_args()
-    inspect(args.original.read_bytes(), args.patched.read_bytes(), args.apk, args.original_sha256)
+    inspect(args.original.read_bytes(), args.patched.read_bytes(), args.apk, args.original_sha256,
+            args.metadata_target)
