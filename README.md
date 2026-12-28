@@ -8,6 +8,7 @@ Hardware controls for LineageOS and a native ARM64 Linux desktop experiment for 
 
 | Component | Observed result | Open work |
 | --- | --- | --- |
+| [Magisk 31.1](docs/development/init-boot.md) | LineageOS 23.2 booted with a patched init_boot. Verified magiskd as UID 0 with SELinux enforcing | OTA handling, longer-term stability and rollback testing |
 | [Nubia dashboard](modules/nubia-settings/) | On LineageOS 23.2, Settings search finds the Nubia controls. Fan Control and the trigger toggle work | Measure cooling under load |
 | [Trigger Check](modules/trigger-check/) | Foreground Android app received both triggers separately and together, matching kernel counts | Verify disabled behavior |
 | [Trigger Mapper](modules/trigger-mapper/) | On LineageOS, the left shoulder tapped Reset Counts in Trigger Check while the right kept its original key. The editor restored the saved location | Test gameplay, app transitions and other rotations |
