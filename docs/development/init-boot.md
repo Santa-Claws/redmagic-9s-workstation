@@ -12,3 +12,9 @@ python3 -B scripts/diagnostics/inspect-init-boot.py "$ORIGINAL" "$PATCHED" "$APK
 It checks the original digest, APK digest, boot header, ramdisk file contents, embedded init backup, removal list, Magisk flags and ARM64 binaries. It does not validate all file metadata, the pre-init block mapping, signature chain, active slot or update state. Never publish your images, signing material or device dumps.
 
 **A content check is insufficient for flashing.** The test patch changed the ramdisk and retained the original AVB hash descriptor. Independent avbtool verification of the original succeeded and the modified image failed its digest check. [Android Verified Boot](https://android.googlesource.com/platform/external/avb/+/master/README.md) permits verification errors in the unlocked state. Actual firmware behavior and bootability remain unverified. Keep the original image and a tested path back to bootloader Fastboot. Do not disable verification, relock or change slots to address this result.
+
+## Bootloader observations on the test build
+
+Bootloader Fastboot reported two slots and no snapshot update in progress. The generic `has-slot:init_boot` query returned “Variable Not found” even though Android exposed both partition names and Fastboot reported 0x800000 bytes for each explicit partition. An unsupported query does not establish that the partitions are absent.
+
+For another device, check the active slot, its successful and unbootable flags, the current snapshot state, and the explicit partition type and size. Repeat after updates. Neither a matching size nor a slot marked successful proves that a changed image will boot.
