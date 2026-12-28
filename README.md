@@ -23,6 +23,7 @@ Run the offline checks from the repository root on Linux with Bash, Python 3.10+
 
 ```sh
 python3 -B tests/test_nubia_settings.py
+python3 -B tests/test_init_boot.py
 python3 -B -m unittest discover -s tests -p 'test_sign_release.py'
 bash tests/slider-preview.sh
 bash tests/slider-session.sh
@@ -37,3 +38,5 @@ For Android bring-up, inspect the [pinned device manifest](configs/android/tiro-
 Open an issue or pull request with one focused change. Include the OS family, relevant version, expected behavior and test result. Distinguish replay tests from hardware observations. For device changes, describe how to undo them. Remove serial numbers, account names, network details and personal paths from reports. Keep logs, backups, binaries, signing material and proprietary vendor files offline.
 
 Independent project. Device sources are tracked by [nubia-sm8650-devs](https://github.com/nubia-sm8650-devs), with platform code from [LineageOS](https://github.com/LineageOS) and desktop integration from [Trierarch](https://github.com/Beauty114514/trierarch-app).
+
+See [offline init_boot inspection](docs/development/init-boot.md) for the experimental root preparation checks and AVB limitations.
