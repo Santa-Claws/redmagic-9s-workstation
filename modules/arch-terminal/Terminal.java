@@ -21,17 +21,26 @@ public final class Terminal extends Activity {
     private TextView status, output;
     private EditText input;
     private Button toggle;
-    private CheckBox online;
+    private CheckBox checkMirror;
     private static final String MIRROR="mirror.math.princeton.edu";
 
-    private static String mirrorAddress() throws IOException {
-        for(java.net.InetAddress a:java.net.InetAddress.getAllByName(MIRROR)) {
-            if(a instanceof java.net.Inet4Address && !a.isSiteLocalAddress() &&
-                    !a.isLoopbackAddress() && !a.isLinkLocalAddress() &&
-                    !a.isMulticastAddress() && !a.isAnyLocalAddress() &&
-                    a.getHostAddress().matches("[0-9.]{7,15}")) return a.getHostAddress();
-        }
-        throw new java.net.UnknownHostException(MIRROR);
+    private static byte[] fetch(String suffix, int size) throws IOException {
+        String url="https://"+MIRROR+"/pub/archlinuxarm/aarch64/core/bash-5.3.20-1-aarch64.pkg.tar.xz"+suffix;
+        javax.net.ssl.HttpsURLConnection c=(javax.net.ssl.HttpsURLConnection)new java.net.URL(url).openConnection();
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(15000);
+        c.setUseCaches(false);
+        try {
+            int code=c.getResponseCode();
+            if(code!=200)throw new IOException("Mirror HTTP "+code);
+            try(DataInputStream stream=new DataInputStream(c.getInputStream())){
+                byte[] data=new byte[size];
+                stream.readFully(data);
+                if(stream.read()!=-1)throw new IOException("Unexpected size");
+                return data;
+            }
+        } finally { c.disconnect(); }
     }
     private volatile Process shell;
     private volatile boolean closed;
@@ -83,16 +92,16 @@ public final class Terminal extends Activity {
         status=text("Offline    •    Ready to start",13,0xff9ab7ce);
         status.setPadding(0,dp(6),0,dp(12));
         layout.addView(status);
-        online=new CheckBox(this);
-        online.setText("Online for this session (includes LAN and localhost)");
-        online.setTextColor(TEXT);
-        online.setSaveEnabled(false);
-        online.setOnCheckedChangeListener((v,on)->{
-            if(!starting)status.setText((on?"Online":"Offline")+"    •    Ready to start");
+        checkMirror=new CheckBox(this);
+        checkMirror.setText("Check signed Bash package over Wi-Fi or data");
+        checkMirror.setTextColor(TEXT);
+        checkMirror.setSaveEnabled(false);
+        checkMirror.setOnCheckedChangeListener((v,on)->{
+            if(!starting)status.setText((on?"Mirror check":"Offline")+"    •    Ready to start");
         });
-        layout.addView(online);
+        layout.addView(checkMirror);
         scroll=new ScrollView(this);
-        output=text("Local Bash console\n\nStart opens your persistent home as tiro.\nThe launcher needs Magisk access.\nOffline by default. Online shares Android networking.\nFor the Arch mirror online, use tiro-curl.\n",13,TEXT);
+        output=text("Local Bash console\n\nStart opens your persistent home as tiro.\nThe launcher needs Magisk access.\nBash runs offline. Select the optional check and tap Start to download 1.8 MB via Android and verify in Arch. No install.\n",13,TEXT);
         output.setTextIsSelectable(true);
         output.setPadding(0,dp(10),0,dp(10));
         scroll.addView(output);
@@ -159,9 +168,9 @@ public final class Terminal extends Activity {
             status.setText("Launcher unavailable");
             return;
         }
-        final boolean connected=online.isChecked();
-        final String mode=connected?"Online":"Offline";
-        online.setEnabled(false);
+        final boolean verify=checkMirror.isChecked();
+        final String mode=verify?"mirror check":"offline";
+        checkMirror.setEnabled(false);
         starting=true;
         filter=new PlainOutput();
         toggle.setEnabled(false);
@@ -170,7 +179,10 @@ public final class Terminal extends Activity {
         new Thread(()->{
             Process p=null;
             try {
-                String arg=connected?" "+mirrorAddress():"";
+                byte[] pkg=verify?fetch("",1825508):null;
+                byte[] sig=verify?fetch(".sig",566):null;
+                if(closed)return;
+                String arg=verify?" verify":"";
                 ProcessBuilder b=new ProcessBuilder("/product/bin/su","-c","exec "+path+arg);
                 b.redirectErrorStream(true);
                 b.environment().clear();
@@ -181,11 +193,17 @@ public final class Terminal extends Activity {
                 try(Reader r=new InputStreamReader(p.getInputStream(),StandardCharsets.UTF_8)){
                     BufferedReader reader=new BufferedReader(r);
                     String first=reader.readLine();
-                    boolean ready="Arch Linux ARM  /  UID 65532".equals(first);
+                    if(verify && "Verifier ready / UID 65532".equals(first)){
+                        try(OutputStream out=p.getOutputStream()){
+                            out.write(pkg);
+                            out.write(sig);
+                        }
+                    }
+                    boolean ready=!verify && "Arch Linux ARM  /  UID 65532".equals(first);
                     runOnUiThread(()->{
                         if(first!=null)append(first+"\n");
                         if(ready && !closed){
-                            status.setText(mode+"    •    tiro    •    UID 65532");
+                            status.setText("Offline    •    tiro    •    UID 65532");
                             input.setEnabled(true);
                             toggle.setText("End");
                             toggle.setEnabled(true);
@@ -198,7 +216,8 @@ public final class Terminal extends Activity {
                         runOnUiThread(()->append(part));
                     }
                 }
-                p.waitFor();
+                int result=p.waitFor();
+                if(verify)runOnUiThread(()->append(result==0?"Check complete. No package installed.\n":"Verification failed.\n"));
             } catch(Exception ex) {
                 runOnUiThread(()->append("Session error: "+ex.getClass().getSimpleName()+"\n"));
             } finally {
@@ -211,8 +230,8 @@ public final class Terminal extends Activity {
                         input.setText("");
                         toggle.setText("Start");
                         toggle.setEnabled(true);
-                        online.setChecked(false);
-                        online.setEnabled(true);
+                        checkMirror.setChecked(false);
+                        checkMirror.setEnabled(true);
                         status.setText("Session closed    •    Offline");
                     }
                 });

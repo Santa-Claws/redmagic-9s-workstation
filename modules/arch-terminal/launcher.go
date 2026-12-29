@@ -2,9 +2,9 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"io"
-	"net/netip"
 	"os"
 	"os/exec"
 	"runtime"
@@ -14,6 +14,9 @@ import (
 
 const base = "/data/local/tiro-arch/rootfs"
 const uid = 65532
+
+//go:embed verify-sample.sh
+var verifyScript string
 
 func check(err error) {
 	if err != nil {
@@ -52,15 +55,9 @@ func run() {
 	defer slave.Close()
 	winsize := [4]uint16{28, 44, 0, 0}
 	ioctl(slave.Fd(), syscall.TIOCSWINSZ, unsafe.Pointer(&winsize))
-	var mirror string
-	if len(os.Args) == 1 {
-		check(syscall.Unshare(syscall.CLONE_NEWNET))
-	} else {
-		ip, err := netip.ParseAddr(os.Args[1])
-		check(err)
-		require(ip.Is4() && ip.IsGlobalUnicast() && !ip.IsPrivate(), "Unexpected mirror address")
-		mirror = ip.String()
-	}
+	verify := len(os.Args) == 2
+	require(!verify || os.Args[1] == "verify", "Unexpected mode")
+	check(syscall.Unshare(syscall.CLONE_NEWNET))
 	check(syscall.Chroot(base))
 	check(os.Chdir("/"))
 	const noNewPrivileges = 38
@@ -78,11 +75,12 @@ func run() {
 	check(os.Chdir("/home/tiro"))
 	cmd := exec.Command("/bin/bash", "--noprofile", "--norc", "--noediting", "-i")
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "LD_LIBRARY_PATH=/lib", "LANG=C.UTF-8", "HOME=/home/tiro", "USER=tiro", "LOGNAME=tiro", "TERM=dumb", "HISTFILE=", "PS1=tiro:\\w $ ", "PAGER=cat"}
-	if mirror != "" {
-		// The guest has no resolver daemon. Supply a session-only curl binding.
-		cmd.Env = append(cmd.Env, "TIRO_MIRROR_IP="+mirror,
-			"TIRO_CORE=https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/core",
-			`BASH_FUNC_tiro-curl%%=() { command curl -q --proto '=https' --resolve "mirror.math.princeton.edu:443:$TIRO_MIRROR_IP" --connect-timeout 10 --max-time 60 --fail --silent --show-error "$@"; }`)
+	if verify {
+		cmd.Args = []string{"/bin/bash", "--noprofile", "--norc", "-c", verifyScript}
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		fmt.Println("Verifier ready / UID 65532")
+		check(cmd.Run())
+		return
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0, Pdeathsig: syscall.SIGHUP}
