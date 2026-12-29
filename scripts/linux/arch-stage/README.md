@@ -42,3 +42,13 @@ The reviewed run used 84,646,368 package bytes. There were 152 packages after th
 ## On-device trial
 
 The test phone extracted the reviewed image to /data/local/tiro-arch-trial alongside the original guest. It used 777 MiB on device. Two independent offline sessions reported aarch64 and UID 65532. Pacman reported Bash 5.3.20-1, Pacman 7.1.0.r9.g54d9411-4 and glibc 2.43+r22+g8362e8ce10b2-2. The second session read and removed the first session's marker. Temporary staging was removed. SELinux stayed enforcing and Android Shell was denied root after revocation. These checks cover startup and persistence only.
+
+## Vulkan preflight on the host
+
+The trial Pacman database resolved 18 packages (8,479,084 bytes) for vulkan-tools and vulkan-freedreno. Each Arch Linux ARM package and signature passed stage.py verification. The full Hyprland, Kitty, Mesa, Vulkan tools, PipeWire, WirePlumber and Xwayland plan resolved 137 packages (174.5 MiB download estimate). The full plan was not installed.
+
+[check-graphics.py](check-graphics.py) inspects the exact test archives with readelf. Its three positional inputs are the candidate archive, ordered Vulkan SHA-256 manifest and directory of package/signature pairs. It reads the archives as data. Supply the optional --turnip path to compare the vulkan-freedreno package from the [Trierarch 0.6.1 release](https://github.com/Beauty114514/trierarch-app/releases/tag/v0.6.1). The upstream archive and inner package checksums matched. The third-party package lacks an Arch signature.
+
+The Arch package set resolved all scanned ELF dependency names. Only the Trierarch Turnip library contained the literal KGSL device path. That observation alone cannot determine runtime support. The third-party driver expects libdisplay-info.so.3, while Arch provides .so.4. Supplying --compat with the [Ubuntu ARM64 libdisplay-info3 package](https://packages.ubuntu.com/resolute/arm64/libdisplay-info3) resolved the missing name in memory. We verified the Ubuntu archive signature, index digest and package digest. Its exported symbols cover all 13 display-info imports observed in the driver. Never alias one ABI version to the other.
+
+These are static checks limited to library names and ELF architecture. They do not prove runtime symbol resolution, device access, rendering, speed or stability. The original terminal and trial shell expose no GPU device. Keep the two Mesa builds separate. The stock Trierarch chroot sample runs the desktop as root and binds broad Android paths, so it is unsuitable for this non-root guest as written.
