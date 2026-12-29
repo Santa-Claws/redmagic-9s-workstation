@@ -32,3 +32,15 @@ Follow the [tester build requirements](../trigger-check/README.md#build), runnin
 5. Reset the profile. Disable the accessibility service in Android Settings and verify both counters again. Uninstalling the mapper removes its local profiles. The separately built Settings shortcut hides when the companion is absent.
 
 Record physical test results separately from build success. No action is guaranteed on a different input layout or OS version.
+
+## Troubleshooting a missed mapping
+
+With the tester visible and an authorized USB connection, inspect the service without opening an Android UI automation session.
+
+```sh
+adb -d shell dumpsys activity service org.redmagicworkstation.triggermapper/.MappingService | grep 'Mapper status'
+```
+
+The service reports current routing state and one volatile outcome code. It retains no key history, package names or target coordinates in this diagnostic. A completed gesture means Android finished dispatch. Verify the intended effect on screen too. If focus is unavailable the service passes through input. Switch away and reopen the intended app so Android can report a fresh window event.
+
+After the first rooted boot both keys twice passed through in the tester. After updating the service and relaunching the tester, the left tap reset both counts and Android reported completion. Running uiautomator dump during testing caused the service to reconnect with focus waiting. Avoid it during trigger tests. The original misses remain unexplained.

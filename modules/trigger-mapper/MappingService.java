@@ -20,6 +20,18 @@ public final class MappingService extends AccessibilityService {
     private SharedPreferences profile;
     private FrameLayout editor;
     private WindowManager wm;
+    private String lastResult = "none";
+    private String focusState = "waiting";
+    private int gestureSequence;
+
+    // Only current routing state and one result code, never app names or input history.
+    @Override protected void dump(java.io.FileDescriptor fd, java.io.PrintWriter out, String[] args) {
+        out.println("Mapper status connected=" + (current == this)
+            + " profile=" + (profile != null) + " focus=" + focusState
+            + " unlocked=" + unlocked() + " editor=" + (editor != null)
+            + " lastResult=" + lastResult);
+    }
+
 
     @Override protected void onServiceConnected() {
         current = this;
@@ -43,13 +55,16 @@ public final class MappingService extends AccessibilityService {
         if (editor != null && pkg.equals(getPackageName())) return;
         SharedPreferences previous = profile;
         profile = null;
+        focusState = "display-or-lock";
         if (event.getDisplayId() == Display.DEFAULT_DISPLAY && unlocked()) {
             try {
+                focusState = "ineligible";
                 if (Profile.allowed(getPackageManager().getApplicationInfo(pkg, 0))) {
                     SharedPreferences p = Profile.prefs(this, pkg);
                     if (p.getBoolean("enabled", false)) profile = p;
+                    focusState = profile == null ? "disabled" : "enabled";
                 }
-            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
+            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { focusState = "unavailable"; }
         }
         if (previous != profile) closeEditor();
         if (pkg.equals(pending) && profile != null && SystemClock.elapsedRealtime() < deadline) {
@@ -70,23 +85,41 @@ public final class MappingService extends AccessibilityService {
     }
 
     private boolean perform(int i) {
+        int sequence = ++gestureSequence;
+        lastResult = "inactive";
         if (editor != null || (pending != null && SystemClock.elapsedRealtime() < deadline)
                 || profile == null || !unlocked() || !profile.getBoolean("enabled", false))
             return false;
         switch (profile.getInt("action" + i, 0)) {
             case 1:
+                lastResult = "missing-target";
                 Rect r = wm.getCurrentWindowMetrics().getBounds();
                 String key = prefix(r, i);
                 int x = profile.getInt(key + "x", -1), y = profile.getInt(key + "y", -1);
                 if (!r.contains(x, y)) return false;
                 Path point = new Path();
                 point.moveTo(x, y);
-                return dispatchGesture(new GestureDescription.Builder()
-                    .addStroke(new GestureDescription.StrokeDescription(point, 0, 50)).build(), null, null);
-            case 2: return performGlobalAction(GLOBAL_ACTION_BACK);
-            case 3: return performGlobalAction(GLOBAL_ACTION_HOME);
-            case 4: return true;
-            default: return false;
+                boolean sent = dispatchGesture(new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(point, 0, 50)).build(),
+                    new GestureResultCallback() {
+                        @Override public void onCompleted(GestureDescription g) {
+                            if (sequence == gestureSequence) lastResult = "completed";
+                        }
+
+                        @Override public void onCancelled(GestureDescription g) {
+                            if (sequence == gestureSequence) lastResult = "cancelled";
+                        }
+                    }, handler);
+                lastResult = sent ? "submitted" : "rejected";
+                return sent;
+            case 2:
+            case 3:
+                boolean accepted = performGlobalAction(profile.getInt("action" + i, 0) == 2
+                        ? GLOBAL_ACTION_BACK : GLOBAL_ACTION_HOME);
+                lastResult = accepted ? "submitted" : "rejected";
+                return accepted;
+            case 4: lastResult = "ignored"; return true;
+            default: lastResult = "original"; return false;
         }
     }
 
