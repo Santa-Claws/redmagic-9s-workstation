@@ -21,6 +21,18 @@ public final class Terminal extends Activity {
     private TextView status, output;
     private EditText input;
     private Button toggle;
+    private CheckBox online;
+    private static final String MIRROR="mirror.math.princeton.edu";
+
+    private static String mirrorAddress() throws IOException {
+        for(java.net.InetAddress a:java.net.InetAddress.getAllByName(MIRROR)) {
+            if(a instanceof java.net.Inet4Address && !a.isSiteLocalAddress() &&
+                    !a.isLoopbackAddress() && !a.isLinkLocalAddress() &&
+                    !a.isMulticastAddress() && !a.isAnyLocalAddress() &&
+                    a.getHostAddress().matches("[0-9.]{7,15}")) return a.getHostAddress();
+        }
+        throw new java.net.UnknownHostException(MIRROR);
+    }
     private volatile Process shell;
     private volatile boolean closed;
     private boolean starting;
@@ -71,8 +83,16 @@ public final class Terminal extends Activity {
         status=text("Offline    •    Ready to start",13,0xff9ab7ce);
         status.setPadding(0,dp(6),0,dp(12));
         layout.addView(status);
+        online=new CheckBox(this);
+        online.setText("Online for this session (includes LAN and localhost)");
+        online.setTextColor(TEXT);
+        online.setSaveEnabled(false);
+        online.setOnCheckedChangeListener((v,on)->{
+            if(!starting)status.setText((on?"Online":"Offline")+"    •    Ready to start");
+        });
+        layout.addView(online);
         scroll=new ScrollView(this);
-        output=text("Local Bash console\n\nStart opens your persistent home as tiro.\nThe launcher needs Magisk access.\nLocal files only. Networking is off.\n",13,TEXT);
+        output=text("Local Bash console\n\nStart opens your persistent home as tiro.\nThe launcher needs Magisk access.\nOffline by default. Online shares Android networking.\nFor the Arch mirror online, use tiro-curl.\n",13,TEXT);
         output.setTextIsSelectable(true);
         output.setPadding(0,dp(10),0,dp(10));
         scroll.addView(output);
@@ -139,15 +159,19 @@ public final class Terminal extends Activity {
             status.setText("Launcher unavailable");
             return;
         }
+        final boolean connected=online.isChecked();
+        final String mode=connected?"Online":"Offline";
+        online.setEnabled(false);
         starting=true;
         filter=new PlainOutput();
         toggle.setEnabled(false);
-        status.setText("Starting offline session…");
+        status.setText("Starting "+mode+" session…");
         output.setText("");
         new Thread(()->{
             Process p=null;
             try {
-                ProcessBuilder b=new ProcessBuilder("/product/bin/su","-c","exec "+path);
+                String arg=connected?" "+mirrorAddress():"";
+                ProcessBuilder b=new ProcessBuilder("/product/bin/su","-c","exec "+path+arg);
                 b.redirectErrorStream(true);
                 b.environment().clear();
                 b.environment().put("PATH","/system/bin:/product/bin");
@@ -161,7 +185,7 @@ public final class Terminal extends Activity {
                     runOnUiThread(()->{
                         if(first!=null)append(first+"\n");
                         if(ready && !closed){
-                            status.setText("Offline    •    tiro    •    UID 65532");
+                            status.setText(mode+"    •    tiro    •    UID 65532");
                             input.setEnabled(true);
                             toggle.setText("End");
                             toggle.setEnabled(true);
@@ -187,6 +211,8 @@ public final class Terminal extends Activity {
                         input.setText("");
                         toggle.setText("Start");
                         toggle.setEnabled(true);
+                        online.setChecked(false);
+                        online.setEnabled(true);
                         status.setText("Session closed    •    Offline");
                     }
                 });

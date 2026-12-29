@@ -1,9 +1,10 @@
-// Fixed, offline chroot entry point. No commands, paths or environment from the caller.
+// Fixed chroot entry point. No commands, paths or environment from the caller.
 package main
 
 import (
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"runtime"
@@ -34,7 +35,7 @@ func ioctl(fd uintptr, request uintptr, ptr unsafe.Pointer) {
 }
 
 func run() {
-	require(runtime.GOARCH == "arm64" && len(os.Args) == 1 && os.Geteuid() == 0, "Needs the Arch terminal Magisk grant")
+	require(runtime.GOARCH == "arm64" && len(os.Args) <= 2 && os.Geteuid() == 0, "Needs the Arch terminal Magisk grant")
 	runtime.LockOSThread()
 	// No input is read and no guest program runs until privileges have been dropped.
 	info, err := os.Lstat(base)
@@ -51,7 +52,15 @@ func run() {
 	defer slave.Close()
 	winsize := [4]uint16{28, 44, 0, 0}
 	ioctl(slave.Fd(), syscall.TIOCSWINSZ, unsafe.Pointer(&winsize))
-	check(syscall.Unshare(syscall.CLONE_NEWNET))
+	var mirror string
+	if len(os.Args) == 1 {
+		check(syscall.Unshare(syscall.CLONE_NEWNET))
+	} else {
+		ip, err := netip.ParseAddr(os.Args[1])
+		check(err)
+		require(ip.Is4() && ip.IsGlobalUnicast() && !ip.IsPrivate(), "Unexpected mirror address")
+		mirror = ip.String()
+	}
 	check(syscall.Chroot(base))
 	check(os.Chdir("/"))
 	const noNewPrivileges = 38
@@ -69,6 +78,12 @@ func run() {
 	check(os.Chdir("/home/tiro"))
 	cmd := exec.Command("/bin/bash", "--noprofile", "--norc", "--noediting", "-i")
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "LD_LIBRARY_PATH=/lib", "LANG=C.UTF-8", "HOME=/home/tiro", "USER=tiro", "LOGNAME=tiro", "TERM=dumb", "HISTFILE=", "PS1=tiro:\\w $ ", "PAGER=cat"}
+	if mirror != "" {
+		// The guest has no resolver daemon. Supply a session-only curl binding.
+		cmd.Env = append(cmd.Env, "TIRO_MIRROR_IP="+mirror,
+			"TIRO_CORE=https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/core",
+			`BASH_FUNC_tiro-curl%%=() { command curl -q --proto '=https' --resolve "mirror.math.princeton.edu:443:$TIRO_MIRROR_IP" --connect-timeout 10 --max-time 60 --fail --silent --show-error "$@"; }`)
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0, Pdeathsig: syscall.SIGHUP}
 	check(cmd.Start())

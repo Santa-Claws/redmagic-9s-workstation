@@ -25,5 +25,5 @@ apksigner sign --ks "$ARCH_KEYSTORE" --ks-pass "file:$ARCH_PASSWORD_FILE" \
     --out "$tmp/test.apk" "$tmp/aligned.apk"
 apksigner verify "$tmp/test.apk"
 aapt2 dump permissions "$tmp/test.apk" > "$tmp/permissions"
-if grep -q 'uses-permission' "$tmp/permissions"; then exit 1; fi
+[[ $(grep 'uses-permission' "$tmp/permissions") == "uses-permission: name='android.permission.INTERNET'" ]]
 cp "$tmp/test.apk" out/TiroArch.apk
