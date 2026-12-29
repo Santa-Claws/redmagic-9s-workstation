@@ -22,6 +22,8 @@ Select Online before Start to share the Android network, including localhost and
 
 Android resolves mirror.math.princeton.edu at launch. The launcher accepts one validated IPv4 address. Inside Bash, `tiro-curl` passes it to curl with HTTPS and the original hostname for certificate verification. Try `tiro-curl -I "$TIRO_CORE/core.db"`. There is no general guest DNS or change to Pacman configuration. If DNS fails, start offline or retry on a working IPv4 network.
 
+On LineageOS 23.2, an upgrade from the offline APK can retain an app-level network block even though Android grants INTERNET. If Online closes with UnknownHostException, check App info → Wi-Fi data usage → Allow network access for Tiro Arch Terminal. This setting persists across launches. Leave it off to keep the app blocked. Blocking the Android app is not a reliable way to stop a running guest, which uses a different UID. End the session first.
+
 The [sample check](verify-sample.sh) downloads a specific Bash package and detached signature into a temporary directory under the guest home. It checks a known digest and the Arch Linux ARM build key fingerprint, then removes the test files. A retired mirror version will fail the test. No package gets installed. Repository databases may lack signatures, so do not treat a database download as package authentication.
 
 End closes the session. Save work first. Leaving the app with Home can keep the process alive while the activity is cached. There is no persistent service or automatic restart. To retire the app, end sessions, revoke its Magisk grant and uninstall the APK. The separate Arch filesystem remains on the phone.
@@ -29,3 +31,5 @@ End closes the session. Save work first. Leaving the app with Home can keep the 
 ## Device checks
 
 On the rooted LineageOS 23.2 test build, repeated launches reached Bash on ARM64 under UID and GID 65532 with only the tiro group. The working directory was /home/tiro. Verified local Pacman queries, Ctrl+C interrupting sleep and End closing the session. The final build ran four commands without retapping the edit field. Pacman cursor control sequences are filtered from plain output. No leftover guest processes were visible after End and Android Shell root access remained denied.
+
+Version 0.2 upgraded in place on the test phone. Offline started by default under tiro with no supplementary groups. A direct HTTPS request with the mirror address supplied failed immediately in the offline session. End left no visible guest processes. Online launch failed at DNS resolution while the LineageOS app network block was active.
