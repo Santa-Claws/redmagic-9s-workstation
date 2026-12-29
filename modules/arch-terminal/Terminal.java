@@ -21,7 +21,7 @@ public final class Terminal extends Activity {
     private TextView status, output;
     private EditText input;
     private Button toggle;
-    private CheckBox checkMirror;
+    private CheckBox checkMirror, trial;
     private static final String MIRROR="mirror.math.princeton.edu";
 
     private static byte[] fetch(String suffix, int size) throws IOException {
@@ -92,11 +92,21 @@ public final class Terminal extends Activity {
         status=text("Offline    •    Ready to start",13,0xff9ab7ce);
         status.setPadding(0,dp(6),0,dp(12));
         layout.addView(status);
+        trial=new CheckBox(this);
+        trial.setText("Trial Arch • separate home for this session");
+        trial.setTextColor(MINT);
+        trial.setSaveEnabled(false);
+        layout.addView(trial);
         checkMirror=new CheckBox(this);
         checkMirror.setText("Check signed Bash package over Wi-Fi or data");
         checkMirror.setTextColor(TEXT);
         checkMirror.setSaveEnabled(false);
+        trial.setOnCheckedChangeListener((v,on)->{
+            if(on)checkMirror.setChecked(false);
+            if(!starting)status.setText((on?"Offline trial":"Offline")+"    •    Ready to start");
+        });
         checkMirror.setOnCheckedChangeListener((v,on)->{
+            if(on)trial.setChecked(false);
             if(!starting)status.setText((on?"Mirror check":"Offline")+"    •    Ready to start");
         });
         layout.addView(checkMirror);
@@ -169,7 +179,9 @@ public final class Terminal extends Activity {
             return;
         }
         final boolean verify=checkMirror.isChecked();
-        final String mode=verify?"mirror check":"offline";
+        final boolean useTrial=!verify && trial.isChecked();
+        final String mode=verify?"mirror check":useTrial?"offline trial":"offline";
+        trial.setEnabled(false);
         checkMirror.setEnabled(false);
         starting=true;
         filter=new PlainOutput();
@@ -182,7 +194,7 @@ public final class Terminal extends Activity {
                 byte[] pkg=verify?fetch("",1825508):null;
                 byte[] sig=verify?fetch(".sig",566):null;
                 if(closed)return;
-                String arg=verify?" verify":"";
+                String arg=verify?" verify":useTrial?" trial":"";
                 ProcessBuilder b=new ProcessBuilder("/product/bin/su","-c","exec "+path+arg);
                 b.redirectErrorStream(true);
                 b.environment().clear();
@@ -203,7 +215,7 @@ public final class Terminal extends Activity {
                     runOnUiThread(()->{
                         if(first!=null)append(first+"\n");
                         if(ready && !closed){
-                            status.setText("Offline    •    tiro    •    UID 65532");
+                            status.setText((useTrial?"Offline trial":"Offline")+"    •    tiro    •    UID 65532");
                             input.setEnabled(true);
                             toggle.setText("End");
                             toggle.setEnabled(true);
@@ -231,6 +243,8 @@ public final class Terminal extends Activity {
                         toggle.setText("Start");
                         toggle.setEnabled(true);
                         checkMirror.setChecked(false);
+                        trial.setChecked(false);
+                        trial.setEnabled(true);
                         checkMirror.setEnabled(true);
                         status.setText("Session closed    •    Offline");
                     }

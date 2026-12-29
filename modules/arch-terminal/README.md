@@ -16,6 +16,12 @@ Use Linux, Go, JDK 17+, zip and Android SDK Build Tools with aapt2, d8, apksigne
 
 Grant only Tiro Arch Terminal in Magisk. Leave Android Shell unprivileged. Tap Start, enter a command, then tap Send or use the keyboard action. Try `id`, `pwd`, `uname -m` and `pacman -Q bash glibc`. All shells run offline. Privileged package changes remain unavailable.
 
+## Optional trial session
+
+Version 0.4 adds Trial Arch for the [isolated update trial](../../scripts/linux/arch-stage/). Select it before Start. End resets the selection to the original guest. Each guest has a separate persistent home. The mirror check runs only against the original base and selecting it clears the trial choice.
+
+The launcher accepts a fixed mode and checks the trial installation marker against the reviewed archive digest. This identifies the installed build without validating all current files. Other builds must review and update the pinned digest before use. There is no fallback to the original guest if a requested trial is missing. Both guests use the same UID and kernel. Treat both as trusted workloads.
+
 ## Optional signed download check
 
 Select Check signed Bash package, then tap Start. Android downloads about 1.8 MB from mirror.math.princeton.edu over HTTPS, using the app's own network permission. The option clears after the check. On LineageOS 23.2 an upgrade from an offline app can retain a network block. Check App info → Wi-Fi data usage → Allow network access for this app if DNS fails. This setting persists. Mobile data can remain disabled.

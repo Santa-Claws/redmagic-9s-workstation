@@ -12,7 +12,7 @@ import (
 	"unsafe"
 )
 
-const base = "/data/local/tiro-arch/rootfs"
+const original = "/data/local/tiro-arch"
 const uid = 65532
 
 //go:embed verify-sample.sh
@@ -41,6 +41,27 @@ func run() {
 	require(runtime.GOARCH == "arm64" && len(os.Args) <= 2 && os.Geteuid() == 0, "Needs the Arch terminal Magisk grant")
 	runtime.LockOSThread()
 	// No input is read and no guest program runs until privileges have been dropped.
+	parent := original
+	verify := false
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "verify":
+			verify = true
+		case "trial":
+			parent = original + "-trial"
+		default:
+			panic("Unexpected mode")
+		}
+	}
+	dir, err := os.Lstat(parent)
+	check(err)
+	require(dir.IsDir() && dir.Sys().(*syscall.Stat_t).Uid == 0 && dir.Mode().Perm()&0077 == 0, "Unsafe installation directory")
+	if parent != original {
+		marker, err := os.ReadFile(parent + "/source.sha256")
+		check(err)
+		require(string(marker) == "e747dc790ff7cc43a3e6173d3d6fb6acc4557f1630a56eee8eace3fee66527a0\n", "Unexpected trial installation")
+	}
+	base := parent + "/rootfs"
 	info, err := os.Lstat(base)
 	check(err)
 	require(info.IsDir() && info.Sys().(*syscall.Stat_t).Uid == 0 && info.Mode().Perm()&0022 == 0, "Unsafe guest root")
@@ -55,8 +76,6 @@ func run() {
 	defer slave.Close()
 	winsize := [4]uint16{28, 44, 0, 0}
 	ioctl(slave.Fd(), syscall.TIOCSWINSZ, unsafe.Pointer(&winsize))
-	verify := len(os.Args) == 2
-	require(!verify || os.Args[1] == "verify", "Unexpected mode")
 	check(syscall.Unshare(syscall.CLONE_NEWNET))
 	check(syscall.Chroot(base))
 	check(os.Chdir("/"))
