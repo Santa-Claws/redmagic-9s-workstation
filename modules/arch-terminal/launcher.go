@@ -43,11 +43,13 @@ func run() {
 	// No input is read and no guest program runs until privileges have been dropped.
 	parent := original
 	verify := false
+	gpu := false
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
 		case "verify":
 			verify = true
-		case "trial":
+		case "trial", "gpu":
+			gpu = os.Args[1] == "gpu"
 			parent = original + "-trial"
 		default:
 			panic("Unexpected mode")
@@ -77,6 +79,9 @@ func run() {
 	winsize := [4]uint16{28, 44, 0, 0}
 	ioctl(slave.Fd(), syscall.TIOCSWINSZ, unsafe.Pointer(&winsize))
 	check(syscall.Unshare(syscall.CLONE_NEWNET))
+	if gpu {
+		gpuMounts(base)
+	}
 	check(syscall.Chroot(base))
 	check(os.Chdir("/"))
 	const noNewPrivileges = 38
@@ -91,6 +96,10 @@ func run() {
 	check(err)
 	require(os.Getuid() == uid && os.Geteuid() == uid && os.Getgid() == uid && os.Getegid() == uid && len(groups) == 0, "Wrong identity")
 	syscall.Umask(0077)
+	if gpu {
+		gpuTest()
+		return
+	}
 	check(os.Chdir("/home/tiro"))
 	cmd := exec.Command("/bin/bash", "--noprofile", "--norc", "--noediting", "-i")
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "LD_LIBRARY_PATH=/lib", "LANG=C.UTF-8", "HOME=/home/tiro", "USER=tiro", "LOGNAME=tiro", "TERM=dumb", "HISTFILE=", "PS1=tiro:\\w $ ", "PAGER=cat"}

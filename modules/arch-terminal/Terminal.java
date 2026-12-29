@@ -136,7 +136,13 @@ public final class Terminal extends Activity {
         });
         layout.addView(input,new LinearLayout.LayoutParams(-1,dp(54)));
         LinearLayout row=new LinearLayout(this);
-        toggle=button(row,"Start",()->{if(shell==null) start(); else stop();});
+        toggle=button(row,"Start",()->{if(shell==null) start(false); else stop();});
+        if(Options.GPU)button(row,"GPU test",()->{
+            if(starting || shell!=null)return;
+            new android.app.AlertDialog.Builder(this).setTitle("Offline trial GPU check")
+                .setMessage("Temporarily give the trial test access to the Adreno GPU. The test exits automatically.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Run",(dialog,which)->start(true)).show();
+        });
         button(row,"Ctrl+C",()->send("\u0003"));
         button(row,"Clear",()->output.setText(""));
         Button run=button(row,"Send",this::submit);
@@ -171,16 +177,16 @@ public final class Terminal extends Activity {
         scroll.post(()->scroll.scrollTo(0,output.getBottom()));
     }
 
-    private void start() {
+    private void start(boolean gpu) {
         if(starting || shell!=null)return;
         String path=getApplicationInfo().nativeLibraryDir+"/libtiro.so";
         if(!path.matches("/data/app/[a-zA-Z0-9_./~=+-]+/lib/arm64/libtiro[.]so") || !new File(path).canExecute()) {
             status.setText("Launcher unavailable");
             return;
         }
-        final boolean verify=checkMirror.isChecked();
+        final boolean verify=!gpu && checkMirror.isChecked();
         final boolean useTrial=!verify && trial.isChecked();
-        final String mode=verify?"mirror check":useTrial?"offline trial":"offline";
+        final String mode=gpu?"GPU test":verify?"mirror check":useTrial?"offline trial":"offline";
         trial.setEnabled(false);
         checkMirror.setEnabled(false);
         starting=true;
@@ -194,7 +200,7 @@ public final class Terminal extends Activity {
                 byte[] pkg=verify?fetch("",1825508):null;
                 byte[] sig=verify?fetch(".sig",566):null;
                 if(closed)return;
-                String arg=verify?" verify":useTrial?" trial":"";
+                String arg=gpu?" gpu":verify?" verify":useTrial?" trial":"";
                 ProcessBuilder b=new ProcessBuilder("/product/bin/su","-c","exec "+path+arg);
                 b.redirectErrorStream(true);
                 b.environment().clear();
@@ -211,7 +217,7 @@ public final class Terminal extends Activity {
                             out.write(sig);
                         }
                     }
-                    boolean ready=!verify && "Arch Linux ARM  /  UID 65532".equals(first);
+                    boolean ready=!gpu && !verify && "Arch Linux ARM  /  UID 65532".equals(first);
                     runOnUiThread(()->{
                         if(first!=null)append(first+"\n");
                         if(ready && !closed){
