@@ -1,0 +1,209 @@
+package org.redmagicworkstation.archterminal;
+
+import android.app.Activity;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.*;
+import android.view.inputmethod.EditorInfo;
+import android.widget.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+
+public final class Terminal extends Activity {
+    private static final int INK=0xff0c141e, MINT=0xff64efd0, TEXT=0xffdef0fa, PANEL=0xff192a38;
+    private LinearLayout layout;
+    private ScrollView scroll;
+    private PlainOutput filter = new PlainOutput();
+    private TextView status, output;
+    private EditText input;
+    private Button toggle;
+    private volatile Process shell;
+    private volatile boolean closed;
+    private boolean starting;
+    private final ExecutorService io=Executors.newSingleThreadExecutor();
+    private int dp(int n) {return (int)(n*getResources().getDisplayMetrics().density+.5f);}
+    private TextView text(String label,int size,int color) {
+        TextView v=new TextView(this);
+        v.setText(label);
+        v.setTextColor(color);
+        v.setTextSize(size);
+        v.setTypeface(Typeface.MONOSPACE);
+        return v;
+    }
+    private GradientDrawable panel(int color) {
+        GradientDrawable shape=new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(10));
+        return shape;
+    }
+    private Button button(LinearLayout row,String title, Runnable action) {
+        Button b=new Button(this);
+        b.setText(title);
+        b.setAllCaps(false);
+        b.setTextSize(13);
+        b.setBackground(panel(PANEL));
+        b.setTextColor(MINT);
+        b.setMinWidth(0);
+        b.setPadding(dp(6),0,dp(6),0);
+        b.setOnClickListener(v->action.run());
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,dp(44),1);
+        params.setMargins(dp(3),0,dp(3),0);
+        row.addView(b,params);
+        return b;
+    }
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        layout=new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setBackgroundColor(INK);
+        layout.setOnApplyWindowInsetsListener((v,w)->{
+            android.graphics.Insets i=w.getInsets(WindowInsets.Type.systemBars() |
+                    WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(i.left+dp(14),i.top+dp(14),i.right+dp(14),i.bottom+dp(12));
+            return w;
+        });
+        layout.addView(text("TIRO   /   ARCH LINUX ARM",16,MINT));
+        status=text("Offline    •    Ready to start",13,0xff9ab7ce);
+        status.setPadding(0,dp(6),0,dp(12));
+        layout.addView(status);
+        scroll=new ScrollView(this);
+        output=text("Local Bash console\n\nStart opens your persistent home as tiro.\nThe launcher needs Magisk access.\nLocal files only. Networking is off.\n",13,TEXT);
+        output.setTextIsSelectable(true);
+        output.setPadding(0,dp(10),0,dp(10));
+        scroll.addView(output);
+        layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        input=new EditText(this);
+        input.setSingleLine(true);
+        input.setTypeface(Typeface.MONOSPACE);
+        input.setTextColor(TEXT);
+        input.setTextSize(15);
+        input.setHintTextColor(0xff91a8bf);
+        input.setHint("Enter a command");
+        input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|
+                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEND|EditorInfo.IME_FLAG_NO_EXTRACT_UI|
+                EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        input.setSaveEnabled(false);
+        input.setEnabled(false);
+        input.setOnEditorActionListener((v,action,event)->{
+            if(event!=null && event.getAction()!=KeyEvent.ACTION_DOWN) return true;
+            submit();
+            return true;
+        });
+        layout.addView(input,new LinearLayout.LayoutParams(-1,dp(54)));
+        LinearLayout row=new LinearLayout(this);
+        toggle=button(row,"Start",()->{if(shell==null) start(); else stop();});
+        button(row,"Ctrl+C",()->send("\u0003"));
+        button(row,"Clear",()->output.setText(""));
+        Button run=button(row,"Send",this::submit);
+        run.setBackground(panel(MINT));
+        run.setTextColor(INK);
+        layout.addView(row);
+        setContentView(layout);
+    }
+
+    private void submit() {
+        if(shell==null)return;
+        String line=input.getText().toString();
+        input.setText("");
+        send(line+"\n");
+    }
+
+    private void send(String data) {
+        Process p=shell;
+        if(p==null)return;
+        io.execute(()->{
+            try {
+                p.getOutputStream().write(data.getBytes(StandardCharsets.UTF_8));
+                p.getOutputStream().flush();
+            } catch(IOException ignored) {}
+        });
+    }
+
+    private void append(String data) {
+        if(closed)return;
+        output.append(filter.filter(data));
+        if(output.length()>24000) output.setText(output.getText().subSequence(output.length()-18000,output.length()));
+        scroll.post(()->scroll.scrollTo(0,output.getBottom()));
+    }
+
+    private void start() {
+        if(starting || shell!=null)return;
+        String path=getApplicationInfo().nativeLibraryDir+"/libtiro.so";
+        if(!path.matches("/data/app/[a-zA-Z0-9_./~=+-]+/lib/arm64/libtiro[.]so") || !new File(path).canExecute()) {
+            status.setText("Launcher unavailable");
+            return;
+        }
+        starting=true;
+        filter=new PlainOutput();
+        toggle.setEnabled(false);
+        status.setText("Starting offline session…");
+        output.setText("");
+        new Thread(()->{
+            Process p=null;
+            try {
+                ProcessBuilder b=new ProcessBuilder("/product/bin/su","-c","exec "+path);
+                b.redirectErrorStream(true);
+                b.environment().clear();
+                b.environment().put("PATH","/system/bin:/product/bin");
+                p=b.start();
+                shell=p;
+                if(closed) {p.destroy();return;}
+                try(Reader r=new InputStreamReader(p.getInputStream(),StandardCharsets.UTF_8)){
+                    BufferedReader reader=new BufferedReader(r);
+                    String first=reader.readLine();
+                    boolean ready="Arch Linux ARM  /  UID 65532".equals(first);
+                    runOnUiThread(()->{
+                        if(first!=null)append(first+"\n");
+                        if(ready && !closed){
+                            status.setText("Offline    •    tiro    •    UID 65532");
+                            input.setEnabled(true);
+                            toggle.setText("End");
+                            toggle.setEnabled(true);
+                        }
+                    });
+                    char[] buf=new char[2048];
+                    int n;
+                    while((n=reader.read(buf))!=-1) {
+                        String part=new String(buf,0,n);
+                        runOnUiThread(()->append(part));
+                    }
+                }
+                p.waitFor();
+            } catch(Exception ex) {
+                runOnUiThread(()->append("Session error: "+ex.getClass().getSimpleName()+"\n"));
+            } finally {
+                if(p!=null && p.isAlive())p.destroy();
+                shell=null;
+                runOnUiThread(()->{
+                    starting=false;
+                    if(!closed) {
+                        input.setEnabled(false);
+                        input.setText("");
+                        toggle.setText("Start");
+                        toggle.setEnabled(true);
+                        status.setText("Session closed    •    Offline");
+                    }
+                });
+            }
+        },"arch-session").start();
+    }
+    private void stop() {
+        Process p=shell;
+        if(p==null)return;
+        io.execute(()->{
+            try {p.getOutputStream().close();} catch(IOException ignored) {}
+        });
+    }
+    @Override protected void onDestroy() {
+        closed=true;
+        stop();
+        io.shutdown();
+        super.onDestroy();
+    }
+}
