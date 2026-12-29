@@ -14,6 +14,7 @@ Hardware controls for LineageOS and a native ARM64 Linux desktop experiment for 
 | [Trigger Mapper](modules/trigger-mapper/) | On LineageOS, the left shoulder tapped Reset Counts in Trigger Check while the right kept its original key. The editor restored the saved location | Test gameplay, app transitions and other rotations |
 | [Game Space switch](docs/development/slider.md) | On LineageOS a temporary USB listener opened fan settings on ON and returned Home on OFF | Retest desktop switching on LineageOS |
 | [Tiro Arch Terminal](modules/arch-terminal/) | Phone launcher opens an offline PTY as tiro. Android HTTPS download and offline Arch signature verification tested | General guest networking, full terminal rendering and graphical sessions |
+| [Arch package staging](scripts/linux/arch-stage/) | 85 signed packages verified on the host. Isolated database rehearsal and inventory restore passed | Guest filesystem migration and runtime validation |
 | [Persistent Arch base](scripts/linux/arch-base/) | Two separate non-root sessions shared home storage and read the Pacman database | Package downloads and accelerated desktop |
 | [Arch chroot probe](scripts/linux/arch-probe/) | Native aarch64 Bash ran as UID 65534 in a temporary offline chroot with SELinux enforcing | Graphics and sound in the full guest |
 | [Rooted Linux host](docs/development/linux-host.md) | Kernel lacks PID namespaces. KGSL and DRM render nodes present | Test chroot graphics and isolation |
