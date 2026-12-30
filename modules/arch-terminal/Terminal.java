@@ -17,6 +17,7 @@ public final class Terminal extends Activity {
     private static final int INK=0xff0c141e, MINT=0xff64efd0, TEXT=0xffdef0fa, PANEL=0xff192a38;
     private LinearLayout layout;
     private ScrollView scroll;
+    private ImageView preview;
     private PlainOutput filter = new PlainOutput();
     private TextView status, output;
     private EditText input;
@@ -114,7 +115,16 @@ public final class Terminal extends Activity {
         output=text("Local Bash console\n\nStart opens your persistent home as tiro.\nThe launcher needs Magisk access.\nBash runs offline. Select the optional check and tap Start to download 1.8 MB via Android and verify in Arch. No install.\n",13,TEXT);
         output.setTextIsSelectable(true);
         output.setPadding(0,dp(10),0,dp(10));
-        scroll.addView(output);
+        LinearLayout content=new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.addView(output);
+        preview=new ImageView(this);
+        preview.setAdjustViewBounds(true);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        preview.setContentDescription("Arch GPU preview of sunset over mountains");
+        preview.setVisibility(View.GONE);
+        content.addView(preview,new LinearLayout.LayoutParams(-1,-2));
+        scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         input=new EditText(this);
         input.setSingleLine(true);
@@ -140,11 +150,11 @@ public final class Terminal extends Activity {
         if(Options.GPU)button(row,"GPU test",()->{
             if(starting || shell!=null)return;
             new android.app.AlertDialog.Builder(this).setTitle("Offline trial GPU check")
-                .setMessage("Temporarily give the trial test access to the Adreno GPU. The test exits automatically.")
+                .setMessage("Run an offline test with temporary access to the GPU, DMA heap and a memory snapshot. It exits automatically.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Run",(dialog,which)->start(true)).show();
         });
         button(row,"Ctrl+C",()->send("\u0003"));
-        button(row,"Clear",()->output.setText(""));
+        button(row,"Clear",this::clearOutput);
         Button run=button(row,"Send",this::submit);
         run.setBackground(panel(MINT));
         run.setTextColor(INK);
@@ -177,6 +187,47 @@ public final class Terminal extends Activity {
         scroll.post(()->scroll.scrollTo(0,output.getBottom()));
     }
 
+    private void clearOutput() {
+        output.setText("");
+        preview.setImageDrawable(null);
+        preview.setVisibility(View.GONE);
+    }
+
+    private void readGpu(BufferedReader reader) throws IOException {
+        String line;
+        while((line=reader.readLine())!=null) {
+            if(!line.equals("TIRO_FRAME_1")) {
+                final String message=line+"\n";
+                runOnUiThread(()->append(message));
+                continue;
+            }
+            // Only the fixed diagnostic can send a preview. No image codec or file access.
+            char[] encoded=new char[512000];
+            int pos=0;
+            while(pos<encoded.length) {
+                int n=reader.read(encoded,pos,encoded.length-pos);
+                if(n<0)throw new EOFException();
+                pos+=n;
+            }
+            if(!"".equals(reader.readLine()))throw new IOException("Frame size");
+            byte[] rgba=java.util.Base64.getDecoder().decode(new String(encoded));
+            if(rgba.length!=480*200*4)throw new IOException("Pixel count");
+            int[] colors=new int[480*200];
+            for(int y=0;y<200;y++)for(int x=0;x<480;x++){
+                int i=((199-y)*480+x)*4;
+                colors[y*480+x]=0xff000000|((rgba[i]&255)<<16)|((rgba[i+1]&255)<<8)|(rgba[i+2]&255);
+            }
+            android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(colors,480,200,android.graphics.Bitmap.Config.ARGB_8888);
+            runOnUiThread(()->{
+                if(closed)return;
+                append("Arch GPU preview    •    480 × 200\n");
+                preview.setImageBitmap(bmp);
+                preview.setVisibility(View.VISIBLE);
+                scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
+            });
+        }
+    }
+
     private void start(boolean gpu) {
         if(starting || shell!=null)return;
         String path=getApplicationInfo().nativeLibraryDir+"/libtiro.so";
@@ -193,7 +244,7 @@ public final class Terminal extends Activity {
         filter=new PlainOutput();
         toggle.setEnabled(false);
         status.setText("Starting "+mode+" session…");
-        output.setText("");
+        clearOutput();
         new Thread(()->{
             Process p=null;
             try {
@@ -227,9 +278,10 @@ public final class Terminal extends Activity {
                             toggle.setEnabled(true);
                         }
                     });
+                    if(gpu)readGpu(reader);
                     char[] buf=new char[2048];
                     int n;
-                    while((n=reader.read(buf))!=-1) {
+                    while(!gpu && (n=reader.read(buf))!=-1) {
                         String part=new String(buf,0,n);
                         runOnUiThread(()->append(part));
                     }

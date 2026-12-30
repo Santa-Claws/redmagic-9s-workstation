@@ -2,7 +2,10 @@
 extern int verify(char *);
 extern int printf(const char *, ...);
 
-int main(void) {
+extern int read_pixels(void), offscreen(void);
+int main(int argc, char **argv) {
+    if (argc == 2)
+        return read_pixels();
     char gpu[257] = {0};
     int failure = verify(gpu);
     if (failure) {
@@ -10,5 +13,8 @@ int main(void) {
         return 1;
     }
     printf("Compute PASS: 65536/65536 words (%s)\n", gpu);
-    return 0;
+    failure = offscreen();
+    if (failure)
+        printf("Offscreen failed at offscreen.c:%d\n", failure);
+    return failure != 0;
 }
