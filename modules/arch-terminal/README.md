@@ -61,3 +61,7 @@ For the optional OpenGL ES test set TIRO_EGL=1 alongside TIRO_TURNIP=trierarch. 
 The [GLES test](../../benchmarks/vulkan/egl-test.c) draws a triangle covering the viewport, checks a quadrant shader on a 64 × 64 grid and renders a [480 × 200 sunset](../../benchmarks/vulkan/preview.frag). The Android app decodes the single frame from the probe pipe into a bitmap. This uses CPU readback. No frame is needed on shared storage.
 
 Two runs on the test phone each passed all 65,536 compute words, 16,384 shared Vulkan pixels and 4,096 GLES pixels. Turnip reported Vulkan 1.4.363. EGL 1.5 reported FD750 and OpenGL ES 3.2. The sunset was visible in Android. Both earlier memory warnings cleared. Mesa still warned that it could not retrieve device information. Both normal shells started without the diagnostic GPU nodes or memory snapshot after exit. Wayland presentation, accelerated Hyprland and sustained frame rate remain untested in this environment.
+
+## Interactive Wayland test in 0.7.2
+
+See [Wayland grid and GPU scene](wayland/) for the optional test clients, build inputs, temporary access and verified behavior.

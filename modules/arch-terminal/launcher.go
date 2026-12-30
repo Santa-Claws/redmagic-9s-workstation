@@ -44,12 +44,14 @@ func run() {
 	parent := original
 	verify := false
 	gpu := false
+	wayland := false
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
 		case "verify":
 			verify = true
-		case "trial", "gpu":
-			gpu = os.Args[1] == "gpu"
+		case "trial", "gpu", "wayland", "wayland-gpu":
+			wayland = os.Args[1] == "wayland" || os.Args[1] == "wayland-gpu"
+			gpu = os.Args[1] == "gpu" || os.Args[1] == "wayland-gpu"
 			parent = original + "-trial"
 		default:
 			panic("Unexpected mode")
@@ -79,6 +81,9 @@ func run() {
 	winsize := [4]uint16{28, 44, 0, 0}
 	ioctl(slave.Fd(), syscall.TIOCSWINSZ, unsafe.Pointer(&winsize))
 	check(syscall.Unshare(syscall.CLONE_NEWNET))
+	if wayland && !gpu {
+		mountWayland(base)
+	}
 	if gpu {
 		gpuMounts(base)
 	}
@@ -96,6 +101,10 @@ func run() {
 	check(err)
 	require(os.Getuid() == uid && os.Geteuid() == uid && os.Getgid() == uid && os.Getegid() == uid && len(groups) == 0, "Wrong identity")
 	syscall.Umask(0077)
+	if wayland {
+		runWayland(gpu)
+		return
+	}
 	if gpu {
 		gpuTest()
 		return

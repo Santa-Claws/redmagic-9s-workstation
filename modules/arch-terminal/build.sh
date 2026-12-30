@@ -23,12 +23,22 @@ if [[ -n ${TIRO_GPU_DIR:-} ]]; then
 else
     cp no-gpu.go "$tmp/probe.go"
 fi
-echo "package org.redmagicworkstation.archterminal; final class Options { static final boolean GPU=$enabled; }" > "$tmp/Options.java"
-go vet "$tmp/launcher.go" "$tmp/probe.go"
-go build -trimpath -ldflags="-s -w" -o "$tmp/lib/arm64-v8a/libtiro.so" "$tmp/launcher.go" "$tmp/probe.go"
+wayland=false
+if [[ -n ${TIRO_WAYLAND_DIR:-} ]]; then
+    bash wayland/build.sh "$TIRO_WAYLAND_DIR" "$tmp"
+    cp wayland/session.go "$tmp/display.go"
+    wayland=true
+else
+    cp wayland/disabled.go "$tmp/display.go"
+fi
+scene=false
+if [[ -f "$tmp/landscape" ]]; then scene=true; fi
+echo "package org.redmagicworkstation.archterminal; final class Options { static final boolean GPU=$enabled, WAYLAND=$wayland, SCENE=$scene; }" > "$tmp/Options.java"
+go vet "$tmp/launcher.go" "$tmp/probe.go" "$tmp/display.go"
+go build -trimpath -ldflags="-s -w" -o "$tmp/lib/arm64-v8a/libtiro.so" "$tmp/launcher.go" "$tmp/probe.go" "$tmp/display.go"
 aapt2 compile --dir res -o "$tmp/res.zip"
 aapt2 link -I "$ANDROID_JAR" --manifest AndroidManifest.xml "$tmp/res.zip" -o "$tmp/app.apk"
-javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" Terminal.java PlainOutput.java "$tmp/Options.java"
+javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" Terminal.java WaylandActivity.java PlainOutput.java "$tmp/Options.java"
 d8 --min-api 31 --lib "$ANDROID_JAR" --output "$tmp" "$tmp"/classes/org/redmagicworkstation/archterminal/*.class
 (cd "$tmp" && zip -q app.apk classes.dex lib/arm64-v8a/libtiro.so)
 zipalign -f -P 16 4 "$tmp/app.apk" "$tmp/aligned.apk"

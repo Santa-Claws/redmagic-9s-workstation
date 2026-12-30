@@ -111,6 +111,21 @@ public final class Terminal extends Activity {
             if(!starting)status.setText((on?"Mirror check":"Offline")+"    •    Ready to start");
         });
         layout.addView(checkMirror);
+        if(Options.WAYLAND){
+            LinearLayout row=new LinearLayout(this);
+            button(row,"Wayland grid",()->{
+                if(!starting && shell==null)startActivity(new android.content.Intent(this,WaylandActivity.class));
+                else status.setText("End this session before testing Wayland");
+            });
+            if(Options.SCENE)button(row,"Wayland GPU",()->{
+                if(starting || shell!=null){status.setText("End this session before testing Wayland");return;}
+                new android.app.AlertDialog.Builder(this).setTitle("Wayland GPU scene")
+                    .setMessage("Give the offline trial temporary GPU and DMA heap access. Tap the sky to move the sun. Home ends the session.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Run",(dialog,which)->
+                        startActivity(new android.content.Intent(this,WaylandActivity.class).putExtra("gpu",true))).show();
+            });
+            layout.addView(row);
+        }
         scroll=new ScrollView(this);
         output=text("Local Bash console\n\nStart opens your persistent home as tiro.\nThe launcher needs Magisk access.\nBash runs offline. Select the optional check and tap Start to download 1.8 MB via Android and verify in Arch. No install.\n",13,TEXT);
         output.setTextIsSelectable(true);
