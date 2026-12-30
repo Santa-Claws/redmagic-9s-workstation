@@ -1,6 +1,7 @@
 // One-shot test. Render four RGBA quadrants and export the linear readback buffer.
-// The exec'd reader has no Vulkan state and receives the DMA-BUF as fd 3.
+// The exec'd reader has no Vulkan state and receives a socket as fd 3.
 #include <vulkan/vulkan_core.h>
+#include "transfer.h"
 
 extern int printf(const char *, ...);
 extern int fflush(void *);
@@ -31,13 +32,17 @@ enum { W = 128, H = 128, BYTES = W * H * 4 };
 static const unsigned long dma_sync = 0x40086200UL;
 
 int read_pixels(void) {
-    void *map = mmap(NULL, BYTES, 1, 1, 3, 0); // PROT_READ, MAP_SHARED
+    int received = transfer_fd(3, -1);
+    NEED(received >= 0);
+    close(3);
+    printf("SCM_RIGHTS received DMA-BUF after exec\n");
+    void *map = mmap(NULL, BYTES, 1, 1, received, 0); // PROT_READ, MAP_SHARED
     if (map == (void *)-1) {
         perror("DMA-BUF mmap");
         return 1;
     }
     uint64_t flags = 1; // START | READ
-    if (ioctl(3, dma_sync, &flags)) {
+    if (ioctl(received, dma_sync, &flags)) {
         perror("DMA-BUF begin");
         return 1;
     }
@@ -51,11 +56,12 @@ int read_pixels(void) {
                 errors++;
         }
     flags = 5; // END | READ
-    if (ioctl(3, dma_sync, &flags)) {
+    if (ioctl(received, dma_sync, &flags)) {
         perror("DMA-BUF end");
         return 1;
     }
     munmap(map, BYTES);
+    close(received);
     printf("DMA-BUF reader: %u/%u pixels correct\n", W * H - errors, W * H);
     return errors != 0;
 }
@@ -207,27 +213,29 @@ int offscreen(void) {
     NEED(fd >= 0);
     printf("Offscreen RGBA 128x128 exported from %s\n", props.deviceName);
     fflush(NULL);
-    // dup2 to a fresh descriptor so exec preserves it even if fd was 3.
-    extern int dup(int);
-    if (fd == 3) {
-        int other = dup(fd);
-        NEED(other >= 0);
-        close(fd);
-        fd = other;
-    }
+    int pair[2];
+    NEED(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
     int pid = fork();
     NEED(pid >= 0);
     if (!pid) {
-        if (dup2(fd, 3) < 0)
-            _exit(120);
         close(fd);
+        close(pair[0]);
+        // dup2 must clear CLOEXEC even when the endpoint was allocated as 3.
+        extern int dup(int);
+        int endpoint = pair[1] == 3 ? dup(pair[1]) : pair[1];
+        if (endpoint < 0 || dup2(endpoint, 3) < 0)
+            _exit(120);
+        close(endpoint);
         char *args[] = {"/tmp/compute", "reader", NULL};
         execv(args[0], args);
         _exit(121);
     }
+    close(pair[1]);
+    int sent = transfer_fd(pair[0], fd);
+    close(pair[0]);
     close(fd);
     int status;
-    NEED(waitpid(pid, &status, 0) == pid && status == 0);
+    NEED(waitpid(pid, &status, 0) == pid && sent == 0 && status == 0);
     vkDestroyCommandPool(dev, pool, NULL);
     vkDestroyImageView(dev, view, NULL);
     vkDestroyImage(dev, img, NULL);

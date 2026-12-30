@@ -54,13 +54,17 @@ The driver reported missing DMA heap/ION access and a failed system memory query
 
 ### Graphics and buffer tests in 0.6.2
 
-Select **GPU test → Run** in the diagnostic build while no shell is active. The [offscreen test](../../benchmarks/vulkan/offscreen.c) uses Vulkan dynamic rendering to clear four colored regions in an RGBA image. It copies the image to a linear exportable buffer, releases ownership and waits for queue completion. An independently executed reader maps the inherited DMA-BUF and checks every pixel with CPU access synchronization. This exercises a shared readback buffer. It does not pass the image directly to an Android surface.
+Select **GPU test → Run** in the diagnostic build while no shell is active. The [offscreen test](../../benchmarks/vulkan/offscreen.c) uses Vulkan dynamic rendering to clear four colored regions in an RGBA image. It copies the image to a linear exportable buffer, releases ownership and waits for queue completion. In 0.9.1 the child closes its copy of the exported descriptor before exec. The new reader receives the DMA-BUF via SCM_RIGHTS on a private Unix socket, maps it and checks every pixel with CPU access synchronization. This exercises a shared readback buffer. It does not pass the image directly to an Android surface.
 
 For the optional OpenGL ES test set TIRO_EGL=1 alongside TIRO_TURNIP=trierarch. The additional inputs under TIRO_GPU_DIR are the reviewed mesa-1:27.0.0-91-aarch64.pkg.tar.xz, egl.sha256 and the signed libglvnd, llvm-libs and lm_sensors packages and signatures under distro/. Generate the manifest in the order those three appear in Pacman's mesa, vulkan-freedreno, vulkan-tools and mesa-utils plan using stage.verify. The SDK also needs the libglvnd EGL/GLES2/KHR headers, libc development headers and libEGL.so.1.1.0 and libGLESv2.so.2.1.0. The payload runs in a temporary filesystem capped at 320 MiB. The published source includes no driver binaries.
 
 The [GLES test](../../benchmarks/vulkan/egl-test.c) draws a triangle covering the viewport, checks a quadrant shader on a 64 × 64 grid and renders a [480 × 200 sunset](../../benchmarks/vulkan/preview.frag). The Android app decodes the single frame from the probe pipe into a bitmap. This uses CPU readback. No frame is needed on shared storage.
 
 Two runs on the test phone each passed all 65,536 compute words, 16,384 shared Vulkan pixels and 4,096 GLES pixels. Turnip reported Vulkan 1.4.363. EGL 1.5 reported FD750 and OpenGL ES 3.2. The sunset was visible in Android. Both earlier memory warnings cleared. Mesa still warned that it could not retrieve device information. Both normal shells started without the diagnostic GPU nodes or memory snapshot after exit. Wayland presentation, accelerated Hyprland and sustained frame rate remain untested in this environment.
+
+On the ARM64 phone, the 0.9.1 socket transfer passed all 16,384 pixels. Compute and GLES also passed. Mesa still reported a device information warning. This tests descriptor transport between two guest processes. Wayland DMA-BUF feedback, compositor import and direct Android presentation remain unverified.
+
+Run the transport regression from the repository root with `cc -Wall -Werror benchmarks/vulkan/test-transfer.c -o /tmp/tiro-test-transfer && /tmp/tiro-test-transfer` in a private test environment. It checks descriptor lifetime, close-on-exec, missing ancillary data and peer disconnect.
 
 ## Wayland tests in 0.9
 
