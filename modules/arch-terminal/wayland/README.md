@@ -38,3 +38,19 @@ On the LineageOS 23.2 test phone, Android-injected taps moved the grid target to
 In 0.8, captures from a 3.5-second injected horizontal swipe showed the sun at x positions 130, 211, 290 and 351 before release, then 400 after release. A 135 ms reverse swipe ended at 102 as expected. The grid also followed a diagonal swipe and clamped at the top edge. The host test checks 100 consecutive motion updates in one press. The owner confirmed smooth single-finger dragging.
 
 In 0.9 the host Weston test observed eight distinct frames, checked that frames paused while waiting for acknowledgment and verified clean server exit. The phone displayed two different 256 × 256 frames at counts 490 and 600. Both server and sample ran as UID 65532. End session and Home each stopped both processes in separate runs. The grid still rejected taps in the margin, and the GPU scene tracked a swipe through four measured positions before release. External devices and sustained performance remain untested.
+
+## Nested Hyprland compatibility
+
+The ARM64 trial plan selected Hyprland 0.57.2-6 and Aquamarine 0.16.0-2. The verified Aquamarine package (SHA-256 `3dfe809ae12b045a3fab8eb81c7595973c9b917be5f4740b789f7c6fcd724c3b`) contains diagnostics for missing protocols and DMA-BUF feedback failures. The [upstream Wayland backend](https://github.com/hyprwm/aquamarine/blob/v0.16.0/src/backend/Wayland.cpp#L80-L150) binds the following versions and checks that all five globals were acquired.
+
+| Global | Aquamarine binding | Weston sample mode |
+| --- | --- | --- |
+| wl_compositor | 6 | 1 |
+| xdg_wm_base | 6 | 1 |
+| wl_seat | 9 | Absent |
+| wl_shm | 1 | Available |
+| zwp_linux_dmabuf_v1 | 4 | Absent |
+
+The current server cannot host this nested backend. Simply advertising higher versions would leave requests unimplemented. The [feedback handler](https://github.com/hyprwm/aquamarine/blob/v0.16.0/src/backend/Wayland.cpp#L389-L435) also looks up a DRM device. Android exposes renderD128 and card0 under msm_drm on the test phone. Directory visibility proves neither guest access nor buffer compatibility. No DRM device was added to the trial.
+
+Before attempting a full desktop, compare a mature nested compositor with the Android-specific backend previously used by Trierarch. Test actual buffer exchange and input separately. Keep Android in control of display modes and avoid exposing the primary display node to the guest.
