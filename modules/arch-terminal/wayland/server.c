@@ -9,7 +9,7 @@
 
 static struct wl_display *display;
 static struct wl_resource *surface, *pointer, *pending;
-static int entered;
+static int entered, pressed;
 static uint32_t serial(void) { return wl_display_next_serial(display); }
 static void attach(struct wl_client *c, struct wl_resource *s, struct wl_resource *b, int32_t x,
                    int32_t y) {
@@ -70,8 +70,10 @@ static int input(int fd, uint32_t mask, void *data) {
     if (have != 4)
         return 0;
     have = 0;
-    int x = (bytes[0] << 8) | bytes[1], y = (bytes[2] << 8) | bytes[3];
-    if (!surface || !pointer || x >= W || y >= H)
+    // Two high bits encode press, motion or release. Coordinates are big-endian.
+    unsigned action = bytes[0] >> 6;
+    int x = ((bytes[0] & 63) << 8) | bytes[1], y = (bytes[2] << 8) | bytes[3];
+    if (!surface || !pointer || x >= W || y >= H || !action || (action == 1) == pressed)
         return 0;
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -82,8 +84,11 @@ static int input(int fd, uint32_t mask, void *data) {
         entered = 1;
     }
     wl_pointer_send_motion(pointer, ms, fx, fy);
-    wl_pointer_send_button(pointer, serial(), ms, LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
-    wl_pointer_send_button(pointer, serial(), ms, LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+    if (action != 2) {
+        pressed = action == 1;
+        wl_pointer_send_button(pointer, serial(), ms, LEFT,
+                               pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
+    }
     return 0;
 }
 static void disconnected(struct wl_listener *l, void *data) { wl_display_terminate(display); }

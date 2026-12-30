@@ -120,7 +120,7 @@ public final class Terminal extends Activity {
             if(Options.SCENE)button(row,"Wayland GPU",()->{
                 if(starting || shell!=null){status.setText("End this session before testing Wayland");return;}
                 new android.app.AlertDialog.Builder(this).setTitle("Wayland GPU scene")
-                    .setMessage("Give the offline trial temporary GPU and DMA heap access. Tap the sky to move the sun. Home ends the session.")
+                    .setMessage("Give the offline trial temporary GPU and DMA heap access. Tap or drag the sun. Home ends the session.")
                     .setNegativeButton("Cancel",null).setPositiveButton("Run",(dialog,which)->
                         startActivity(new android.content.Intent(this,WaylandActivity.class).putExtra("gpu",true))).show();
             });

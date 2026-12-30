@@ -13,7 +13,7 @@ Hardware controls for LineageOS and a native ARM64 Linux desktop experiment for 
 | [Trigger Check](modules/trigger-check/) | Foreground Android app received both triggers separately and together, matching kernel counts | Verify disabled behavior |
 | [Trigger Mapper](modules/trigger-mapper/) | On LineageOS, the left shoulder tapped Reset Counts in Trigger Check while the right kept its original key. The editor restored the saved location | Test gameplay, app transitions and other rotations |
 | [Game Space switch](docs/development/slider.md) | On LineageOS a temporary USB listener opened fan settings on ON and returned Home on OFF | Retest desktop switching on LineageOS |
-| [Wayland test](modules/arch-terminal/wayland/) | Offline Arch client and server. Android taps moved both a software target and a GLES-rendered sun | Single client, copied frames, no Hyprland yet on this path |
+| [Wayland test](modules/arch-terminal/wayland/) | Offline Arch client and server. Android taps and drags moved both a software target and a GLES-rendered sun | Single client, copied frames, no Hyprland yet on this path |
 | [Tiro Arch Terminal](modules/arch-terminal/) | Phone launcher opens an offline PTY as tiro. Android HTTPS download and offline Arch signature verification tested | General guest networking, full terminal rendering and graphical sessions |
 | [Arch package staging](scripts/linux/arch-stage/) | 85 signed packages verified on the host. Isolated database restore and two native trial sessions passed | Hook-dependent functions and desktop validation |
 | [Persistent Arch base](scripts/linux/arch-base/) | Two separate non-root sessions shared home storage and read the Pacman database | Package downloads and accelerated desktop |

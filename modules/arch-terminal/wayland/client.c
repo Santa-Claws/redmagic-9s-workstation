@@ -13,6 +13,7 @@ static struct wl_buffer *buffer;
 static uint32_t *pixels;
 static int x = W / 2, y = H / 2, busy;
 static unsigned taps;
+static int pressed;
 #ifdef USE_GLES
 void render(uint32_t *, int, int);
 #endif
@@ -61,6 +62,9 @@ static const struct wl_buffer_listener buffer_cb = {.release = released};
 static void motion(void *d, struct wl_pointer *p, uint32_t ms, wl_fixed_t a, wl_fixed_t b) {
     x = wl_fixed_to_int(a);
     y = wl_fixed_to_int(b);
+    // The server sends the final position before releasing the button.
+    if (pressed)
+        paint();
 }
 static void enter(void *d, struct wl_pointer *p, uint32_t serial, struct wl_surface *s,
                   wl_fixed_t a, wl_fixed_t b) {
@@ -68,7 +72,10 @@ static void enter(void *d, struct wl_pointer *p, uint32_t serial, struct wl_surf
 }
 static void button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t ms, uint32_t key,
                    uint32_t state) {
-    if (key == LEFT && state == WL_POINTER_BUTTON_STATE_PRESSED && !busy) {
+    if (key != LEFT)
+        return;
+    pressed = state == WL_POINTER_BUTTON_STATE_PRESSED;
+    if (pressed) {
         taps++;
         paint();
     }

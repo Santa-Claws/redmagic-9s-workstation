@@ -1,4 +1,4 @@
-"""Exercise the real server, client and tap protocol with no desktop session."""
+"""Exercise the real server, client and drag protocol with no desktop session."""
 import signal
 import struct
 import subprocess
@@ -16,10 +16,23 @@ with subprocess.Popen(["./server"], cwd=sys.argv[1], stdin=subprocess.PIPE,
         assert at(x + 12, y) == 0xff000000 | color
 
     frame(240, 144, 0x64efd0)
-    for x, y, color in [(100, 80, 0xffad62), (390, 208, 0xb59aff), (24, 36, 0x70c9ff)]:
-        server.stdin.write(struct.pack(">HH", x, y))
+    def send(action, x, y):
+        server.stdin.write(struct.pack(">I", action << 30 | x << 16 | y))
         server.stdin.flush()
-        frame(x, y, color)
+
+    send(2, 30, 30)  # ignored motion without a press
+    send(1, 100, 80)
+    frame(100, 80, 0xffad62)
+    for x in range(101, 201):
+        send(2, x, 80)
+        frame(x, 80, 0xffad62)
+    send(3, 390, 208)
+    frame(390, 208, 0xffad62)
+    send(2, 50, 40)  # ignored after release
+    send(1, 24, 36)
+    frame(24, 36, 0xb59aff)
+    send(3, 24, 36)
+    frame(24, 36, 0xb59aff)
     server.stdin.close()
     assert server.wait(timeout=2) == 0
 print("Wayland frames, pointer updates and shutdown passed")

@@ -11,13 +11,18 @@ import java.nio.ByteOrder;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** One fixed Arch client, one frame per tap. No socket exposed to other apps. */
+/** One fixed Arch client, one frame in flight. No socket exposed to other apps. */
 public final class WaylandActivity extends Activity {
     private static final int W=480,H=288, MINT=0xff64efd0;
     private final ExecutorService writer=Executors.newSingleThreadExecutor();
     private volatile Process process;
     private volatile boolean closed;
-    private boolean awaiting=true;
+    private final DragQueue gestures=new DragQueue();
+    private final Matrix inverse=new Matrix();
+    private final float[] point=new float[2];
+    private int active=-1, lastX, lastY;
+    private boolean awaiting=true, ready;
+    private Bitmap bitmap;
     private TextView status;
     private ImageView view;
     private volatile int frames;
@@ -46,30 +51,11 @@ public final class WaylandActivity extends Activity {
             return w;
         });
         layout.addView(label("TIRO   /   WAYLAND",18,MINT));
-        layout.addView(label(gpu?"Tap the sky to move the sun":"Tap the grid to move the target",15,0xffdef0fa));
+        layout.addView(label(gpu?"Tap or drag the sun":"Tap or drag the target",15,0xffdef0fa));
         view=new ImageView(this);
         view.setContentDescription(gpu?"Wayland sunset":"Wayland touch grid");
         view.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        view.setOnTouchListener((v,e)->{
-            if(e.getActionMasked()!=MotionEvent.ACTION_UP || awaiting || closed)return true;
-            Matrix inverse=new Matrix();
-            if(!view.getImageMatrix().invert(inverse))return true;
-            float[] point={e.getX(),e.getY()};
-            inverse.mapPoints(point);
-            if(point[0]<0 || point[1]<0 || point[0]>=W || point[1]>=H)return true;
-            int x=(int)point[0], y=(int)point[1];
-            awaiting=true;
-            writer.execute(()->{
-                Process p=process;
-                if(p==null || closed)return;
-                try {
-                    DataOutputStream out=new DataOutputStream(p.getOutputStream());
-                    out.writeInt((x<<16)|y);
-                    out.flush();
-                } catch(IOException ex) { p.destroy(); }
-            });
-            return true;
-        });
+        view.setOnTouchListener((v,e)->touch(e));
         layout.addView(view,new LinearLayout.LayoutParams(-1,0,1));
         status=label("Starting offline Arch trial…",14,MINT);
         layout.addView(status);
@@ -80,6 +66,64 @@ public final class WaylandActivity extends Activity {
         layout.addView(end);
         setContentView(layout);
         new Thread(this::session,"wayland-display").start();
+    }
+
+    private boolean touch(MotionEvent event){
+        if(!ready || closed)return true;
+        int action=event.getActionMasked();
+        if(action==MotionEvent.ACTION_CANCEL){
+            release();
+            return true;
+        }
+        boolean down=action==MotionEvent.ACTION_DOWN;
+        if(down && active!=-1)release();
+        int index=down?0:event.findPointerIndex(active);
+        if(index<0 || (!down && action!=MotionEvent.ACTION_MOVE &&
+                action!=MotionEvent.ACTION_UP && action!=MotionEvent.ACTION_POINTER_UP))return true;
+        if(action==MotionEvent.ACTION_POINTER_UP && event.getActionIndex()!=index)return true;
+        if(!view.getImageMatrix().invert(inverse)){
+            release();
+            return true;
+        }
+        point[0]=event.getX(index);
+        point[1]=event.getY(index);
+        inverse.mapPoints(point);
+        if(down && (point[0]<0 || point[1]<0 || point[0]>=W || point[1]>=H))return true;
+        lastX=Math.max(0,Math.min(W-1,(int)point[0]));
+        lastY=Math.max(0,Math.min(H-1,(int)point[1]));
+        if(down){
+            if(gestures.offer(DragQueue.DOWN,lastX,lastY))active=event.getPointerId(0);
+        } else if(action==MotionEvent.ACTION_MOVE){
+            gestures.offer(DragQueue.MOVE,lastX,lastY);
+        } else {
+            release();
+        }
+        pump();
+        return true;
+    }
+
+    private void release(){
+        if(active==-1)return;
+        active=-1;
+        gestures.offer(DragQueue.UP,lastX,lastY);
+        pump();
+    }
+
+    // Each input produces exactly one frame. Wait for it before requesting the next.
+    private void pump(){
+        if(awaiting || closed)return;
+        Integer event=gestures.poll();
+        if(event==null)return;
+        awaiting=true;
+        writer.execute(()->{
+            Process p=process;
+            if(p==null || closed)return;
+            try {
+                DataOutputStream out=new DataOutputStream(p.getOutputStream());
+                out.writeInt(event);
+                out.flush();
+            } catch(IOException ex) {p.destroy();}
+        });
     }
 
     private void session(){
@@ -115,13 +159,21 @@ public final class WaylandActivity extends Activity {
                 }
                 in.readFully(bytes);
                 ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(colors);
-                Bitmap frame=Bitmap.createBitmap(colors,W,H,Bitmap.Config.ARGB_8888);
-                frame.setDensity(Bitmap.DENSITY_NONE);
                 runOnUiThread(()->{
                     if(closed)return;
-                    view.setImageBitmap(frame);
-                    status.setText((gpu?"GLES":"Arch")+"  •  480 × 288  •  Taps "+frames++);
+                    // Reuse one bitmap. The worker cannot receive another frame until pump().
+                    if(bitmap==null){
+                        bitmap=Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);
+                        bitmap.setDensity(Bitmap.DENSITY_NONE);
+                        view.setImageBitmap(bitmap);
+                    }
+                    bitmap.setPixels(colors,0,W,0,0,W,H);
+                    view.invalidate();
+                    frames++;
+                    status.setText((gpu?"GLES":"Arch")+"  •  480 × 288  •  Frames "+frames);
+                    ready=true;
                     awaiting=false;
+                    pump();
                 });
             }
         } catch(EOFException e){
@@ -132,7 +184,7 @@ public final class WaylandActivity extends Activity {
             if(p!=null && p.isAlive())p.destroy();
             process=null;
             final String message=result;
-            runOnUiThread(()->{if(!closed){awaiting=true;status.setText(message);}});
+            runOnUiThread(()->{if(!closed){ready=false;awaiting=true;status.setText(message);}});
         }
     }
 
