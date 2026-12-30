@@ -11,6 +11,8 @@ from control import ADB, ROOT, AWAKE, FOCUS, adb, check, node, running
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--arm', required=True, action='store_true',
                     help='Confirm visible empty Trierarch internal terminal')
+parser.add_argument('--rehearse', action='store_true',
+                    help='Simulate ON from Home, then request an idle exit and disarm')
 args = parser.parse_args()
 guard = AWAKE + " && " + FOCUS + " && ! pidof Hyprland >/dev/null"
 if adb('shell', 'getprop ro.product.device') != 'NX769J' or running() or not check(guard):
@@ -26,6 +28,8 @@ for line in (ROOT/'configs/hardware/slider.conf').read_text().splitlines():
         mapping[key] = value
 if set(mapping) != {'0', '1'}:
     raise SystemExit('Expected 0 and 1')
+if args.rehearse:
+    mapping = {'0': 'test', '1': 'test'}
 remote = '/data/local/tmp/rm9s-trial'
 with tempfile.TemporaryDirectory() as tmp:
     binary = tmp + '/controller'
@@ -48,4 +52,18 @@ if not check(guard + ' && input text sh%srm9s-usb/bridge.sh%s' + port.split()[1]
 time.sleep(1)
 if not check(f'grep -qx armed {remote}/status'):
     raise SystemExit('Bridge did not connect')
+if args.rehearse:
+    previous = ''
+    for _ in range(100):
+        status = adb('shell', f'cat {remote}/status 2>/dev/null || :')
+        if not status:
+            break
+        if status != previous:
+            print(status[len(previous):].strip(), flush=True)
+            previous = status
+        time.sleep(.4)
+    if 'desktop active' not in previous or running():
+        raise SystemExit('Check desktop startup and idle exit')
+    print('Rehearsal exited. Verify Android launcher focus separately.')
+    raise SystemExit(0)
 print('Armed for 15 minutes. Keep the phone unlocked for each switch.')

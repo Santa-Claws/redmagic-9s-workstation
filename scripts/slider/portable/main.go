@@ -31,19 +31,42 @@ func send(c net.Conn, v string) bool {
 	_, err := fmt.Fprintln(c, v)
 	return err == nil
 }
+
+// Activity launch can return before Android assigns input focus.
+func awaitFocus(check func(string) bool, pause func(time.Duration)) bool {
+	for i := 0; i < 16; i++ {
+		if check(focused) {
+			fmt.Println("focus attempt", i+1)
+			return check(awake + " && " + alive + " && " + focused)
+		}
+		pause(125 * time.Millisecond)
+	}
+	return false
+}
+
 func change(c net.Conn, mode string) bool {
 	if mode == "ignore" || !shell(awake) {
 		return true
 	}
 	if mode == "workstation" {
 		time.Sleep(1200 * time.Millisecond)
-		if !shell(awake + " && " + alive + " && am start --activity-single-top -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.trierarch/.MainActivity && " + focused) {
-			return false
+		if !shell(awake + " && " + alive) {
+			fmt.Println("not ready")
+			return true
+		}
+		if !shell("am start --activity-single-top -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.trierarch/.MainActivity") {
+			fmt.Println("activity start failed")
+			return true
+		}
+		if !awaitFocus(shell, time.Sleep) {
+			fmt.Println("focus timeout or locked")
+			return true
 		}
 		verb := "start"
 		if desktop() {
 			verb = "resume"
 		}
+		fmt.Println("request", verb)
 		if !send(c, verb) {
 			return false
 		}
@@ -54,7 +77,8 @@ func change(c net.Conn, mode string) bool {
 				return true
 			}
 		}
-		return false
+		fmt.Println("desktop timeout")
+		return true
 	}
 	if mode != "android" {
 		return false
@@ -150,6 +174,9 @@ func main() {
 	defer f.Close()
 	fmt.Println("armed")
 	if os.Args[2] == "test" && os.Args[3] == "test" {
+		if !shell(awake + " && " + focused + " && input keyevent HOME") {
+			return
+		}
 		if change(c, "workstation") {
 			time.Sleep(10 * time.Second)
 			change(c, "android")

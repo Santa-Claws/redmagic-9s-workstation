@@ -49,3 +49,11 @@ After arming, unplug and try ON, wait for the empty desktop and then OFF. Reconn
 On this kernel ON sends KEY_RED and OFF sends KEY_GREEN. Handle DOWN only, ignoring releases and repeats. The USB controller, Go decoder and preview also retain the stock SW_PEN_INSERTED path. The Go decoder passed replay tests only on this build.
 
 Run `python -B scripts/slider/demo.py` for one temporary USB cycle on an unlocked, awake device starting at Home with slider OFF. ON opens the exported Fan Settings activity. OFF sends Home only with that activity focused. Leave the UI alone during the test. Exits after a cycle or 150 seconds. Fan Settings opened and the host confirmed both transitions and the launcher on return. Fan setting remained off. No resident controller or automatic action remains after exit. The full Linux environment needs reinstalling before retesting workstation mode.
+
+## Phone-only trial on LineageOS
+
+Start with the reviewed slider profile installed, no active desktop, no USB controller and an empty Trierarch internal terminal in the original files directory. Keep the phone awake and unlocked. Use `python3 -B scripts/slider/portable.py --arm --rehearse` on the host to run one automated round trip from Home. It requests exit after ten seconds. Verify the launcher is visible and the desktop processes are gone.
+
+For physical controls, use `python3 -B scripts/slider/portable.py --arm` from the same starting conditions. After the armed message, return to Android Home and unplug USB. The temporary Android Shell process reads only the dedicated slider input node and uses a loopback connection to the app. It expires after 15 minutes. Expiry disconnects control and leaves running desktop windows alone. No root or boot service is required.
+
+A request to open the Android activity may complete before it has focus. The controller now waits for focus and checks the screen lock again before sending a desktop request. Startup timeouts leave the listener available for another OFF/ON cycle. While armed, inspect `/data/local/tmp/rm9s-trial/status` over USB for switch and launch stages. The trial removes its status and executable on exit. A terminal prompt alone does not confirm a running desktop.
