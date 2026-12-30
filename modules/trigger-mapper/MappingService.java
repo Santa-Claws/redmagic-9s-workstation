@@ -23,13 +23,15 @@ public final class MappingService extends AccessibilityService {
     private String lastResult = "none";
     private String focusState = "waiting";
     private int gestureSequence;
+    private String sliderState = "waiting";
+    private final boolean[] captured = new boolean[2];
 
     // Only current routing state and one result code, never app names or input history.
     @Override protected void dump(java.io.FileDescriptor fd, java.io.PrintWriter out, String[] args) {
         out.println("Mapper status connected=" + (current == this)
             + " profile=" + (profile != null) + " focus=" + focusState
             + " unlocked=" + unlocked() + " editor=" + (editor != null)
-            + " lastResult=" + lastResult);
+            + " lastResult=" + lastResult + " slider=" + sliderState);
     }
 
 
@@ -77,11 +79,37 @@ public final class MappingService extends AccessibilityService {
     }
 
     @Override protected boolean onKeyEvent(KeyEvent event) {
+        int key = event.getKeyCode();
+        if (key == KeyEvent.KEYCODE_PROG_RED || key == KeyEvent.KEYCODE_PROG_GREEN) {
+            InputDevice d = event.getDevice();
+            int side = d == null ? -1 : Slider.direction(d.getName(), d.isExternal(), d.isVirtual(),
+                event.getScanCode(), key == KeyEvent.KEYCODE_PROG_RED, key == KeyEvent.KEYCODE_PROG_GREEN);
+            if (side >= 0) {
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    boolean handled = captured[side];
+                    captured[side] = false;
+                    return handled;
+                }
+                if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (event.getRepeatCount() != 0) return captured[side];
+                captured[side] = handleSlider(side);
+                return captured[side];
+            }
+        }
         int i = Profile.sensor(event);
         if (i == -1) return false;
         if (event.getAction() == KeyEvent.ACTION_UP) return bindings.release(i);
         if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
         return bindings.down(i, event.getRepeatCount(), () -> perform(i));
+    }
+
+    private boolean handleSlider(int side) {
+        if (!unlocked() || editor != null) return false;
+        sliderState = side == 1 ? "on" : "off";
+        if (!getSharedPreferences("slider", MODE_PRIVATE).getBoolean("test", false)) return false;
+        Toast.makeText(this, side == 1 ? "Game Space ON" : "Game Space OFF",
+                       Toast.LENGTH_SHORT).show();
+        return true;
     }
 
     private boolean perform(int i) {

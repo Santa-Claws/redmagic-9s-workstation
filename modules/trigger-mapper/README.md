@@ -44,3 +44,9 @@ adb -d shell dumpsys activity service org.redmagicworkstation.triggermapper/.Map
 The service reports current routing state and one volatile outcome code. It retains no key history, package names or target coordinates in this diagnostic. A completed gesture means Android finished dispatch. Verify the intended effect on screen too. If focus is unavailable the service passes through input. Switch away and reopen the intended app so Android can report a fresh window event.
 
 After the first rooted boot both keys twice passed through in the tester. After updating the service and relaunching the tester, the left tap reset both counts and Android reported completion. Running uiautomator dump during testing caused the service to reconnect with focus waiting. Avoid it during trigger tests. The original misses remain unexplained.
+
+## Game Space switch diagnostic
+
+Enable **Game Space slider test** on an unlocked phone. This optional test matches only the internal gpio-keys_nubia sensor with scan codes 398 and 399 and the corresponding Android PROG_RED and PROG_GREEN keys. It consumes these keys and shows an ON or OFF message. It never starts another app. Turn it off to restore ordinary key handling. The service status includes the last observed switch direction in memory. This uses the existing key filter without a new privileged service or network permission.
+
+For repeatable in-place development updates, supply MAPPER_KEYSTORE and MAPPER_PASSWORD_FILE outside the repository. The default disposable identity is suitable only for an isolated test installation. Android requires the same signing identity for an update that retains profiles.

@@ -68,6 +68,13 @@ public final class Mapper extends Activity {
         label(MappingService.current == null ? "Mapper disconnected" : "Mapper connected", 16, 0xffbdd4e4);
         button("Android accessibility settings", () ->
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        SharedPreferences slider = getSharedPreferences("slider", MODE_PRIVATE);
+        Switch test = new Switch(this);
+        test.setText("Game Space slider test");
+        test.setMinimumHeight(dp(50));
+        test.setChecked(slider.getBoolean("test", false));
+        test.setOnCheckedChangeListener((v, on) -> slider.edit().putBoolean("test", on).apply());
+        body.addView(test);
         TreeMap<String,String> games = new TreeMap<>();
         Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         for (ResolveInfo item : getPackageManager().queryIntentActivities(query, 0)) {
