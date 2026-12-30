@@ -22,7 +22,7 @@ func mountWayland(base string) {
 	check(syscall.Mount("tmpfs", base+"/tmp", "tmpfs", syscall.MS_NOSUID|syscall.MS_NODEV, "size=8m,mode=0700,uid=65532,gid=65532"))
 }
 
-func runWayland(gpu bool) {
+func runWayland(gpu, weston bool) {
 	check(os.Chdir("/tmp"))
 	env := []string{"HOME=/tmp", "XDG_RUNTIME_DIR=/tmp", "PATH=/usr/bin:/bin", "LANG=C", "LD_LIBRARY_PATH=/lib"}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -43,6 +43,9 @@ func runWayland(gpu bool) {
 	if gpu {
 		env[4] = "LD_LIBRARY_PATH=/tmp:/tmp/usr/lib:/lib"
 		env = append(env, "TIRO_GLES=1", "MESA_SHADER_CACHE_DISABLE=true", "__EGL_VENDOR_LIBRARY_FILENAMES=/tmp/usr/share/glvnd/egl_vendor.d/50_mesa.json", "LIBGL_DRIVERS_PATH=/tmp/usr/lib/dri", "MESA_LOADER_DRIVER_OVERRIDE=kgsl", "GALLIUM_DRIVER=freedreno")
+	}
+	if weston {
+		env = append(env, "TIRO_WESTON=1")
 	}
 	check(syscall.Exec("/tmp/server", []string{"server"}, env))
 }

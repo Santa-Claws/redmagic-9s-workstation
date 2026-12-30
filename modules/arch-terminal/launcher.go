@@ -45,12 +45,14 @@ func run() {
 	verify := false
 	gpu := false
 	wayland := false
+	weston := false
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
 		case "verify":
 			verify = true
-		case "trial", "gpu", "wayland", "wayland-gpu":
-			wayland = os.Args[1] == "wayland" || os.Args[1] == "wayland-gpu"
+		case "trial", "gpu", "wayland", "wayland-gpu", "weston":
+			weston = os.Args[1] == "weston"
+			wayland = weston || os.Args[1] == "wayland" || os.Args[1] == "wayland-gpu"
 			gpu = os.Args[1] == "gpu" || os.Args[1] == "wayland-gpu"
 			parent = original + "-trial"
 		default:
@@ -102,7 +104,7 @@ func run() {
 	require(os.Getuid() == uid && os.Geteuid() == uid && os.Getgid() == uid && os.Getegid() == uid && len(groups) == 0, "Wrong identity")
 	syscall.Umask(0077)
 	if wayland {
-		runWayland(gpu)
+		runWayland(gpu, weston)
 		return
 	}
 	if gpu {

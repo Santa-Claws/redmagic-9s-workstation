@@ -26,7 +26,7 @@ public final class WaylandActivity extends Activity {
     private TextView status;
     private ImageView view;
     private volatile int frames;
-    private boolean gpu;
+    private boolean gpu, weston;
 
     private TextView label(String title,int size,int color) {
         TextView t=new TextView(this);
@@ -40,7 +40,8 @@ public final class WaylandActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        gpu=Options.SCENE && getIntent().getBooleanExtra("gpu",false);
+        weston=Options.WESTON && getIntent().getBooleanExtra("weston",false);
+        gpu=!weston && Options.SCENE && getIntent().getBooleanExtra("gpu",false);
         LinearLayout layout=new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setBackgroundColor(0xff0c141e);
@@ -51,11 +52,11 @@ public final class WaylandActivity extends Activity {
             return w;
         });
         layout.addView(label("TIRO   /   WAYLAND",18,MINT));
-        layout.addView(label(gpu?"Tap or drag the sun":"Tap or drag the target",15,0xffdef0fa));
+        layout.addView(label(weston?"Weston  /  simple-shm":gpu?"Tap or drag the sun":"Tap or drag the target",15,0xffdef0fa));
         view=new ImageView(this);
-        view.setContentDescription(gpu?"Wayland sunset":"Wayland touch grid");
+        view.setContentDescription(weston?"Weston shared memory demo":gpu?"Wayland sunset":"Wayland touch grid");
         view.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        view.setOnTouchListener((v,e)->touch(e));
+        if(!weston)view.setOnTouchListener((v,e)->touch(e));
         layout.addView(view,new LinearLayout.LayoutParams(-1,0,1));
         status=label("Starting offline Arch trial…",14,MINT);
         layout.addView(status);
@@ -115,6 +116,11 @@ public final class WaylandActivity extends Activity {
         Integer event=gestures.poll();
         if(event==null)return;
         awaiting=true;
+        writeEvent(event);
+    }
+
+    private void writeEvent(int event){
+        if(closed || process==null)return;
         writer.execute(()->{
             Process p=process;
             if(p==null || closed)return;
@@ -133,7 +139,7 @@ public final class WaylandActivity extends Activity {
             String path=getApplicationInfo().nativeLibraryDir+"/libtiro.so";
             if(!Options.WAYLAND || !path.matches("/data/app/[a-zA-Z0-9_./~=+-]+/lib/arm64/libtiro[.]so")
                     || !new File(path).canExecute())throw new IOException("Launcher unavailable");
-            ProcessBuilder pb=new ProcessBuilder("/product/bin/su","-c","exec "+path+(gpu?" wayland-gpu":" wayland"));
+            ProcessBuilder pb=new ProcessBuilder("/product/bin/su","-c","exec "+path+(weston?" weston":gpu?" wayland-gpu":" wayland"));
             pb.environment().clear();
             pb.environment().put("PATH","/system/bin:/product/bin");
             pb.redirectErrorStream(false);
@@ -146,34 +152,45 @@ public final class WaylandActivity extends Activity {
             },"wayland-stderr").start();
             if(closed)return;
             DataInputStream in=new DataInputStream(new BufferedInputStream(p.getInputStream()));
-            byte[] bytes=new byte[W*H*4];
-            int[] colors=new int[W*H];
+            byte[] pixels=null;
+            int[] storage=null;
+            int w=0,h=0;
             while(!closed){
                 int header=in.readInt();
-                if(header!=0x574c3031){
-                    byte[] extra=new byte[156];
-                    int n=in.read(extra);
-                    String error=new String(ByteBuffer.allocate(4).putInt(header).array())
-                        +new String(extra,0,Math.max(n,0));
-                    throw new IOException(error.replaceAll("[^ -~]"," "));
+                if(header!=(weston?0x574c3032:0x574c3031))throw new IOException("Unexpected display header");
+                final int width=weston?in.readInt():W, height=weston?in.readInt():H;
+                if(width<=0 || width>1024 || height<=0 || height>1024)throw new IOException("Frame too large");
+                if(pixels==null){
+                    w=width;
+                    h=height;
+                    pixels=new byte[w*h*4];
+                    storage=new int[w*h];
                 }
-                in.readFully(bytes);
-                ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(colors);
+                if(w!=width || h!=height)throw new IOException("Client resized");
+                final int[] colors=storage;
+                in.readFully(pixels);
+                ByteBuffer.wrap(pixels).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(colors);
+                if(weston)for(int i=0;i<colors.length;i++)colors[i]|=0xff000000;
                 runOnUiThread(()->{
                     if(closed)return;
-                    // Reuse one bitmap. The worker cannot receive another frame until pump().
                     if(bitmap==null){
-                        bitmap=Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);
+                        bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
                         bitmap.setDensity(Bitmap.DENSITY_NONE);
                         view.setImageBitmap(bitmap);
                     }
-                    bitmap.setPixels(colors,0,W,0,0,W,H);
+                    bitmap.setPixels(colors,0,width,0,0,width,height);
                     view.invalidate();
                     frames++;
-                    status.setText((gpu?"GLES":"Arch")+"  •  480 × 288  •  Frames "+frames);
-                    ready=true;
-                    awaiting=false;
-                    pump();
+                    String name=weston?"XDG":gpu?"GLES":"Arch";
+                    status.setText(name+"  •  "+width+" × "+height+"  •  Frames "+frames);
+                    if(weston){
+                        // Pace callback-driven clients independently of touch events.
+                        view.postOnAnimationDelayed(()->writeEvent(0),33);
+                    } else {
+                        ready=true;
+                        awaiting=false;
+                        pump();
+                    }
                 });
             }
         } catch(EOFException e){

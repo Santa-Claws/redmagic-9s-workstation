@@ -32,9 +32,11 @@ if [[ -n ${TIRO_WAYLAND_DIR:-} ]]; then
 else
     cp wayland/disabled.go "$tmp/display.go"
 fi
+weston=false
+if [[ -f "$tmp/weston-simple-shm" ]]; then weston=true; fi
 scene=false
 if [[ -f "$tmp/landscape" ]]; then scene=true; fi
-echo "package org.redmagicworkstation.archterminal; final class Options { static final boolean GPU=$enabled, WAYLAND=$wayland, SCENE=$scene; }" > "$tmp/Options.java"
+echo "package org.redmagicworkstation.archterminal; final class Options { static final boolean GPU=$enabled, WAYLAND=$wayland, SCENE=$scene, WESTON=$weston; }" > "$tmp/Options.java"
 go vet "$tmp/launcher.go" "$tmp/probe.go" "$tmp/display.go"
 go build -trimpath -ldflags="-s -w" -o "$tmp/lib/arm64-v8a/libtiro.so" "$tmp/launcher.go" "$tmp/probe.go" "$tmp/display.go"
 aapt2 compile --dir res -o "$tmp/res.zip"

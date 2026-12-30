@@ -124,6 +124,10 @@ public final class Terminal extends Activity {
                     .setNegativeButton("Cancel",null).setPositiveButton("Run",(dialog,which)->
                         startActivity(new android.content.Intent(this,WaylandActivity.class).putExtra("gpu",true))).show();
             });
+            if(Options.WESTON)button(row,"Weston",()->{
+                if(starting || shell!=null){status.setText("End this session before testing Weston");return;}
+                startActivity(new android.content.Intent(this,WaylandActivity.class).putExtra("weston",true));
+            });
             layout.addView(row);
         }
         scroll=new ScrollView(this);

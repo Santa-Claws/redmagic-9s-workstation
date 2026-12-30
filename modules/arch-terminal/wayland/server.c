@@ -1,6 +1,8 @@
 // Single trusted test client. No public display socket or general application support.
 #define _GNU_SOURCE
 #include "common.h"
+#include "shell.h"
+#include <arpa/inet.h>
 #include <errno.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -9,7 +11,7 @@
 
 static struct wl_display *display;
 static struct wl_resource *surface, *pointer, *pending;
-static int entered, pressed;
+static int entered, pressed, standard, waiting;
 static uint32_t serial(void) { return wl_display_next_serial(display); }
 static void attach(struct wl_client *c, struct wl_resource *s, struct wl_resource *b, int32_t x,
                    int32_t y) {
@@ -19,21 +21,34 @@ static void attach(struct wl_client *c, struct wl_resource *s, struct wl_resourc
 static void damage(struct wl_client *c, struct wl_resource *s, int32_t x, int32_t y, int32_t w,
                    int32_t h) {}
 static void commit(struct wl_client *c, struct wl_resource *s) {
-    CHECK(pending);
+    if (standard && !pending) {
+        shell_configure();
+        return;
+    }
+    CHECK(pending && !waiting && (!standard || shell_ready()));
     struct wl_shm_buffer *b = wl_shm_buffer_get(pending);
-    CHECK(b && wl_shm_buffer_get_width(b) == W && wl_shm_buffer_get_height(b) == H &&
-          wl_shm_buffer_get_stride(b) == STRIDE &&
+    CHECK(b);
+    int w = wl_shm_buffer_get_width(b), h = wl_shm_buffer_get_height(b);
+    CHECK(w > 0 && h > 0 && w <= 1024 && h <= 1024 && wl_shm_buffer_get_stride(b) == w * 4 &&
           wl_shm_buffer_get_format(b) == WL_SHM_FORMAT_XRGB8888);
     wl_shm_buffer_begin_access(b);
-    CHECK(fwrite("WL01", 1, 4, stdout) == 4);
-    CHECK(fwrite(wl_shm_buffer_get_data(b), 1, SIZE, stdout) == SIZE);
+    if (standard) {
+        uint32_t header[] = {htonl(0x574c3032), htonl(w), htonl(h)};
+        CHECK(fwrite(header, 1, sizeof(header), stdout) == sizeof(header));
+        waiting = 1;
+    } else {
+        CHECK(w == W && h == H);
+        CHECK(fwrite("WL01", 1, 4, stdout) == 4);
+    }
+    size_t size = (size_t)w * h * 4;
+    CHECK(fwrite(wl_shm_buffer_get_data(b), 1, size, stdout) == size);
     CHECK(fflush(stdout) == 0);
     wl_shm_buffer_end_access(b);
     wl_buffer_send_release(pending);
     pending = NULL;
 }
 static const struct wl_surface_interface surface_ops = {
-    .attach = attach, .damage = damage, .commit = commit};
+    .frame = shell_frame, .attach = attach, .damage = damage, .commit = commit};
 static void create(struct wl_client *c, struct wl_resource *r, uint32_t id) {
     CHECK(!surface);
     surface = wl_resource_create(c, &wl_surface_interface, 1, id);
@@ -70,6 +85,12 @@ static int input(int fd, uint32_t mask, void *data) {
     if (have != 4)
         return 0;
     have = 0;
+    if (standard) {
+        CHECK(waiting && !bytes[0] && !bytes[1] && !bytes[2] && !bytes[3]);
+        waiting = 0;
+        shell_presented();
+        return 0;
+    }
     // Two high bits encode press, motion or release. Coordinates are big-endian.
     unsigned action = bytes[0] >> 6;
     int x = ((bytes[0] & 63) << 8) | bytes[1], y = (bytes[2] << 8) | bytes[3];
@@ -87,13 +108,15 @@ static int input(int fd, uint32_t mask, void *data) {
     if (action != 2) {
         pressed = action == 1;
         wl_pointer_send_button(pointer, serial(), ms, LEFT,
-                               pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
+                               pressed ? WL_POINTER_BUTTON_STATE_PRESSED
+                                       : WL_POINTER_BUTTON_STATE_RELEASED);
     }
     return 0;
 }
 static void disconnected(struct wl_listener *l, void *data) { wl_display_terminate(display); }
 int main(void) {
     CHECK(geteuid() != 0);
+    standard = getenv("TIRO_WESTON") != NULL;
     int pair[2];
     CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
     pid_t parent = getpid(), child = fork();
@@ -104,6 +127,12 @@ int main(void) {
         CHECK(dup2(pair[1], 3) == 3);
         if (pair[1] != 3)
             close(pair[1]);
+        if (standard) {
+            CHECK(setenv("WAYLAND_SOCKET", "3", 1) == 0);
+            CHECK(dup2(2, 1) == 1);
+            execl("./weston-simple-shm", "weston-simple-shm", NULL);
+            _exit(127);
+        }
         close(0);
         close(1);
         execl(getenv("TIRO_GLES") ? "./landscape" : "./client", "client", NULL);
@@ -113,7 +142,10 @@ int main(void) {
     display = wl_display_create();
     CHECK(display && wl_display_init_shm(display) == 0);
     CHECK(wl_global_create(display, &wl_compositor_interface, 1, NULL, bind_global));
-    CHECK(wl_global_create(display, &wl_seat_interface, 1, display, bind_global));
+    if (standard)
+        shell_init(display, &surface);
+    else
+        CHECK(wl_global_create(display, &wl_seat_interface, 1, display, bind_global));
     struct wl_client *c = wl_client_create(display, pair[0]);
     CHECK(c);
     struct wl_listener end = {.notify = disconnected};
@@ -126,6 +158,6 @@ int main(void) {
     wl_display_destroy_clients(display);
     wl_display_destroy(display);
     int status;
-    CHECK(waitpid(child, &status, 0) == child && status == 0);
+    CHECK(waitpid(child, &status, 0) == child && (standard || status == 0));
     return 0;
 }
