@@ -12,7 +12,7 @@ fifo=/tmp/rm9s-mode
         for pass in 1 2; do
             clients=$(timeout 3 hyprctl -i 0 -j clients 2>/dev/null) || continue 2
             [[ ${clients//[[:space:]]/} == '[]' ]] || continue 2
-            if [[ $pass == 1 ]]; then sleep 0.4; fi
+            if [[ $pass == 1 ]]; then sleep 0.12; fi
         done
         timeout 3 hyprctl -i 0 dispatch 'hl.dsp.exit()' || :
     done

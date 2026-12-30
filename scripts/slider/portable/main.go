@@ -44,12 +44,25 @@ func awaitFocus(check func(string) bool, pause func(time.Duration)) bool {
 	return false
 }
 
+func waitDesktop(want bool, limit time.Duration) bool {
+	deadline := time.Now().Add(limit)
+	for time.Now().Before(deadline) {
+		if desktop() == want {
+			return true
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return false
+}
 func change(c net.Conn, mode string) bool {
+	began := time.Now()
 	if mode == "ignore" || !shell(awake) {
 		return true
 	}
 	if mode == "workstation" {
-		time.Sleep(1200 * time.Millisecond)
+		if !shell("test -n \"$(getprop ro.lineage.version)\"") {
+			time.Sleep(1200 * time.Millisecond)
+		}
 		if !shell(awake + " && " + alive) {
 			fmt.Println("not ready")
 			return true
@@ -70,12 +83,9 @@ func change(c net.Conn, mode string) bool {
 		if !send(c, verb) {
 			return false
 		}
-		for i := 0; i < 32; i++ {
-			time.Sleep(500 * time.Millisecond)
-			if desktop() {
-				fmt.Println("desktop active")
-				return true
-			}
+		if waitDesktop(true, 16*time.Second) {
+			fmt.Println("desktop active ms", time.Since(began).Milliseconds())
+			return true
 		}
 		fmt.Println("desktop timeout")
 		return true
@@ -87,13 +97,7 @@ func change(c net.Conn, mode string) bool {
 		if !send(c, "idle-exit") {
 			return false
 		}
-		for i := 0; i < 14; i++ {
-			time.Sleep(500 * time.Millisecond)
-			if !desktop() {
-				break
-			}
-		}
-		if desktop() {
+		if !waitDesktop(false, 7*time.Second) {
 			fmt.Println("busy, withholding Home")
 			return true
 		}
@@ -102,7 +106,7 @@ func change(c net.Conn, mode string) bool {
 		}
 	}
 	if shell(awake + " && " + focused + " && ! pidof Hyprland >/dev/null && input keyevent HOME") {
-		fmt.Println("sent Home")
+		fmt.Println("sent Home ms", time.Since(began).Milliseconds())
 	}
 	return true
 }
@@ -180,6 +184,8 @@ func main() {
 		if change(c, "workstation") {
 			time.Sleep(10 * time.Second)
 			change(c, "android")
+			// Keep timing output readable until the host samples it.
+			time.Sleep(time.Second)
 		}
 		return
 	}

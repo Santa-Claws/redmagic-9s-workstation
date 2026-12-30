@@ -37,7 +37,7 @@ def wait_for(expected, seconds):
     while time.monotonic() < end:
         if running() == expected:
             return True
-        time.sleep(.45)
+        time.sleep(.12)
     return False
 
 
@@ -148,10 +148,11 @@ def switch(conn, mode):
         print('Skipped. Disabled or locked.')
         return
     if mode == 'workstation':
-        time.sleep(1.2)  # Let the stock game launcher finish handling the switch.
+        if not check('test -n "$(getprop ro.lineage.version)"'):
+            time.sleep(1.2)  # Let the stock game launcher finish handling the switch.
         if not check(AWAKE + ' && pidof app.trierarch >/dev/null'):
             raise SystemExit('Lost the armed terminal.')
-        adb('shell', 'am', 'start', '--activity-single-top', '-a', 'android.intent.action.MAIN',
+        adb('shell', 'am', 'start', '-W', '--activity-single-top', '-a', 'android.intent.action.MAIN',
             '-c', 'android.intent.category.LAUNCHER', '-n', APP)
         if not check(FOCUS):
             raise SystemExit('Trierarch lost focus.')

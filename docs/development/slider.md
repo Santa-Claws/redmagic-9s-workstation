@@ -59,3 +59,9 @@ For physical controls, use `python3 -B scripts/slider/portable.py --arm` from th
 A request to open the Android activity may complete before it has focus. The controller now waits for focus and checks the screen lock again before sending a desktop request. Startup timeouts leave the listener available for another OFF/ON cycle. While armed, inspect `/data/local/tmp/rm9s-trial/status` over USB for switch and launch stages. The trial removes its status and executable on exit. A terminal prompt alone does not confirm a running desktop.
 
 The updated listener passed one physical unplugged cycle on LineageOS 23.2. The owner saw Hyprland and then Android Home. After USB reconnection, the status showed ON, focus on attempt one, a start request, desktop active, OFF and Home. Android launcher focus and Hyprland exit were independently checked. The original failure was not reproduced, so the timing hypothesis remains unconfirmed. Long-term reliability and startup after reboot have not been validated.
+
+### Timing on LineageOS
+
+The LineageOS path skips the 1.2 s delay previously reserved for the stock game launcher. On the phone, status checks run only during transitions, every 100 ms plus command time. Both idle checks are retained with 120 ms between them. Existing guest profiles need the current session.sh installed as /root/rm9s-session.sh while the desktop is stopped.
+
+Two simulated starts from Home on the test device detected the Hyprland process at 1,854 and 1,866 ms from the ON request. One timed OFF request reached the Home command in 890 ms. These are process and command timings. They exclude initial controller setup and do not measure the first interactive frame. The listener blocks on input between transitions.

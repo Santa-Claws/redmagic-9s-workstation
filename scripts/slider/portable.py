@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as tmp:
     adb('shell', f'umask 077; mkdir {remote}')
     adb('push', binary, remote+'/controller')
 # Exclusive directory prevents overlapping trials. Remove only files we created.
-adb('shell', f"""cd {remote} && chmod 700 controller || exit 1
+adb('shell', f"""umask 077; cd {remote} && chmod 700 controller || exit 1
 nohup setsid sh -c './controller {path} {mapping["0"]} {mapping["1"]}
 rm -f controller status; cd ..; rmdir {remote}' </dev/null >status 2>&1 &""")
 time.sleep(1)
@@ -62,7 +62,7 @@ if args.rehearse:
             print(status[len(previous):].strip(), flush=True)
             previous = status
         time.sleep(.4)
-    if 'desktop active' not in previous or running():
+    if 'desktop active' not in previous or 'sent Home' not in previous or running():
         raise SystemExit('Check desktop startup and idle exit')
     print('Rehearsal exited. Verify Android launcher focus separately.')
     raise SystemExit(0)
