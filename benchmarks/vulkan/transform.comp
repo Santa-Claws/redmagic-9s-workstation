@@ -1,0 +1,8 @@
+#version 450
+layout(local_size_x=64) in;
+layout(binding=0) buffer Image { uint rgba[]; };
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    // Invert RGB while retaining alpha. A stale original cannot pass.
+    rgba[i] ^= 0x00ffffffu;
+}

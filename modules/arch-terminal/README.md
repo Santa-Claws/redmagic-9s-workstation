@@ -66,6 +66,12 @@ On the ARM64 phone, the 0.9.1 socket transfer passed all 16,384 pixels. Compute 
 
 Run the transport regression from the repository root with `cc -Wall -Werror benchmarks/vulkan/test-transfer.c -o /tmp/tiro-test-transfer && /tmp/tiro-test-transfer` in a private test environment. It checks descriptor lifetime, close-on-exec, missing ancillary data and peer disconnect.
 
+## Vulkan reimport in 0.9.4
+
+The consumer verifies the original buffer, ends CPU access and imports a duplicate of the received descriptor into a fresh Vulkan device. Both processes create matching dedicated storage buffers with transfer-destination usage. The consumer intersects the available memory types with the descriptor properties, acquires external ownership and dispatches a [compute shader](../../benchmarks/vulkan/transform.comp) that inverts RGB while preserving alpha. After releasing the buffer and waiting for the queue, the CPU checks all 16,384 modified pixels using the original descriptor. No CPU writes are used to produce the transformed pixels.
+
+The FD750 surfaceless EGL display did not advertise EGL_EXT_image_dma_buf_import during the initial test. The regular GLES preview remains independent of that extension. Successful Vulkan buffer import does not establish that an EGL compositor can sample a Wayland image. Format modifiers, image import and direct Android presentation remain separate tests.
+
 ## Wayland tests in 0.9
 
 See [Wayland grid, GPU scene and Weston sample](wayland/) for the optional test clients, build inputs, temporary access and verified behavior.

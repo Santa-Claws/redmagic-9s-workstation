@@ -7,6 +7,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 glslc -mfmt=c "$src/verify.comp" -o "$tmp/words.inc"
 printf 'static const uint32_t shader[] =\n#include "words.inc"\n;\n' > "$tmp/shader.h"
+glslc -mfmt=c "$src/transform.comp" -o "$tmp/transform.inc"
 clang --target=aarch64-linux-gnu -ffreestanding -nostdlib -fuse-ld=lld -fPIE -pie \
     -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1 -Wall -Werror -O2 \
     -I"$sdk/usr/include" -I"$tmp" "$sdk/usr/lib/Scrt1.o" \

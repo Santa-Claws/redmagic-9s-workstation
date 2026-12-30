@@ -19,8 +19,8 @@ Hardware controls for LineageOS and a native ARM64 Linux desktop experiment for 
 | [Persistent Arch base](scripts/linux/arch-base/) | Two separate non-root sessions shared home storage and read the Pacman database | Package downloads and accelerated desktop |
 | [Arch chroot probe](scripts/linux/arch-probe/) | Native aarch64 Bash ran as UID 65534 in a temporary offline chroot with SELinux enforcing | Graphics and sound in the full guest |
 | [Rooted Linux host](docs/development/linux-host.md) | Kernel lacks PID namespaces. KGSL and DRM render nodes present | Test chroot graphics and isolation |
-| [Arch and Hyprland](docs/development/trierarch.md) | On stock REDMAGIC OS 11, the switch opened Hyprland and returned to Android. Speaker playback worked | Test external displays, input and idle power |
-| [Arch graphics probe](modules/arch-terminal/) | Vulkan DMA-BUF readback 16,384/16,384 and FD750 GLES 4,096/4,096. Single preview frame displayed in Android | Direct GPU buffer presentation and sustained performance |
+| [Arch and Hyprland](docs/development/trierarch.md) | Rootless Hyprland 0.57.2 and Kitty ran on LineageOS. Zink reported Turnip Adreno 750. Speaker playback previously tested on stock OS | Test external displays, input and idle power |
+| [Arch graphics probe](modules/arch-terminal/) | Vulkan DMA-BUF reimport and GPU inversion 16,384/16,384. FD750 GLES 4,096/4,096 | Direct GPU buffer presentation and sustained performance |
 | [Vulkan compute](benchmarks/vulkan/) | Stock OS test passed. On LineageOS the non-root Arch trial verified all 65,536 results twice with Turnip | Measure compositor acceleration separately |
 
 Cellular reliability and long-term daily use on this LineageOS build remain unverified.

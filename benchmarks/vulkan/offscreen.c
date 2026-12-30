@@ -1,7 +1,7 @@
 // One-shot test. Render four RGBA quadrants and export the linear readback buffer.
 // The exec'd reader has no Vulkan state and receives a socket as fd 3.
-#include <vulkan/vulkan_core.h>
 #include "transfer.h"
+#include "dispatch.h"
 
 extern int printf(const char *, ...);
 extern int fflush(void *);
@@ -31,11 +31,8 @@ enum { W = 128, H = 128, BYTES = W * H * 4 };
 // Linux arm64 DMA_BUF_IOCTL_SYNC, _IOW('b', 0, __u64).
 static const unsigned long dma_sync = 0x40086200UL;
 
-int read_pixels(void) {
-    int received = transfer_fd(3, -1);
-    NEED(received >= 0);
-    close(3);
-    printf("SCM_RIGHTS received DMA-BUF after exec\n");
+static int render_or_import(int fd);
+static int check_pixels(int received, int invert) {
     void *map = mmap(NULL, BYTES, 1, 1, received, 0); // PROT_READ, MAP_SHARED
     if (map == (void *)-1) {
         perror("DMA-BUF mmap");
@@ -51,7 +48,8 @@ int read_pixels(void) {
     for (unsigned y = 0; y < H; y++)
         for (unsigned x = 0; x < W; x++) {
             const uint8_t *p = data + 4 * (y * W + x);
-            if (p[0] != (x >= W / 2 ? 255 : 0) || p[1] != (y >= H / 2 ? 255 : 0) || p[2] != 255 ||
+            if (p[0] != ((x >= W / 2) != invert ? 255 : 0) ||
+                p[1] != ((y >= H / 2) != invert ? 255 : 0) || p[2] != (invert ? 0 : 255) ||
                 p[3] != 255)
                 errors++;
         }
@@ -61,8 +59,8 @@ int read_pixels(void) {
         return 1;
     }
     munmap(map, BYTES);
-    close(received);
-    printf("DMA-BUF reader: %u/%u pixels correct\n", W * H - errors, W * H);
+    printf("%s: %u/%u pixels correct\n", invert ? "Vulkan reimport + invert" : "DMA-BUF reader",
+           W * H - errors, W * H);
     return errors != 0;
 }
 
@@ -75,7 +73,24 @@ static uint32_t choose(VkPhysicalDevice gpu, uint32_t bits) {
     return UINT32_MAX;
 }
 
-int offscreen(void) {
+int read_pixels(void) {
+    int received = transfer_fd(3, -1);
+    NEED(received >= 0);
+    close(3);
+    printf("SCM_RIGHTS received DMA-BUF after exec\n");
+    NEED(check_pixels(received, 0) == 0);
+    extern int dup(int);
+    int copy = dup(received);
+    NEED(copy >= 0);
+    NEED(render_or_import(copy) == 0);
+    int result = check_pixels(received, 1);
+    close(received);
+    return result;
+}
+
+int offscreen(void) { return render_or_import(-1); }
+
+static int render_or_import(int imported) {
     VkApplicationInfo app = {TYPE(APPLICATION_INFO), .apiVersion = VK_API_VERSION_1_3};
     VkInstanceCreateInfo ci = {TYPE(INSTANCE_CREATE_INFO), .pApplicationInfo = &app};
     VkInstance inst;
@@ -91,7 +106,8 @@ int offscreen(void) {
     n = 32;
     vkGetPhysicalDeviceQueueFamilyProperties(gpu, &n, families);
     uint32_t q = 0;
-    while (q < n && !(families[q].queueFlags & VK_QUEUE_GRAPHICS_BIT))
+    while (q < n && !(families[q].queueFlags &
+                      (imported >= 0 ? VK_QUEUE_COMPUTE_BIT : VK_QUEUE_GRAPHICS_BIT)))
         q++;
     NEED(q < n);
     float priority = 1;
@@ -108,6 +124,46 @@ int offscreen(void) {
     TRY(vkCreateDevice(gpu, &di, NULL, &dev));
     VkQueue queue;
     vkGetDeviceQueue(dev, q, 0, &queue);
+    const VkExternalMemoryHandleTypeFlagBits dma = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+    VkExternalMemoryBufferCreateInfo ext = {TYPE(EXTERNAL_MEMORY_BUFFER_CREATE_INFO),
+                                            .handleTypes = dma};
+    VkBufferCreateInfo bi = {TYPE(BUFFER_CREATE_INFO), .pNext = &ext, .size = BYTES,
+                             .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};
+    VkBuffer buf;
+    TRY(vkCreateBuffer(dev, &bi, NULL, &buf));
+
+    VkMemoryDedicatedAllocateInfo dedicated = {TYPE(MEMORY_DEDICATED_ALLOCATE_INFO), .buffer = buf};
+    VkExportMemoryAllocateInfo export = {TYPE(EXPORT_MEMORY_ALLOCATE_INFO), .pNext = &dedicated,
+                                         .handleTypes = dma};
+
+    if (imported >= 0) {
+        PFN_vkGetMemoryFdPropertiesKHR query =
+            (PFN_vkGetMemoryFdPropertiesKHR)vkGetDeviceProcAddr(dev, "vkGetMemoryFdPropertiesKHR");
+        NEED(query);
+        VkMemoryFdPropertiesKHR propsFd = {TYPE(MEMORY_FD_PROPERTIES_KHR)};
+        TRY(query(dev, dma, imported, &propsFd));
+        VkMemoryRequirements limits;
+        vkGetBufferMemoryRequirements(dev, buf, &limits);
+        VkImportMemoryFdInfoKHR import = {TYPE(IMPORT_MEMORY_FD_INFO_KHR), .pNext = &dedicated,
+                                          .handleType = dma, .fd = imported};
+        VkMemoryAllocateInfo allocation = {
+            TYPE(MEMORY_ALLOCATE_INFO), .pNext = &import, .allocationSize = limits.size,
+            .memoryTypeIndex = choose(gpu, limits.memoryTypeBits & propsFd.memoryTypeBits)};
+        NEED(allocation.memoryTypeIndex != UINT32_MAX);
+        VkDeviceMemory shared;
+        TRY(vkAllocateMemory(dev, &allocation, NULL, &shared));
+        TRY(vkBindBufferMemory(dev, buf, shared, 0));
+        static const uint32_t transform[] =
+#include "transform.inc"
+            ;
+        NEED(dispatch(dev, queue, q, buf, W * H, transform, sizeof(transform), 1) == 0);
+        vkDestroyBuffer(dev, buf, NULL);
+        vkFreeMemory(dev, shared, NULL);
+        vkDestroyDevice(dev, NULL);
+        vkDestroyInstance(inst, NULL);
+        return 0;
+    }
     VkImageCreateInfo ii = {TYPE(IMAGE_CREATE_INFO),
                             .imageType = VK_IMAGE_TYPE_2D,
                             .format = VK_FORMAT_R8G8B8A8_UNORM,
@@ -133,17 +189,7 @@ int offscreen(void) {
                                 .subresourceRange = range};
     VkImageView view;
     TRY(vkCreateImageView(dev, &vi, NULL, &view));
-    const VkExternalMemoryHandleTypeFlagBits dma = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
-    VkExternalMemoryBufferCreateInfo ext = {TYPE(EXTERNAL_MEMORY_BUFFER_CREATE_INFO),
-                                            .handleTypes = dma};
-    VkBufferCreateInfo bi = {TYPE(BUFFER_CREATE_INFO), .pNext = &ext, .size = BYTES,
-                             .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
-    VkBuffer buf;
-    TRY(vkCreateBuffer(dev, &bi, NULL, &buf));
     vkGetBufferMemoryRequirements(dev, buf, &req);
-    VkMemoryDedicatedAllocateInfo dedicated = {TYPE(MEMORY_DEDICATED_ALLOCATE_INFO), .buffer = buf};
-    VkExportMemoryAllocateInfo export = {TYPE(EXPORT_MEMORY_ALLOCATE_INFO), .pNext = &dedicated,
-                                         .handleTypes = dma};
     alloc.pNext = &export;
     alloc.allocationSize = req.size;
     alloc.memoryTypeIndex = choose(gpu, req.memoryTypeBits);

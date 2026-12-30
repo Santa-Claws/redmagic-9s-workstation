@@ -21,6 +21,16 @@ static GLuint shader(GLenum stage, const char *src) {
     glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
     return ok ? s : 0;
 }
+static int has_import(const char *ext) {
+    static const char token[] = "EGL_EXT_image_dma_buf_import";
+    const char *p = ext;
+    while (p && (p = strstr(p, token))) {
+        char next = p[sizeof(token) - 1];
+        if ((p == ext || p[-1] == ' ') && (!next || next == ' ')) return 1;
+        p += sizeof(token) - 1;
+    }
+    return 0;
+}
 int main(void) {
     EGLDisplay d = eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
     TEST(d != EGL_NO_DISPLAY);
@@ -52,6 +62,9 @@ int main(void) {
     TEST(name);
     printf("EGL %d.%d / %s / %s\n", major, minor, name, glGetString(GL_VERSION));
     TEST(strstr(name, "Adreno") || strstr(name, "FD750"));
+    const char *ext = eglQueryString(d, EGL_EXTENSIONS);
+    printf("EGL DMA-BUF import %s\n",
+           has_import(ext) ? "advertised" : "unavailable");
     GLuint v =
         shader(GL_VERTEX_SHADER, "attribute vec2 pos;void main(){gl_Position=vec4(pos,0.,1.);}");
     static const char source[] =
