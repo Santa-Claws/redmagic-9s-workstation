@@ -70,4 +70,6 @@ On build 6 the physical switch returned to Home. Hyprland remained active for ov
 
 Build 7 retries once after about 1.5 seconds if the listener remains available, the app stays backgrounded, the device is interactive and unlocked, and no newer request or resume has occurred. Both attempts use the guest's existing window checks. An active desktop can still use power in the background.
 
-On-device tests used the mapper's **Request idle exit** button. With Kitty open, both requests ran and Kitty and Hyprland kept their process IDs. After closing Kitty and on two more cold starts, the empty desktop exited in 1596, 1506 and 1507 ms respectively. All three exited on the first request. A physical switch cycle on build 7 and recovery from a transient veto remain unverified.
+On-device tests used the mapper's **Request idle exit** button. With Kitty open, both requests ran and Kitty and Hyprland kept their process IDs. After closing Kitty and on two more cold starts, the empty desktop exited in 1596, 1506 and 1507 ms respectively. All three exited on the first request.
+
+A physical ON/OFF cycle on build 7 with USB attached returned to Android Home. The host reported moving its task to the background in 13 ms and completing idle exit in 1442 ms from OFF handling. ADB confirmed Hyprland was absent. The first request succeeded, so recovery from a transient veto remains unverified.
