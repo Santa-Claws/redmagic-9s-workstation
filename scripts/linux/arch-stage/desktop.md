@@ -124,4 +124,29 @@ For a guest missing localtime, the following links its installed zone data to th
 
 ### Follow-up checks
 
-The trial clock matched Android after restart. The layout survived a session, Kitty accepted input, the schema cache matched a fresh strict build, a text handler was registered, and the monospace font resolved. Both silent and two-note streams completed on the AAudio sink. A duplicate start was refused. Two empty sessions exited with no Hyprland process. A separate stop attempt with Kitty open preserved both process IDs. This is still a manual experiment. Package trust and skipped installation actions remain unresolved.
+The trial clock matched Android after restart. The layout survived a session, Kitty accepted input, the schema cache matched a fresh strict build, a text handler was registered, and the monospace font resolved. Both silent and two-note streams completed on the AAudio sink. The listener confirmed hearing both notes on replay. A duplicate start was refused. Two empty sessions exited with no Hyprland process. A separate stop attempt with Kitty open preserved both process IDs. This is still a manual experiment. Package trust and skipped installation actions remain unresolved.
+
+### Offline trust and maintenance review
+
+Run from this directory against the previously verified private export and cache. Keep the generated keyproof file private. It contains a package and detached signature.
+
+```sh
+python3 audit_actions.py "$WORK/plan" "$WORK/tirolab.tar.xz"
+bash compare_tls.sh "$WORK/tirolab.tar.xz" "$WORK"/packages/ca-certificates-mozilla-*.xz
+python3 proof.py "$WORK" "$RING"
+python3 send_trial.py "$WORK" --proof
+```
+
+The audit reads the final package database without running guest code. Of 37 hooks, 19 matched possible install or upgrade targets. Counts can include excluded paths and unchanged directories. Removed paths, previous hook versions and ordering are outside its scope. Nine updated packages contain scripts. Leave systemd, udev, polkit, service enablement, git-shell registration and GStreamer file capabilities alone. Check font configuration, desktop entries, icons and MIME caches in disposable copies before promotion. The schema comparison and text handler check cover only part of this.
+
+The TLS check used an isolated host p11-kit with Mozilla 3.135-1 as its source. All 113 server trust anchors matched the exported PEM bundle by DER content. This does not check other stores, distrust metadata, live TLS or mirror freshness.
+
+After verifying the transfer checksum in the Tiro Android shell, with both guests stopped, use the following once.
+
+```sh
+(set -eC
+ cat keyproof > rootfs/tirolab/root/keyproof
+ cmp keyproof rootfs/tirolab/root/keyproof)
+```
+
+Start the trial with the controller above. Run `bash /root/keyproof` in Kitty. It creates a disposable GnuPG directory, checks the bundled Arch ARM public keyring against the pinned digest and verifies the exact signer of the base metapackage. It requires a bad signature after appending a byte to a scratch copy. Both checks passed on the phone. Close Kitty and stop the trial before removing the two matching keyproof files. The host also verified all 303 packages against the dearmored guest ring. No package was installed. Pacman's own trust database remains uninitialized. Keep package installation disabled pending an isolated Pacman transaction test.

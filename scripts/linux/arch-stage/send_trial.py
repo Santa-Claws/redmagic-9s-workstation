@@ -10,7 +10,9 @@ import subprocess
 import time
 
 
-def filename(profile, lab, ctl):
+def filename(profile, lab, ctl, proof=False):
+    if proof:
+        return "keyproof"
     if profile:
         return "trial-profile.sh"
     if lab:
@@ -20,10 +22,10 @@ def filename(profile, lab, ctl):
     return "tirolab.tar.xz"
 
 
-def command(port, route, digest, profile=False, lab=False, ctl=False):
-    name = filename(profile, lab, ctl)
+def command(port, route, digest, profile=False, lab=False, ctl=False, proof=False):
+    name = filename(profile, lab, ctl, proof)
     return (f"(set -eC; cd ~; f={name}; test ! -e $f; test ! -L $f; "
-            f"curl --noproxy '*' -fsS --max-time 600 http://127.0.0.1:{port}{route} > $f; "
+            f"curl --noproxy 127.0.0.1 -fsS --max-time 600 http://127.0.0.1:{port}{route} > $f; "
             f'echo "{digest}  $f" | sha256sum -c -)')
 
 
@@ -34,11 +36,12 @@ def main():
     helper.add_argument("--lab", action="store_true", help="Send only the session checks")
     helper.add_argument("--profile", action="store_true", help="Send only the profile helper")
     helper.add_argument("--ctl", action="store_true", help="Send the trial session controller")
+    helper.add_argument("--proof", action="store_true", help="Send a generated offline verification test")
     args = parser.parse_args()
-    name = filename(args.profile, args.lab, args.ctl)
+    name = filename(args.profile, args.lab, args.ctl, args.proof)
     archive = name == "tirolab.tar.xz"
-    path = args.work / name if archive else Path(__file__).with_name(name)
-    if path.is_symlink() or not path.is_file() or (archive and path.stat().st_mode & 0o077):
+    path = args.work / name if archive or args.proof else Path(__file__).with_name(name)
+    if path.is_symlink() or not path.is_file() or ((archive or args.proof) and path.stat().st_mode & 0o077):
         parser.error("Expected a private regular file")
     route = "/" + secrets.token_hex(24)
 
@@ -78,7 +81,7 @@ def main():
         subprocess.run(adb + ["--no-rebind", endpoint, endpoint],
                        check=True, timeout=10, stdout=subprocess.DEVNULL)
         try:
-            print(command(port, route, digest, args.profile, args.lab, args.ctl), flush=True)
+            print(command(port, route, digest, args.profile, args.lab, args.ctl, args.proof), flush=True)
             deadline = time.monotonic() + 90
             while not server.sent and time.monotonic() < deadline:
                 server.handle_request()

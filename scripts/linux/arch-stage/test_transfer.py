@@ -9,6 +9,12 @@ from send_trial import command
 
 
 class Transfer(unittest.TestCase):
+    def test_proof_uses_literal_loopback(self):
+        cmd = command(1234, "/test", "a" * 64, proof=True)
+        self.assertIn("f=keyproof;", cmd)
+        self.assertIn("--noproxy 127.0.0.1 ", cmd)
+        self.assertNotIn("*", cmd)
+
     def test_download(self):
         with tempfile.TemporaryDirectory() as home:
             root = Path(home)
