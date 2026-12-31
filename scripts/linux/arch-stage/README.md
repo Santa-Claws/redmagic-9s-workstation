@@ -1,5 +1,7 @@
 # Arch Linux ARM package staging
 
+For Tiro Desktop PRoot use the [separate desktop rehearsal](desktop.md). The rest of this page targets the Arch chroot.
+
 Run on an unprivileged Arch Linux x86_64 host with Python 3.11+, Pacman, curl, bsdtar, GnuPG and Bubblewrap. These tools have no device transport. Keep the private staging directory outside Git.
 
 Use the local Pacman database and dearmored Arch Linux ARM keyring from the [verified base](../arch-base/). The pinned keyring digest belongs to that snapshot. Do not replace it with a key from the download mirror. Set LOCAL to the extracted var/lib/pacman/local directory, RING to the binary keyring and WORK to a private working directory. Use a fresh sync directory for each review.

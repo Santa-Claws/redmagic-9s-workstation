@@ -1,0 +1,21 @@
+#!/bin/bash
+# Read-only comparison with the unmodified 0.6.0 desktop base.
+set -euo pipefail
+export LC_ALL=C
+[[ $# -le 1 ]]
+cd "${1:-/}"
+db=$PWD/var/lib/pacman
+[[ -d $db/local && ! -e $db/db.lck ]] || { echo 'Missing or busy package DB' >&2; exit 1; }
+inventory=$(pacman --config /dev/null --dbpath "$db" -Q | sort | sha256sum)
+[[ $inventory == '5cb962e489e75f9f8fea646cf3e68743485e8192d84929c19f679ad977d42ef4  -' ]] ||
+    { echo 'Package inventory differs from the 839-package base' >&2; exit 1; }
+sha256sum -c - <<'FILES'
+061743d3a4e85e026cf2a9037b93e4d9166d3df2b7eb206be3253c7e2a967e7d  usr/bin/Hyprland
+c092c6f596e4b392678d1f9960fa380af64fafd76b90fc3d48deb3bc9071ad5a  usr/bin/cmake
+ee900caa7cac865293045c1a144a122198ba4ae58637b69c049855a37384db26  opt/trierarch/compat/libaquamarine-compat.so
+7588ddef632b3143dd3575a2d854e1e26adc034b3397c7767e8e3faae573a4e0  opt/trierarch/gpu/mesa-26.0/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so
+6e9c2e8a275be60710f5553474257c32ad9f8e2382877eae009c509f350c35d1  usr/lib/libaquamarine.so.0.16.0
+0650edf5cfecfb3a660f1ed6945f7b9617e17690151ed8cba8bbcff5a87268ca  etc/profile.d/99-trierarch-firefox.sh
+FILES
+[[ ! -e $db/db.lck ]]
+echo 'Inventory and six selected files match. No upgrade performed.'

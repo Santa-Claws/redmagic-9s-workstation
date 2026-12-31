@@ -1,5 +1,7 @@
 # Phone development setup
 
+See the [desktop package rehearsal](../../scripts/linux/arch-stage/desktop.md) before changing the PRoot base. To compare it without installing packages, transfer `basecheck` using the helper below. In the internal Android shell run `(set -C; cat basecheck > rootfs/trierarch-arch/root/basecheck)`, then run `bash basecheck` from the guest home in Kitty. This checks the package inventory and six selected files. A match alone cannot establish upgrade safety.
+
 These optional helpers target the Tiro Desktop fork of Trierarch 0.6.1 with its own Arch PRoot guest. They require no Magisk grant. The guest's root prompt represents simulated privileges. Keep personal data and credentials out of this environment.
 
 ## Transfer

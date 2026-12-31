@@ -4,6 +4,8 @@ Hardware controls for LineageOS and a native ARM64 Linux desktop experiment for 
 
 **Experimental source for developers.** This repository contains no flashable ROM, firmware, APKs or signing keys. The same device identifier can cover different hardware and firmware variants. Never infer flash compatibility from the codename alone.
 
+[Desktop package rehearsal](scripts/linux/arch-stage/desktop.md) covers the host-only upgrade test for the PRoot image.
+
 ## What has run on hardware
 
 | Component | Observed result | Open work |
