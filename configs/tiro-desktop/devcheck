@@ -1,0 +1,36 @@
+#!/bin/bash
+# Inside the guest. No network, personal files or global Git configuration.
+set -eu
+umask 077
+dir=$(mktemp -d /tmp/tiro-dev.XXXXXXXX)
+trap 'rm -rf -- "$dir"' EXIT
+cd "$dir"
+uname -m
+git version
+python -c 'import platform; print("Python",platform.python_version(),sum(range(101)))'
+type -p gcc g++
+gcc -dumpmachine
+cat >hello.c <<'SRC'
+#include <stdio.h>
+int main(void) { puts("C OK"); }
+SRC
+cat >hello.cpp <<'SRC'
+#include <iostream>
+int main() { std::cout << "C++ OK\n"; }
+SRC
+printf 'all:\n\t@cc hello.c -o hello\n\t@c++ hello.cpp -o plus\n' >Makefile
+make
+./hello
+./plus
+# Keep Git config, hooks and work tree local to the temporary directory.
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+git init -q --template= .
+git add hello.c hello.cpp Makefile
+git -c user.name=Test -c user.email=test@example.invalid commit -qm smoke
+git archive --format=tar -o src.tar HEAD
+mkdir extracted
+tar -xf src.tar -C extracted
+make -C extracted -s
+test "$(extracted/hello)" = 'C OK'
+test "$(extracted/plus)" = 'C++ OK'
+echo DEV_CHECK_OK

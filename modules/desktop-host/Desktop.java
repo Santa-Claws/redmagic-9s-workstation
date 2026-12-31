@@ -197,6 +197,7 @@ public final class Desktop extends Application implements Application.ActivityLi
     }
     @Override public void onActivityPaused(Activity a) { if (front==a) front=null; }
     @Override public void onActivityCreated(Activity a, Bundle b) {}
+    @Override public void onActivityPostCreated(Activity a, Bundle b) { new PhoneKeys(a); }
     @Override public void onActivityStarted(Activity a) {}
     @Override public void onActivityStopped(Activity a) {}
     @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}

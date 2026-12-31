@@ -51,3 +51,11 @@ Run `python3 scripts/diagnostics/desktop-cpu.py --seconds 30` with USB connected
 With Android Home in front and Kitty open in the background, 31 processes consumed 1.54 CPU seconds over 30.09 seconds, about 5.1% of one core. After closing the test terminal, the mapper's Request idle exit action stopped the empty guest in 1.51 seconds.
 
 With Home in front after shutdown, four remaining processes consumed 0.02 CPU seconds over 30.08 seconds, about 0.07% of one core. The Android host still occupied about 226 MiB RSS. These short USB-connected samples do not establish overnight battery drain.
+
+## Phone keyboard in build 5
+
+Tap **>_** at the upper left of the guest to toggle the code keyboard. Tap **+T** to open Kitty. Run `cd` to start working in your home directory. The keyboard requests plain input without suggestions or personalized learning. Keyboards may handle these hints differently. Input is visible. Avoid typing secrets.
+
+On LineageOS the phone entered lowercase commands correctly, completed `unam` with Tab, recalled history with ↑ and cancelled input with ^C. In Nano, press Esc twice followed by O to save, confirm the filename with Enter, then press Esc twice followed by X to exit. This was tested with lowercase letters. See the [mobile layout, compiler fixes and development test](../../configs/tiro-desktop/).
+
+The buttons use the pinned Wayland bridge and appear only over the guest surface. Recheck them after any upstream update. The new row was tested in portrait. The mapper's idle exit stopped the empty guest twice. Physical switch results above refer to build 4.
