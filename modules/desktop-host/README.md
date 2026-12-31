@@ -63,3 +63,11 @@ The buttons use the pinned Wayland bridge and appear only over the guest surface
 ### Optional second guest
 
 Version code 6 checks for the [manual tirolab profile](../../scripts/linux/arch-stage/desktop.md) before cold-starting slider. A running trial keeps its surface on Android resume. The host never starts tirolab automatically. Stop the manual session in the internal Android shell before testing slider controls. A stale trial status can prevent a slider cold start. Check both profiles with `trierarch status` before starting another session.
+
+### Background shutdown on builds 6 and 7
+
+On build 6 the physical switch returned to Home. Hyprland remained active for over 30 seconds. A later guarded request stopped it. The cause of the first missed shutdown is unknown.
+
+Build 7 retries once after about 1.5 seconds if the listener remains available, the app stays backgrounded, the device is interactive and unlocked, and no newer request or resume has occurred. Both attempts use the guest's existing window checks. An active desktop can still use power in the background.
+
+On-device tests used the mapper's **Request idle exit** button. With Kitty open, both requests ran and Kitty and Hyprland kept their process IDs. After closing Kitty and on two more cold starts, the empty desktop exited in 1596, 1506 and 1507 ms respectively. All three exited on the first request. A physical switch cycle on build 7 and recovery from a transient veto remain unverified.

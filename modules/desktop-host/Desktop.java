@@ -189,11 +189,19 @@ public final class Desktop extends Application implements Application.ActivityLi
                 if (a == null && !file("runtime/control").isFile()) return;
                 boolean sent = listener(true);
                 Log.i(TAG, sent ? "idle request sent" : "no listener");
-                for (int i=0; i<25; i++) {
+                int observations = 25;
+                for (int i=0; i<observations; i++) {
                     Thread.sleep(80);
                     // Once sent, finish observing shutdown before a queued ON can reopen it.
                     if (listener(false)) {
                         if (!sent) return;
+                        // A transient client or failed window query can veto the first request.
+                        // Retry once with the same guest checks, only while still backgrounded.
+                        if (i == 18 && generation == seq && front == null && unlocked()
+                                && listener(true)) {
+                            Log.i(TAG,"idle retry sent");
+                            observations = i + 1 + 25;
+                        }
                         continue;
                     }
                     if (!stopped() && ((!sent && SystemClock.elapsedRealtime()-lastRun < 8000)
