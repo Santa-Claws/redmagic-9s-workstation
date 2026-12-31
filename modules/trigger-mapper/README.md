@@ -47,6 +47,11 @@ After the first rooted boot both keys twice passed through in the tester. After 
 
 ## Game Space switch
 
-Choose **Original keys** for pass-through, **Show ON and OFF** for a diagnostic toast, or **Tiro Desktop** for the [matching desktop app](../desktop-host/). The mapper checks the internal gpio-keys_nubia device, scan codes 398 and 399 and the corresponding Android PROG_RED and PROG_GREEN keys. It ignores external keyboards and repeat presses. The service reports only the most recent direction in memory. The desktop mode checks the host signature and can request an idle exit with a signature permission. No network permission is added to the mapper.
+Choose **Original keys** for pass-through, **Show ON and OFF** for a diagnostic toast, or **Tiro Desktop** for the [matching desktop app](../desktop-host/). The mapper checks the internal gpio-keys_nubia device, scan codes 398 and 399 and the corresponding Android PROG_RED and PROG_GREEN keys. It ignores external keyboards and repeat presses. The service keeps only the most recent handled direction, age and routing result in memory. The desktop mode checks the host signature and can request an idle exit with a signature permission. No network permission is added to the mapper.
 
 For repeatable in-place development updates, supply MAPPER_KEYSTORE and MAPPER_PASSWORD_FILE outside the repository. The default disposable identity is suitable only for an isolated test installation. Android requires the same signing identity for an update that retains profiles.
+
+
+### Diagnosing an unresponsive switch
+
+Run `adb -d shell dumpsys activity service org.redmagicworkstation.triggermapper/.MappingService` after moving the switch on an unlocked phone. Check `sliderAgeMs` to distinguish a new event from an earlier one. A value of -1 means no eligible event since service creation. `sliderResult=exit-requested` indicates the mapper sent OFF. Check `adb -d logcat -d -s TiroDesktop:I` for delivery and backgrounding. The on-screen buttons do not update the physical switch result. No event history is stored.

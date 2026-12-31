@@ -78,7 +78,7 @@ public final class Mapper extends Activity {
             }
             public void onNothingSelected(AdapterView<?> a) {}
         });
-        label("Switch on to launch Hyprland. Switch off to close an empty desktop. Save work and close windows first.", 14, 0xffbdd4e4);
+        label("ON opens Hyprland. OFF returns to Android and closes an empty desktop. Save work first. Android can stop background apps.", 14, 0xffbdd4e4);
         button("Open Tiro Desktop", () -> MappingService.desktop(this,true));
         button("Request idle exit", () -> MappingService.desktop(this,false));
         TreeMap<String,String> games = new TreeMap<>();

@@ -27,6 +27,8 @@ public final class MappingService extends AccessibilityService {
     private String focusState = "waiting";
     private int gestureSequence;
     private String sliderState = "waiting";
+    private long sliderAt = -1;
+    private String sliderResult = "none";
     private final boolean[] captured = new boolean[2];
 
     // Only current routing state and one result code, never app names or input history.
@@ -34,7 +36,9 @@ public final class MappingService extends AccessibilityService {
         out.println("Mapper status connected=" + (current == this)
             + " profile=" + (profile != null) + " focus=" + focusState
             + " unlocked=" + unlocked() + " editor=" + (editor != null)
-            + " lastResult=" + lastResult + " slider=" + sliderState);
+            + " lastResult=" + lastResult + " slider=" + sliderState
+            + " sliderAgeMs=" + (sliderAt < 0 ? -1 : SystemClock.elapsedRealtime() - sliderAt)
+            + " sliderResult=" + sliderResult);
     }
 
 
@@ -108,36 +112,41 @@ public final class MappingService extends AccessibilityService {
 
     private boolean handleSlider(int side) {
         if (!unlocked() || editor != null) return false;
+        sliderAt = SystemClock.elapsedRealtime();
         sliderState = side == 1 ? "on" : "off";
         SharedPreferences prefs = getSharedPreferences("slider", MODE_PRIVATE);
         int mode = prefs.getInt("mode",prefs.getBoolean("test",false) ? 1 : 0);
         if (mode == 2) {
-            desktop(this,side == 1);
+            sliderResult = desktop(this,side == 1);
             return true;
         }
+        sliderResult = mode == 1 ? "message" : "pass";
         if (mode != 1) return false;
         Toast.makeText(this, side == 1 ? "Game Space ON" : "Game Space OFF",
                        Toast.LENGTH_SHORT).show();
         return true;
     }
 
-    static void desktop(Context c, boolean on) {
+    static String desktop(Context c, boolean on) {
         final String host = "org.redmagicworkstation.desktop";
         if (c.getPackageManager().checkSignatures(c.getPackageName(),host)
                 != PackageManager.SIGNATURE_MATCH) {
             Toast.makeText(c,"Install the matching Tiro Desktop build",Toast.LENGTH_SHORT).show();
-            return;
+            return "signature-mismatch";
         }
         try {
             if (on) {
                 c.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                     .setClassName(host,"app.trierarch.MainActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                return "launch-requested";
             } else {
                 c.sendBroadcast(new Intent(host+".IDLE_EXIT").setClassName(host,host+".IdleExit"));
+                return "exit-requested";
             }
         } catch (SecurityException | android.content.ActivityNotFoundException error) {
             Toast.makeText(c,"Desktop control unavailable",Toast.LENGTH_SHORT).show();
+            return "unavailable";
         }
     }
 
