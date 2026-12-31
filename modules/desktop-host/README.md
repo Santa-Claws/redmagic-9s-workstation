@@ -27,3 +27,7 @@ From this directory run `bash check-pair.sh` after both builds. Add `--usb` to c
 On an unlocked phone, start with the switch OFF. Slide ON and wait for the wallpaper. Open Kitty, then slide OFF. Verify that Android appears. Slide ON again and check that the same terminal returns. Close Kitty, slide OFF and wait for an idle exit. Verify that another ON produces a fresh desktop. Repeat with USB disconnected. Check separately after a normal reboot and unlock.
 
 The profile can report running after the compositor exits. The host checks the private pipe and compositor before clearing a stale profile it started. If a launch stays black, record the transition and check only the host events with `adb -d logcat -d -s TiroDesktop:I`. Avoid force-stopping a session with unsaved work. Window checks cannot protect background jobs or prevent Android from reclaiming processes.
+
+## Device results
+
+On LineageOS 23.2 with build 4 and USB connected, two physical ON/OFF cycles resumed Hyprland and returned to Android Home. Hyprland and Kitty retained their process IDs. A separate direct idle request closed an empty desktop in 1.39 seconds. The latter test bypassed the switch. Background retention can vary with memory pressure.
