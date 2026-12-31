@@ -69,12 +69,18 @@ public final class Mapper extends Activity {
         button("Android accessibility settings", () ->
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         SharedPreferences slider = getSharedPreferences("slider", MODE_PRIVATE);
-        Switch test = new Switch(this);
-        test.setText("Game Space slider test");
-        test.setMinimumHeight(dp(50));
-        test.setChecked(slider.getBoolean("test", false));
-        test.setOnCheckedChangeListener((v, on) -> slider.edit().putBoolean("test", on).apply());
-        body.addView(test);
+        label("Game Space switch", 16, 0xff65f2ce);
+        Spinner mode = spinner(new String[]{"Original keys", "Show ON and OFF", "Tiro Desktop"});
+        mode.setSelection(slider.getInt("mode", slider.getBoolean("test",false) ? 1 : 0));
+        mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> a, View v, int index, long id) {
+                slider.edit().putInt("mode",index).apply();
+            }
+            public void onNothingSelected(AdapterView<?> a) {}
+        });
+        label("Switch on to launch Hyprland. Switch off to close an empty desktop. Save work and close windows first.", 14, 0xffbdd4e4);
+        button("Open Tiro Desktop", () -> MappingService.desktop(this,true));
+        button("Request idle exit", () -> MappingService.desktop(this,false));
         TreeMap<String,String> games = new TreeMap<>();
         Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         for (ResolveInfo item : getPackageManager().queryIntentActivities(query, 0)) {

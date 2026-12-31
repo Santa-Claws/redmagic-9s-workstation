@@ -1,4 +1,8 @@
-# Game Space controller prototype
+# Game Space switch
+
+On LineageOS, use [Tiro Desktop](../../modules/desktop-host/) with [Nubia Trigger Mapper](../../modules/trigger-mapper/). Choose **Tiro Desktop** under **Game Space switch** on the unlocked phone. This mode runs through the existing accessibility service without a USB host or timer. Disable the other controllers before testing.
+
+## Earlier USB prototype
 
 The original Python controller requires a USB host. See the separate temporary phone trial below. No root, boot service, persistent network listener or changes to stock Game Space. Only an authorized, unlocked NX769J should be used. The computer's controller stays in the foreground. The switch still reaches Nubia software and may start Game Space.
 
@@ -7,7 +11,7 @@ The original Python controller requires a USB host. See the separate temporary p
 - scripts/slider/install.sh copies the Trierarch rm9s configuration to slider, using the same guest storage and PipeWire settings. The launcher runs session.sh around the prebuilt profile command. The original profiles remain available.
 - scripts/slider/control.py uses getevent on the identified gpio-keys_nubia device over USB. The state mapping in configs/hardware/slider.conf accepts workstation, android or ignore. It waits for changes and does not assume an initial position.
 - The internal Trierarch shell runs bridge.sh in the foreground. A temporary localhost connection on port 36743 over ADB reverse carries only fixed mode commands. No received strings are executed as shell code. Do not start the bridge with a manually chosen port or leave it connected to an untrusted computer.
-- OFF requests an idle exit through a private FIFO. The guest checks Hyprland clients twice, 400 ms apart. Active clients, errors or unknown replies prevent the helper from requesting an exit. Android may still kill the app. Empty window lists cannot protect background jobs or a window created just after the final check. Save work before testing. No force-stop fallback.
+- OFF requests an idle exit through a private FIFO. The guest checks Hyprland clients twice, 120 ms apart. Active clients, errors or unknown replies prevent the helper from requesting an exit. Android may still kill the app. Empty window lists cannot protect background jobs or a window created just after the final check. Save work before testing. No force-stop fallback.
 - ON should open or resume the desktop. OFF should return to Android. A preserved desktop still uses resources. This prototype is for testing with an otherwise idle lab, not unattended daily use.
 
 ## Physical test, 2026-12-25

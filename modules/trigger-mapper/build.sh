@@ -30,5 +30,5 @@ fi
 apksigner sign "${signing[@]}" --out "$tmp/test.apk" "$tmp/aligned.apk"
 apksigner verify "$tmp/test.apk"
 aapt2 dump permissions "$tmp/test.apk" > "$tmp/permissions"
-if grep -q 'uses-permission' "$tmp/permissions"; then exit 1; fi
+[[ $(grep "uses-permission" "$tmp/permissions") == "uses-permission: name='org.redmagicworkstation.desktop.SLIDER'" ]]
 cp "$tmp/test.apk" out/TriggerMapper.apk

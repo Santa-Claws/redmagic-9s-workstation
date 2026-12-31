@@ -4,6 +4,9 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.app.KeyguardManager;
 import android.content.SharedPreferences;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.*;
 import android.os.*;
@@ -106,10 +109,36 @@ public final class MappingService extends AccessibilityService {
     private boolean handleSlider(int side) {
         if (!unlocked() || editor != null) return false;
         sliderState = side == 1 ? "on" : "off";
-        if (!getSharedPreferences("slider", MODE_PRIVATE).getBoolean("test", false)) return false;
+        SharedPreferences prefs = getSharedPreferences("slider", MODE_PRIVATE);
+        int mode = prefs.getInt("mode",prefs.getBoolean("test",false) ? 1 : 0);
+        if (mode == 2) {
+            desktop(this,side == 1);
+            return true;
+        }
+        if (mode != 1) return false;
         Toast.makeText(this, side == 1 ? "Game Space ON" : "Game Space OFF",
                        Toast.LENGTH_SHORT).show();
         return true;
+    }
+
+    static void desktop(Context c, boolean on) {
+        final String host = "org.redmagicworkstation.desktop";
+        if (c.getPackageManager().checkSignatures(c.getPackageName(),host)
+                != PackageManager.SIGNATURE_MATCH) {
+            Toast.makeText(c,"Install the matching Tiro Desktop build",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            if (on) {
+                c.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClassName(host,"app.trierarch.MainActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            } else {
+                c.sendBroadcast(new Intent(host+".IDLE_EXIT").setClassName(host,host+".IdleExit"));
+            }
+        } catch (SecurityException | android.content.ActivityNotFoundException error) {
+            Toast.makeText(c,"Desktop control unavailable",Toast.LENGTH_SHORT).show();
+        }
     }
 
     private boolean perform(int i) {

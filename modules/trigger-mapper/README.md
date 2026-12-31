@@ -45,8 +45,8 @@ The service reports current routing state and one volatile outcome code. It reta
 
 After the first rooted boot both keys twice passed through in the tester. After updating the service and relaunching the tester, the left tap reset both counts and Android reported completion. Running uiautomator dump during testing caused the service to reconnect with focus waiting. Avoid it during trigger tests. The original misses remain unexplained.
 
-## Game Space switch diagnostic
+## Game Space switch
 
-Enable **Game Space slider test** on an unlocked phone. This optional test matches only the internal gpio-keys_nubia sensor with scan codes 398 and 399 and the corresponding Android PROG_RED and PROG_GREEN keys. It consumes these keys and shows an ON or OFF message. It never starts another app. Turn it off to restore ordinary key handling. The service status includes the last observed switch direction in memory. This uses the existing key filter without a new privileged service or network permission.
+Choose **Original keys** for pass-through, **Show ON and OFF** for a diagnostic toast, or **Tiro Desktop** for the [matching desktop app](../desktop-host/). The mapper checks the internal gpio-keys_nubia device, scan codes 398 and 399 and the corresponding Android PROG_RED and PROG_GREEN keys. It ignores external keyboards and repeat presses. The service reports only the most recent direction in memory. The desktop mode checks the host signature and can request an idle exit with a signature permission. No network permission is added to the mapper.
 
 For repeatable in-place development updates, supply MAPPER_KEYSTORE and MAPPER_PASSWORD_FILE outside the repository. The default disposable identity is suitable only for an isolated test installation. Android requires the same signing identity for an update that retains profiles.
