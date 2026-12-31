@@ -31,3 +31,7 @@ The profile can report running after the compositor exits. The host checks the p
 ## Device results
 
 On LineageOS 23.2 with build 4 and USB connected, two physical ON/OFF cycles resumed Hyprland and returned to Android Home. Hyprland and Kitty retained their process IDs. A separate direct idle request closed an empty desktop in 1.39 seconds. The latter test bypassed the switch. Background retention can vary with memory pressure.
+
+With USB disconnected and wireless debugging disabled, two physical ON/OFF cycles each started a fresh desktop and returned to Android Home. No windows were opened. The host logged idle exit after 1.36 and 1.52 seconds from OFF handling. These are shutdown times. The Android foreground transition happens separately. After reconnection Hyprland was absent.
+
+After a normal reboot the mapper reconnected automatically on first unlock. The desktop process stayed off until requested.
