@@ -1,0 +1,83 @@
+#!/system/bin/sh
+# Run with sh from Tiro Desktop's internal Android shell. Only controls tirolab.
+set -eu
+umask 077
+cd "$HOME"
+cli=${TRIERARCH_NATIVE_LIB_DIR:?}/libtrierarch-cli.so
+tree=rootfs/tirolab
+profile=config/profiles/tirolab.toml
+fifo=$tree/tmp/rm9s-mode
+script=$tree/root/rm9s-session.sh
+for d in config config/profiles rootfs "$tree" "$tree/root" "$tree/tmp"; do
+    test -d "$d" && test ! -L "$d" || exit 1
+done
+test -f "$tree/root/trialcheck"
+test -f "$profile"
+test ! -L "$profile"
+grep -Fxq 'runtime = "proot"' "$profile"
+grep -Fxq 'id = "tirolab"' "$profile"
+grep -Fxq "rootfs = \"$HOME/$tree\"" "$profile"
+state() {
+    info=$("$cli" status "$1") || return 1
+    read -r id status rest <<END
+$info
+END
+    test "$id" = "$1" || return 1
+    case $status in
+        stopped|running) echo "$status" ;;
+        *) return 1 ;;
+    esac
+}
+absent() {
+    if pidof Hyprland >/dev/null; then return 1; else test "$?" -eq 1; fi
+}
+empty() {
+    absent && sleep 0.2 && absent
+}
+digest=978ea396af5940b9cd12adc8b22006fb2c017d1a335573b24e8811dcb81c8d1d
+verify() {
+    echo "$digest  $1" | sha256sum -c - >/dev/null
+}
+test "$(state slider)" = stopped || { echo 'Stop slider first'; exit 1; }
+case ${1:-} in
+setup)
+    test "$(state tirolab)" = stopped && empty || exit 1
+    grep -Fq 'exec dbus-run-session -- start-hyprland ' "$profile"
+    verify rm9s-usb/session.sh
+    for f in "$script" "$fifo" "$profile.before" "$profile.new"; do
+        test ! -e "$f" && test ! -L "$f" || exit 1
+    done
+    set -C
+    cat "$profile" > "$profile.before"
+    sed 's@exec dbus-run-session@exec /bin/bash /root/rm9s-session.sh dbus-run-session@' "$profile" > "$profile.new"
+    cat rm9s-usb/session.sh > "$script"
+    verify "$script"
+    mkfifo "$fifo"
+    cmp "$profile" "$profile.before"
+    mv "$profile.new" "$profile"
+    echo 'Trial listener installed'
+    exit ;;
+run|stop) ;;
+*) echo 'Use setup, run or stop'; exit 2 ;;
+esac
+test -p "$fifo"
+test ! -L "$fifo"
+verify "$script"
+grep -Fq 'exec /bin/bash /root/rm9s-session.sh dbus-run-session ' "$profile"
+if test "$1" = run; then
+    test "$(state tirolab)" = stopped && empty || { echo 'Desktop still active'; exit 1; }
+    exec "$cli" run tirolab
+fi
+test "$(state tirolab)" = running
+timeout 2 sh -c 'echo idle-exit > "$1"' sh "$fifo" || { echo 'No trial listener'; exit 1; }
+for i in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 0.5
+    if empty; then
+        if test "$(state tirolab)" = running; then "$cli" stop tirolab; fi
+        test "$(state tirolab)" = stopped && empty || exit 1
+        echo 'Trial stopped'
+        exit
+    fi
+done
+echo 'Kept session. Check for open windows.'
+exit 1

@@ -68,7 +68,7 @@ cd ~
 
 Confirm the printed path and check for `rootfs/tirolab/root/trialcheck`. For the project's slider profile only, review [trial-profile.sh](trial-profile.sh) and send it with `python3 -B send_trial.py "$WORK" --profile`. After the second checksum passes run `sh trial-profile.sh` in the app's Android shell. The helper checks for the trial marker, verifies the source path and PRoot launcher, and refuses to overwrite another profile. Inspect `config/profiles/tirolab.toml`.
 
-Check the runtime is proot, the new rootfs ends in /tirolab and the command runs dbus-run-session directly without the slider wrapper. Launch with `trierarch run tirolab`. In Kitty run `bash /root/trialcheck` to compare the installed inventory, check dependencies, build and run C with CMake, query the display and report the GL renderer. Inspect the renderer manually for software fallback. Exit Kitty and use the Android shell to run `trierarch stop tirolab`, check status, then `trierarch run slider` to go back.
+Check the runtime is proot, the new rootfs ends in /tirolab and the command runs dbus-run-session directly without the slider wrapper. Install the session controller below before first launch. In Kitty run `bash /root/trialcheck` to compare the installed inventory, check dependencies, build and run C with CMake, query the display and report the GL renderer. Inspect the renderer manually for software fallback. Exit Kitty and follow the guarded stop procedure below.
 
 ## Phone results on December 31
 
@@ -76,4 +76,52 @@ Two starts of the separate PRoot image passed the inventory check for 843 packag
 
 The audio server reported a PipeWire AAudio sink. Audible playback on this image remains untested. Noctalia onboarding and a partially clipped Hyprland welcome dialog appeared on the small display. Escape dismissed onboarding. The original slider guest still has the mobile overlays.
 
-Use `run` for a stopped profile and `open` only for a running profile. The version 5 Android host attempted a second launch on return from Home during a trial. Version 6 detected the running trial, kept Kitty usable and passed the checks again. After stopping tirolab, launching the app loaded the original slider desktop. Both profiles reported stopped after cleanup. The manual trial has no slider idle listener. Stop it explicitly before using the switch. On version 6 the physical switch returned to Android Home, but Hyprland stayed alive until a second guarded request. See the [desktop host tests](../../../modules/desktop-host/README.md) for version 7.
+Use `run` for a stopped profile and `open` only for a running profile. The version 5 Android host attempted a second launch on return from Home during a trial. Version 6 detected the running trial, kept Kitty usable and passed the checks again. After stopping tirolab, launching the app loaded the original slider desktop. Both profiles reported stopped after cleanup. The physical slider does not control the trial. Stop the trial explicitly before using the switch. On version 6 the physical switch returned to Android Home, but Hyprland stayed alive until a second guarded request. See the [desktop host tests](../../../modules/desktop-host/README.md) for version 7.
+
+## Guarded trial sessions
+
+A direct `trierarch stop tirolab` left a live Hyprland process even though status said stopped. The next launch created a second instance. The first control socket was unreachable. After closing the only test window, stopping the Android app cleared both. An app stop can lose work across profiles. Never automate it.
+
+With both profiles stopped, no Hyprland process, and the original Tiro Desktop slider scripts installed, transfer [trialctl](trialctl) with `python3 -B send_trial.py "$WORK" --ctl`. Use the internal Android shell and check the download digest as above. Repeat with `--lab` for [labcheck](labcheck). Use one controller at a time. Avoid launching profiles directly or toggling the switch during these steps.
+
+```sh
+sh trialctl setup
+(set -eC; cd "$HOME"; test -f rootfs/tirolab/root/trialcheck
+ cat labcheck > rootfs/tirolab/root/labcheck
+ cmp labcheck rootfs/tirolab/root/labcheck)
+sh trialctl run
+```
+
+Setup backs up the trial profile to `tirolab.toml.before` and installs a copy of the pinned slider listener inside the trial only. It runs for the duration of the PRoot session. In Kitty use `bash /root/labcheck` for silent playback or append `notes` for an audible test. A successful player exit alone does not establish audible output.
+
+Close guest windows and use `sh trialctl stop` in the internal Android shell. The listener checks the window list twice before requesting Hyprland exit. The controller checks process absence before clearing the profile. Wait for **Trial stopped** before returning to the slider. On failure inspect both profile states and `pidof Hyprland`. If the trial is running, use `trierarch open tirolab` to revisit it. Never start another session while a process remains. To undo setup with both profiles stopped and no compositor, compare the profile with its backup, then restore the backup if the only difference is the listener command. The unused script and FIFO can remain inert.
+
+### Phone layout and time
+
+The trial uses its own copy of Noctalia settings. After initial setup and a clean exit, follow the [mobile helper transfer instructions](../../../configs/tiro-desktop/README.md) and scope the helper to the trial. Use the same prefix for `check` or `restore`.
+
+```sh
+TIRO_TEST_TREE="$HOME/rootfs/tirolab/root" sh mobile.sh apply
+```
+
+For a guest missing localtime, the following links its installed zone data to the Android zone at setup time. This does not track later Android timezone changes. To undo, remove only the link you created after verifying its target.
+
+```sh
+(set -e
+ cd "$HOME/rootfs/tirolab"
+ test -f root/trialcheck
+ test ! -L etc
+ cd etc
+ z=$(getprop persist.sys.timezone)
+ echo "$z" | grep -Eq '^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$'
+ f=../usr/share/zoneinfo/$z
+ test -f "$f"
+ test ! -L localtime
+ test ! -e localtime
+ ln -s "$f" localtime
+ cmp localtime "$f")
+```
+
+### Follow-up checks
+
+The trial clock matched Android after restart. The layout survived a session, Kitty accepted input, the schema cache matched a fresh strict build, a text handler was registered, and the monospace font resolved. Both silent and two-note streams completed on the AAudio sink. A duplicate start was refused. Two empty sessions exited with no Hyprland process. A separate stop attempt with Kitty open preserved both process IDs. This is still a manual experiment. Package trust and skipped installation actions remain unresolved.

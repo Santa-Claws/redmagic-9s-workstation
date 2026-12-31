@@ -10,8 +10,18 @@ import subprocess
 import time
 
 
-def command(port, route, digest, profile=False):
-    name = 'trial-profile.sh' if profile else 'tirolab.tar.xz'
+def filename(profile, lab, ctl):
+    if profile:
+        return "trial-profile.sh"
+    if lab:
+        return "labcheck"
+    if ctl:
+        return "trialctl"
+    return "tirolab.tar.xz"
+
+
+def command(port, route, digest, profile=False, lab=False, ctl=False):
+    name = filename(profile, lab, ctl)
     return (f"(set -eC; cd ~; f={name}; test ! -e $f; test ! -L $f; "
             f"curl --noproxy '*' -fsS --max-time 600 http://127.0.0.1:{port}{route} > $f; "
             f'echo "{digest}  $f" | sha256sum -c -)')
@@ -20,12 +30,15 @@ def command(port, route, digest, profile=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
-    parser.add_argument("--profile", action="store_true", help="Send only the profile helper")
+    helper = parser.add_mutually_exclusive_group()
+    helper.add_argument("--lab", action="store_true", help="Send only the session checks")
+    helper.add_argument("--profile", action="store_true", help="Send only the profile helper")
+    helper.add_argument("--ctl", action="store_true", help="Send the trial session controller")
     args = parser.parse_args()
-    path = args.work / "tirolab.tar.xz"
-    if args.profile:
-        path = Path(__file__).with_name("trial-profile.sh")
-    if path.is_symlink() or not path.is_file() or (not args.profile and path.stat().st_mode & 0o077):
+    name = filename(args.profile, args.lab, args.ctl)
+    archive = name == "tirolab.tar.xz"
+    path = args.work / name if archive else Path(__file__).with_name(name)
+    if path.is_symlink() or not path.is_file() or (archive and path.stat().st_mode & 0o077):
         parser.error("Expected a private regular file")
     route = "/" + secrets.token_hex(24)
 
@@ -65,7 +78,7 @@ def main():
         subprocess.run(adb + ["--no-rebind", endpoint, endpoint],
                        check=True, timeout=10, stdout=subprocess.DEVNULL)
         try:
-            print(command(port, route, digest, args.profile), flush=True)
+            print(command(port, route, digest, args.profile, args.lab, args.ctl), flush=True)
             deadline = time.monotonic() + 90
             while not server.sent and time.monotonic() < deadline:
                 server.handle_request()

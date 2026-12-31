@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Run inside a Kitty window on tirolab, without privileged mounts or network tests.
+set -euo pipefail
+export LC_ALL=C
+cd /root
+[[ -f trialcheck && -f inventory.sha256 && -n ${WAYLAND_DISPLAY:-} ]] || exit 1
+case ${1:-silent} in silent|notes) ;; *) exit 2 ;; esac
+work=$(mktemp -d)
+trap 'rm -r -- "$work"' EXIT
+pacman -Q | sort | sha256sum -c inventory.sha256
+hyprctl monitors | grep '^Monitor '
+hyprctl configerrors > "$work/errors"
+if grep -q '[^[:space:]]' "$work/errors"; then echo 'Review Hyprland configerrors'; fi
+fc-match -f 'Mono: %{family}\n' monospace
+schemas=/usr/share/glib-2.0/schemas
+glib-compile-schemas --strict --targetdir="$work" "$schemas"
+if cmp -s "$work/gschemas.compiled" "$schemas/gschemas.compiled"; then
+    echo 'Schema cache identical'
+else
+    echo 'Schema cache differs or missing'
+fi
+gsettings list-schemas > "$work/list"
+grep -qx org.gnome.desktop.interface "$work/list"
+gio mime text/plain > "$work/mime"
+grep -q '[.]desktop' "$work/mime" && echo 'Text handler found' || echo 'Check text handler'
+pactl get-default-sink
+python - "$work/test.wav" "${1:-silent}" <<'PY'
+import math
+import struct
+import sys
+import wave
+
+rate = 48000
+gain = 1900 if sys.argv[2] == "notes" else 0
+with wave.open(sys.argv[1], "wb") as audio:
+    audio.setparams((1, 2, rate, 0, "NONE", ""))
+    for hz in (523.25, 783.99):
+        data = bytearray()
+        for i in range(rate // 2):
+            env = min(1, i / 1200, (rate // 2 - i) / 1200)
+            data.extend(struct.pack("<h", round(gain * env * math.sin(2 * math.pi * hz * i / rate))))
+        audio.writeframes(data + bytes(rate // 2))
+PY
+timeout 10 paplay "$work/test.wav"
+echo "Audio stream complete: ${1:-silent}"
