@@ -22,7 +22,7 @@ Layout backups stay under the guest's ~/.config/tiro-mobile-v2 directory. Restor
 
 For the optional test copy, run `(set -C; cat devcheck > rootfs/trierarch-arch/root/devcheck)` in the internal shell. Launch Tiro Desktop, tap **>_** then **+T**, and run `cd` followed by `bash devcheck` in Kitty. It creates a temporary Git project, builds and runs C and C++ programs, exports the commit and repeats the build from the archive. Look for DEV_CHECK_OK. No network required.
 
-On one RedMagic 9S Pro the test reported aarch64, Git 2.56.1, Python 3.14.10, aarch64-unknown-linux-gnu and DEV_CHECK_OK. A separate Nano 9.3 file survived idle shutdown and executed in Python after relaunch. DNS and an HTTPS HEAD request to archlinuxarm.org returned successfully. The original image lacked ssh, Neovim, Node, npm and Fish on PATH. Browser testing is pending.
+On one RedMagic 9S Pro the test reported aarch64, Git 2.56.1, Python 3.14.10, aarch64-unknown-linux-gnu and DEV_CHECK_OK. A separate Nano 9.3 file survived idle shutdown and executed in Python after relaunch. DNS and an HTTPS HEAD request to archlinuxarm.org returned successfully. The original image lacked ssh, Neovim, Node, npm and Fish on PATH. See the Firefox warning below before browsing.
 
 Run `python3 tests/test_tiro_mobile.py` from the repository root for host fixture tests. These cover restoration, refusal of unrelated edits, changed links and unexpected geometry.
 
@@ -68,3 +68,29 @@ The first command verifies pinned package metadata, digests and detached signatu
 Paste the transfer command in the internal Android shell and wait for OK. Verify the slider session is stopped. Run `sh bundles.sh tools apply DIGEST` with the full computer-generated digest, then `sh bundles.sh tools check`. After success remove the transfer copy with `unlink tools.tar`. If interrupted, inspect the destination and links before retrying. Extraction and linking are separate steps. Launch Kitty to run the checks in the table.
 
 To undo, stop the guest and run `sh bundles.sh npm restore`, then repeat for build and tools as applicable. Restore checks link ownership by target, unlinks the commands and retains the files in the printed disabled directory. It refuses changed links. Host fixture tests are in tests/test_tiro_bundles.py.
+
+## Browser and package diagnostics
+
+**Avoid the stock guest Firefox launcher for browsing.** On the tested image, /etc/profile.d/99-trierarch-firefox.sh exports five Mozilla sandbox overrides and a shared memory override. The CONTENT, GMP, RDD, SOCKET_PROCESS and UTILITY sandbox variables reached Kitty. A fresh offline Firefox 161 profile with the sandbox overrides cleared showed a blank local page and repeated signal 11 child failures. Both Wayland and X11 failed. The X11 probe also cleared MOZ_SHM_NO_SEALS. No cause has been established. The first session ended with status 137 and a new compositor started. Save work before reproducing. Do not bypass the sandbox to address this.
+
+Use the Transfer steps above for any of `preview`, `dbcheck` or `webcheck`. After checking the checksum, copy each new file from the internal Android shell to the guest home. For example
+
+```sh
+(set -eC
+ f=rootfs/trierarch-arch/root/preview
+ test ! -L "$f"
+ cat preview > "$f"
+ cmp preview "$f"
+ unlink preview)
+```
+
+In Kitty, run `cd` first. To remove a helper, stop it and unlink its copy in the guest home.
+
+- `bash dbcheck` copies the installed and cached repository databases to a temporary directory. It uses a minimal Pacman configuration with file-only sources and print-only resolution. It never syncs, downloads or installs. On one phone the copied database reported the existing missing dependency, zero names outside cached repositories and zero upgrade candidates against that cache. CMake resolved to cppdap, libuv, rhash and cmake. A current mirror can differ. Rehearse actual transactions only in a separate disposable guest with independent files and a tested restore path.
+- `bash webcheck` and `bash webcheck x11` are failure reproducers for disposable sessions. Each uses a temporary profile and a local HTML test. Firefox offline mode does not isolate the network. The launcher times out after 90 seconds and attempts cleanup on shell exit. A session crash may leave a temporary profile under /tmp.
+
+### Preview a local page in Android
+
+In Kitty run `cd` then `python preview` for the demo, or `python preview index.html` for a single HTML file in your home directory. Open the printed address in Android's browser. Press Back to return to Kitty and use **^C** to stop. The helper sets a two-minute alarm and serves a snapshot. Restart to pick up changes. Inline CSS and JavaScript work. Separate assets and external requests are restricted by the page policy.
+
+Use only trusted, non-sensitive examples. Other apps on the device can reach loopback. The random port provides no authentication. The helper serves only / and rejects unexpected Host headers, explicit cross-site requests, final symlinks and files larger than 1 MiB. It never lists directories. On LineageOS, Jelly displayed the demo, a tap changed the button to Input OK and Back returned to the same Kitty session. This checks Android rendering and guest networking only.

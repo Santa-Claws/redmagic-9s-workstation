@@ -1,0 +1,50 @@
+#!/bin/bash
+# Local graphics and input test. Do not use this profile for browsing.
+set -eu
+umask 077
+work=$(mktemp -d /tmp/tiro-web.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+export HOME="$work" XDG_CACHE_HOME="$work/cache" XDG_CONFIG_HOME="$work/config"
+unset MOZ_SHM_NO_SEALS
+case ${1-wayland} in
+    wayland) export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland ;;
+    x11) export MOZ_ENABLE_WAYLAND=0 GDK_BACKEND=x11 ;;
+    *) exit 2 ;;
+esac
+for name in "${!MOZ_DISABLE_@}"; do
+    case "$name" in *SANDBOX*) echo "Clearing $name"; unset "$name" ;; esac
+done
+mkdir "$work/profile"
+cat >"$work/profile/user.js" <<'JS'
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("network.captive-portal-service.enabled", false);
+user_pref("network.connectivity-service.enabled", false);
+JS
+cat >"$work/test.html" <<'HTML'
+<!doctype html><meta charset=utf-8>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Tiro browser test</title>
+<style>
+body{background:#0c1928;color:#dbeeff;font:20px sans-serif;margin:8%}
+h1{font-size:32px;color:#65f3c2} button{padding:16px 28px;border-radius:16px;background:#65f3c2;font:inherit}
+</style>
+<h1>Tiro · Web</h1>
+<p id="statusline">Waiting for JavaScript</p>
+<p id="gpu">WebGL pending</p>
+<button id="press">Test input</button>
+<script>
+const ctx = document.createElement('canvas').getContext('2d');
+ctx.fillStyle='#34aabb';
+ctx.fillRect(0,0,1,1);
+if(ctx.getImageData(0,0,1,1).data[0]===52)
+  document.querySelector('#statusline').textContent='JavaScript + Canvas OK';
+document.querySelector('#press').onclick=e=>e.target.textContent='Input OK';
+const gl=document.createElement('canvas').getContext('webgl2');
+document.querySelector('#gpu').textContent=gl?'WebGL 2 context OK':'No WebGL 2 context';
+</script>
+HTML
+firefox --version
+timeout -k 8 90 firefox --offline --no-remote --profile "$work/profile" "file://$work/test.html"

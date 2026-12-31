@@ -1,0 +1,35 @@
+#!/bin/bash
+# Offline resolver probe using only a temporary copy of the local and sync DBs.
+set -eu
+umask 077
+test ! -e /var/lib/pacman/db.lck
+work=$(mktemp -d /tmp/tiro-db.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+mkdir db cache
+cp -a /var/lib/pacman/{local,sync} db/
+test ! -e /var/lib/pacman/db.lck
+if test -n "$(find db -type l -print -quit)"; then exit 1; fi
+cat >probe.conf <<EOF2
+[options]
+Architecture = auto
+SigLevel = Required DatabaseOptional
+DBPath = $work/db
+LogFile = $work/probe.log
+CacheDir = $work/cache
+EOF2
+for repo in core extra alarm aur; do
+    test -s "db/sync/$repo.db"
+    printf '[%s]\nServer = file://%s/cache\n' "$repo" "$work" >>probe.conf
+done
+probe() { LC_ALL=C pacman --config "$work/probe.conf" "$@"; }
+probe -Dk || echo DB_INCONSISTENT
+probe -Qq >installed
+probe -Slq >available
+LC_ALL=C sort -u installed >i
+LC_ALL=C sort -u available >a
+echo "Outside cached repos: $(LC_ALL=C comm -23 i a | wc -l)"
+probe -Sp --print-format '%n %v' cmake
+probe -Sup --print-format '%n %v' >plan
+echo "Cached upgrade candidates: $(wc -l <plan)"
+echo PLAN_ONLY

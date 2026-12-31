@@ -39,7 +39,7 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGHUP, interrupted)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=["bundles.sh", "guest-links.sh", "mobile.sh", "devcheck", "tiro-ssh", "tools.tar", "npm.tar", "build.tar"])
+    parser.add_argument("name", choices=["preview", "webcheck", "dbcheck", "bundles.sh", "guest-links.sh", "mobile.sh", "devcheck", "tiro-ssh", "tools.tar", "npm.tar", "build.tar"])
     parser.add_argument("--audit", type=Path, help="Verified Arch ARM audit directory for package transfers")
     args = parser.parse_args()
     name = args.name
