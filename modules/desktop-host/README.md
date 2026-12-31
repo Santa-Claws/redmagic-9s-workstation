@@ -35,3 +35,5 @@ On LineageOS 23.2 with build 4 and USB connected, two physical ON/OFF cycles res
 With USB disconnected and wireless debugging disabled, two physical ON/OFF cycles each started a fresh desktop and returned to Android Home. No windows were opened. The host logged idle exit after 1.36 and 1.52 seconds from OFF handling. These are shutdown times. The Android foreground transition happens separately. After reconnection Hyprland was absent.
 
 After a normal reboot the mapper reconnected automatically on first unlock. The desktop process stayed off until requested.
+
+The first physical ON/OFF cycle after unlock also passed with USB connected. ON issued a desktop launch request. OFF moved the task to the background and the host logged idle exit after 1.36 seconds. Android Home had focus and Hyprland was no longer running. The launch log measures the request only. Time to the first visible frame remains unmeasured.
