@@ -43,3 +43,29 @@ For an opt-in host test with qemu-aarch64 installed, run the trial with `SMOKE=1
 - A separate test deliberately selects the old library in opt/trierarch/compat/aquamarine. Its bytes match the original system package. Expect a missing libdisplay-info.so.3 diagnostic for that test. Providing the original .3 file privately to the loader resolved it. Leave that directory out of the normal launch path. Never alias .4 to .3.
 
 The [base comparison helper](../../../configs/tiro-desktop/basecheck) can run against the extracted tree with `bash ../../../configs/tiro-desktop/basecheck "$WORK/image"`. Compare the phone separately before relying on this snapshot. Local overlays, home files and the running process environment are outside its scope.
+
+## Optional separate phone trial
+
+The working slider guest matched the 839-package inventory and six graphics file digests on the test phone. The slider profile uses the Mesa 26 path and preload shim checked above. Only proceed with a fresh extraction from the verified archive and a private work directory. Keep the existing desktop, profile and mapper settings intact. Both guests share an Android UID, so the second path protects against an accidental in-place upgrade but provides no security boundary.
+
+From this directory, after the host checks above, with SMOKE unset and enough local space for another compressed image, run
+
+```sh
+EXPORT=1 RING="$RING" bash desktop-lab.sh trial "$ARCHIVE" "$WORK"
+python3 -B send_trial.py "$WORK"
+```
+
+The export runs separately from QEMU. It restores the updated package database, copies the frozen sync data, omits upstream home histories and the inherited pacman keyring, removes the Firefox profile fragment and strips setuid/setgid file bits. It keeps a small selection of desktop settings and wallpaper. Do not use this image for privileged execution, browsing, storing secrets or installing packages. Bootstrapping independent guest package trust and reviewing skipped hooks remain future work. Keep the archive local. The D-Bus launch helper receives owner read permission for archiving, with no setuid bit. The upstream PRoot environment still disables Glycin sandboxing for image loading. Use only trusted local inputs.
+
+Use one USB device. Paste the printed one-time command in Tiro Desktop's Android shell within 90 seconds. It uses an ADB reverse tunnel to host loopback. Check for `tirolab.tar.xz: OK`. A failed transfer can leave a partial file. Never import after an error. Verify the app has no existing tirolab guest or profile, then stop the empty slider desktop before launching another session.
+
+```sh
+cd ~
+(test ! -e rootfs/tirolab && test ! -L rootfs/tirolab &&
+ test ! -e config/profiles/tirolab.toml && test ! -L config/profiles/tirolab.toml &&
+ trierarch import "$HOME/tirolab.tar.xz" --name tirolab)
+```
+
+Confirm the printed path and check for `rootfs/tirolab/root/trialcheck`. For the project's slider profile only, review [trial-profile.sh](trial-profile.sh) and send it with `python3 -B send_trial.py "$WORK" --profile`. After the second checksum passes run `sh trial-profile.sh` in the app's Android shell. The helper checks for the trial marker, verifies the source path and PRoot launcher, and refuses to overwrite another profile. Inspect `config/profiles/tirolab.toml`.
+
+Check the runtime is proot, the new rootfs ends in /tirolab and the command runs dbus-run-session directly without the slider wrapper. Launch with `trierarch open tirolab`. In Kitty run `bash /root/trialcheck` to compare the installed inventory, check dependencies, build and run C with CMake, query the display and report the GL renderer. Inspect the renderer manually for software fallback. Exit Kitty and use the Android shell to run `trierarch stop tirolab`, check status, then `trierarch open slider` to go back.

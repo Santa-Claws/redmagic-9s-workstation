@@ -49,12 +49,17 @@ PLAN
 fi
 [[ $1 == trial && -f ${RING:-} ]] || { echo 'trial requires RING' >&2; exit 2; }
 tmp=$(mktemp -d "$work/.trial-XXXXXXXX")
-trap 'rm -f "$tmp/plan" "$tmp/manifest"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/candidate" "$tmp/plan" "$tmp/manifest"; rmdir "$tmp"' EXIT
 bash "$0" plan "$archive" "$work" >"$tmp/plan"
 python3 -B "$here/desktop_cache.py" "$tmp/plan" "$RING" "$work/packages" >"$tmp/manifest"
 box+=(--ro-bind "$here/desktop_links.py" /links.py --ro-bind "$tmp/plan" /plan)
 if [[ ${SMOKE:-0} == 1 ]]; then
     box+=(--setenv SMOKE 1)
+fi
+if [[ ${EXPORT:-0} == 1 ]]; then
+    [[ ${SMOKE:-0} == 0 && ! -e $work/tirolab.tar.xz && ! -L $work/tirolab.tar.xz ]]
+    install -m 600 /dev/null "$tmp/candidate"
+    box+=(--bind "$tmp/candidate" /export.xz --setenv EXPORT 1 --ro-bind "$here/trialcheck" /trialcheck)
 fi
 "${box[@]}" --ro-bind "$work/packages" /pkgs --ro-bind "$tmp/manifest" /manifest \
     --ro-bind "$(realpath "$RING")" /ring bash -euo pipefail <<'TRIAL'
@@ -156,4 +161,35 @@ C
         -rpath-link usr/lib -o /tmp/demo
     "${arm[@]}" /tmp/demo | grep -Fx 'Tiro ARM64 toolchain passed'
 fi
+if [[ ${EXPORT:-0} == 1 ]]; then
+    cd /tmp/root
+    mv root /tmp/upstream-root
+    mv home /tmp/upstream-home
+    mkdir -p root/.config home/beauty/Pictures/wallpaper
+    cp /tmp/upstream-home/beauty/Pictures/wallpaper/luca-micheli.jpg home/beauty/Pictures/wallpaper/
+    cp -R /tmp/upstream-root/.config/{hypr,kitty,noctalia,wofi} root/.config/
+    mv etc/profile.d/99-trierarch-firefox.sh /tmp/
+    mv etc/pacman.d/gnupg /tmp/upstream-keys
+    mkdir -m 700 etc/pacman.d/gnupg
+    sed -i 's/^LocalFileSigLevel .*/LocalFileSigLevel = Required/' etc/pacman.conf
+    cp /trialcheck root/trialcheck
+    "${pac[@]}" -Q | sort | sha256sum | tee root/inventory.sha256
+    mv /tmp/db/local var/lib/pacman/local
+    mv var/lib/pacman/sync /tmp/old-sync
+    cp -R /sync var/lib/pacman/sync
+    find . -type f -perm /6000 -exec chmod a-s {} +
+    # The packaged D-Bus helper can have execute-only owner mode in a user namespace.
+    chmod u+r usr/lib/dbus-daemon-launch-helper
+    test -z "$(find . -type f ! -readable -print -quit)"
+    test -z "$(find . -type l -lname '/data/*' -print -quit)"
+    test -z "$(find . ! -type f ! -type d ! -type l -print -quit)"
+    cd /tmp
+    mv root arch
+    tar --format=gnu --numeric-owner --owner=0 --group=0 --sort=name --hard-dereference -cf - arch |
+        xz -T8 -0 >/export.xz
+fi
 TRIAL
+if [[ ${EXPORT:-0} == 1 ]]; then
+    ln -T "$tmp/candidate" "$work/tirolab.tar.xz"
+    sha256sum "$work/tirolab.tar.xz"
+fi

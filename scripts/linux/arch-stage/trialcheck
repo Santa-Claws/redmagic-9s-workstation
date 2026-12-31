@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Run from a terminal in the disposable tirolab image.
+set -euo pipefail
+export LC_ALL=C
+cd /root
+pacman -Q | sort | sha256sum -c inventory.sha256
+pacman -Dk
+pacman -Q cmake hyprland aquamarine
+tmp=$(mktemp -d)
+trap 'rm -r -- "$tmp"' EXIT
+cd "$tmp"
+printf '%s\n' 'cmake_minimum_required(VERSION 3.20)' 'project(trial C)' 'add_executable(testbin main.c)' > CMakeLists.txt
+printf '%s\n' '#include <stdio.h>' 'int main(void){return puts("CMake + C OK") < 0;}' > main.c
+cmake -S . -B build >configure.log || { tail configure.log; exit 1; }
+cmake --build build >build.log || { tail build.log; exit 1; }
+./build/testbin
+hyprctl monitors | grep '^Monitor '
+timeout 15 glxinfo -B | grep 'OpenGL renderer string'
+echo 'Trial checks complete'
