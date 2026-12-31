@@ -1,5 +1,6 @@
 """Build a disposable offline verification test. Never install or extract the package."""
 import argparse
+import os
 from base64 import b64encode
 from pathlib import Path
 
@@ -18,7 +19,7 @@ def build(work, ring):
     return f"""#!/usr/bin/env bash
 set -euo pipefail
 umask 077
-GNUPGHOME=$(mktemp -d)
+GNUPGHOME=$(mktemp -d /tmp/proof.XXXXXXXX)
 export GNUPGHOME
 test -d "$GNUPGHOME"
 trap 'rm -r -- "$GNUPGHOME"' EXIT
@@ -34,10 +35,13 @@ check() {{
 check
 grep -qF '[GNUPG:] VALIDSIG {KEY} ' status
 echo 'Expected signer confirmed'
+cp sample original
+cp sample.sig original.sig
 printf x >>sample
 if check; then echo 'Invalid sample accepted'; exit 1; fi
 grep -qF '[GNUPG:] BADSIG ' status
 echo 'Modified sample rejected'
+{Path(__file__).with_name('transaction-check').read_text()}
 """
 
 
@@ -47,5 +51,6 @@ if __name__ == "__main__":
     parser.add_argument("ring", type=Path)
     args = parser.parse_args()
     script = build(args.work, args.ring)
-    with (args.work / "keyproof").open("x") as out:
+    fd = os.open(args.work / "keyproof", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as out:
         out.write(script)

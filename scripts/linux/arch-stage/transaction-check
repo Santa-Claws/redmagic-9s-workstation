@@ -1,0 +1,36 @@
+# Run only from the private disposable proof directory.
+export LC_ALL=C
+[[ $PWD == /tmp/* && -f original && -f original.sig && -f ring.gpg ]] || exit 1
+mkdir -m700 keys root db
+cp ring.gpg keys/pubring.gpg
+echo '68B3537F39A313B3E574D06777193F152BDBE6A6:6:' | gpg --homedir $PWD/keys --import-ownertrust
+cat >config <<CONF
+[options]
+Architecture = aarch64
+GPGDir = $PWD/keys
+SigLevel = Required
+LocalFileSigLevel = Required
+DBPath = $PWD/db
+LogFile = $PWD/log
+CacheDir = /tmp
+CONF
+pac=(pacman --config $PWD/config --root $PWD/root --noconfirm)
+sample=$PWD/base-3-4-any.pkg.tar.xz
+transaction() {
+    # Empty DB, deliberately ignore dependencies of this one metapackage.
+    "${pac[@]}" -Udd --dbonly --noscriptlet "$sample" >result 2>&1
+}
+reject() {
+    if transaction; then exit 1; fi
+    grep -Ei "$1" result || { cat result; exit 1; }
+    test ! -e db/local/base-3-4
+}
+cp original "$sample"
+reject 'missing required signature|signature missing'
+cp original.sig "$sample.sig"
+printf x >> "$sample"
+reject 'invalid or corrupted package .*signature|signature .*invalid'
+cp original "$sample"
+cp original.sig "$sample.sig"
+transaction || { cat result; exit 1; }
+"${pac[@]}" -Q base | grep -x 'base 3-4'
