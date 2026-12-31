@@ -37,3 +37,17 @@ With USB disconnected and wireless debugging disabled, two physical ON/OFF cycle
 After a normal reboot the mapper reconnected automatically on first unlock. The desktop process stayed off until requested.
 
 The first physical ON/OFF cycle after unlock also passed with USB connected. ON issued a desktop launch request. OFF moved the task to the background and the host logged idle exit after 1.36 seconds. Android Home had focus and Hyprland was no longer running. The launch log measures the request only. Time to the first visible frame remains unmeasured.
+
+## Desktop measurements on LineageOS 23.2
+
+Run `python3 scripts/diagnostics/desktop-start.py` from the repository root with Pillow installed and USB debugging authorized. Start unlocked at Lineage Home with the guest stopped. Keep the display clear of personal content and notifications for ten seconds. This launches the desktop, samples raw screen images in memory and prints differences between the center region and the final sample. It leaves the guest running. Screen transfer adds load. A stable image alone cannot establish input readiness.
+
+With the Android host retained and a fresh guest, the first close match to the settled wallpaper was captured in the 3.96–4.59 second interval after the ADB launch command. The mean absolute channel difference was 0.10 out of 255, down from 18.19 in the previous sample. This single run measures neither first presentation nor switch latency.
+
+In Kitty, `pactl info` showed PipeWire 1.4.9 and trierarch-aaudio-sink. The owner heard three pairs of rising notes clearly over the phone speaker at Android media volume 5/15. The test used the WAV from `scripts/linux/audio-check.py` repeated with pauses and played through `paplay` in the slider guest. The temporary USB reverse port was removed afterward.
+
+Run `python3 scripts/diagnostics/desktop-cpu.py --seconds 30` with USB connected to compare app CPU time across two Android process snapshots. The script counts processes under the host UID present at both endpoints. Short-lived workers can be missed. Android process accounting has limited precision. Use `desktop-health.py` to distinguish an Android host retained in memory from a running compositor. RSS includes shared pages.
+
+With Android Home in front and Kitty open in the background, 31 processes consumed 1.54 CPU seconds over 30.09 seconds, about 5.1% of one core. After closing the test terminal, the mapper's Request idle exit action stopped the empty guest in 1.51 seconds.
+
+With Home in front after shutdown, four remaining processes consumed 0.02 CPU seconds over 30.08 seconds, about 0.07% of one core. The Android host still occupied about 226 MiB RSS. These short USB-connected samples do not establish overnight battery drain.

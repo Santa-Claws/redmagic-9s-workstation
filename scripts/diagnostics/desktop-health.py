@@ -14,7 +14,7 @@ def fields(cmd):
             for k, v in [line.split(':', 1)] if v.strip()}
 
 
-names = {'app.trierarch', 'libtrierarch-cli.so', 'libproot.so', 'proot', 'Hyprland',
+names = {'org.redmagicworkstation.desktop', 'app.trierarch', 'libtrierarch-cli.so', 'libproot.so', 'proot', 'Hyprland',
          'start-hyprland', 'Xwayland', 'quickshell', 'noctalia', 'kitty', 'waybar', 'kwin_wayland', 'pipewire'}
 ps = {}
 for row in device('ps -A -o NAME,RSS').splitlines():
