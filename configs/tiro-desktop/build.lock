@@ -1,0 +1,8 @@
+extra cmake 4.5.2-1 24509108 7069efcf99c0f2c42064170cc5b1d38282ef0c16c27368721ed21ff5599ca4b2 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/cmake-4.5.2-1-aarch64.pkg.tar.xz
+extra cppdap 1.58.0-3 316428 daf4c7990af45016ffa92b9af8f995dd816ef9755e181dc634a6aab15452cdab https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/cppdap-1.58.0-3-aarch64.pkg.tar.xz
+extra rhash 1.4.7-1 176960 ea7cbb77dfa7c956c6f61ea75edca92797a429a214d3d44ac7cf3eaf4c2eef65 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/rhash-1.4.7-1-aarch64.pkg.tar.xz
+extra nodejs-lts-krypton 24.22.3-3 13676376 dbb25b3ecd99168866c89c550ecdf54bf8eeedb86699abc31a5b23ee53428ba2 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/nodejs-lts-krypton-24.22.3-3-aarch64.pkg.tar.xz
+extra ada 4.1.1-1 394964 5ff0ad5ca4fdbaa6048b05af4eb3731c13b0a7b4e6dd92557fa651b30b066b1d https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/ada-4.1.1-1-aarch64.pkg.tar.xz
+extra c-ares 1.34.9-1 235836 54cd10512e4dfe96018aef00af4a7ee951870c4778a33710ea230eb77f2da66a https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/c-ares-1.34.9-1-aarch64.pkg.tar.xz
+extra simdjson 2:5.4.1-1 430576 d85f374a0f3d1076008eb35a772e9754aba57fa145f2dc299e2d30a5a61f2ba4 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/simdjson-2:5.4.1-1-aarch64.pkg.tar.xz
+extra libuv 1.53.0-1 264716 66febf7c732337930f624bb69b1975b46041353c74d8a23820163a3209689180 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/libuv-1.53.0-1-aarch64.pkg.tar.xz

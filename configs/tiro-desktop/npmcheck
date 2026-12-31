@@ -1,0 +1,16 @@
+#!/bin/bash
+set -eu
+work=$(mktemp -d /tmp/tiro-js.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+export HOME="$work" npm_config_offline=true npm_config_update_notifier=false
+export npm_config_audit=false npm_config_fund=false npm_config_ignore_scripts=true
+npm --version
+mkdir lib
+echo '{"name":"sample","version":"1.0.0","main":"index.js"}' >lib/package.json
+echo 'module.exports = 42' >lib/index.js
+echo '{"name":"demo","version":"1.0.0","dependencies":{"sample":"file:./lib"}}' >package.json
+npm install --offline
+node -e 'if(require("sample")!==42)process.exit(1)'
+test -s package-lock.json
+echo NPM_OK

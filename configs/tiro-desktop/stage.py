@@ -39,13 +39,19 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGHUP, interrupted)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=["guest-links.sh", "mobile.sh", "devcheck", "tiro-ssh"])
-    parser.add_argument("--audit", type=Path, help="Verified Arch ARM audit directory for tiro-ssh")
+    parser.add_argument("name", choices=["bundles.sh", "guest-links.sh", "mobile.sh", "devcheck", "tiro-ssh", "tools.tar", "npm.tar", "build.tar"])
+    parser.add_argument("--audit", type=Path, help="Verified Arch ARM audit directory for package transfers")
     args = parser.parse_args()
     name = args.name
-    if name == "tiro-ssh" and not args.audit:
-        parser.error("tiro-ssh requires --audit")
-    data = ssh_client(args.audit) if name == "tiro-ssh" else Path(__file__).with_name(name).read_bytes()
+    if name in ("tools.tar", "npm.tar", "build.tar", "tiro-ssh") and not args.audit:
+        parser.error("Package transfer requires --audit")
+    if name in ("tools.tar", "npm.tar", "build.tar"):
+        from tools import bundle
+        data = bundle(args.audit, group=name.removesuffix(".tar"))
+    elif name == "tiro-ssh":
+        data = ssh_client(args.audit)
+    else:
+        data = Path(__file__).with_name(name).read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     route = "/" + secrets.token_hex(16)
 
@@ -71,7 +77,7 @@ def main():
         subprocess.run(adb + ["--no-rebind", endpoint, endpoint], stdout=subprocess.DEVNULL, check=True, timeout=10)
         try:
             print("Paste in the Tiro Desktop Android shell at its home prompt.")
-            print(f"(set -eC; test ! -L {name}; curl --noproxy '*' -fsS --max-time 10 "
+            print(f"(set -eC; test ! -L {name}; curl --noproxy '*' -fsS --max-time 60 "
                   f"http://127.0.0.1:{port}{route} > {name}; "
                   f"echo '{digest}  {name}' | sha256sum -c -)", flush=True)
             deadline = time.monotonic() + 90

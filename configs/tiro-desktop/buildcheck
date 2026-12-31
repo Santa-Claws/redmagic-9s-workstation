@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eu
+work=$(mktemp -d /tmp/tiro-build.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+node -e 'console.log(process.version,process.arch); if(process.arch!=="arm64")process.exit(1); require("fs").writeFileSync("hello.cpp","#include <iostream>\nint main(){std::cout << 42;}\n")'
+echo NODE_OK
+cmake --version | head -1
+cat >CMakeLists.txt <<'CMAKE'
+cmake_minimum_required(VERSION 3.20)
+project(tiro LANGUAGES CXX)
+add_executable(hello hello.cpp)
+enable_testing()
+add_test(NAME demo COMMAND hello)
+set_tests_properties(demo PROPERTIES PASS_REGULAR_EXPRESSION "42")
+CMAKE
+cmake -S . -B out >log 2>&1 || { tail -14 log; exit 1; }
+cmake --build out
+test "$(out/hello)" = 42
+ctest --test-dir out --output-on-failure
+echo BUILD_OK

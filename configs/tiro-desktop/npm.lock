@@ -1,0 +1,4 @@
+extra npm 12.2.3-1 1777516 c682eba731d9b9129492107d6681558a7cfe0b409d63b0cd7a42d1ade0f56842 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/npm-12.2.3-1-any.pkg.tar.xz
+extra node-gyp 13.2.0-1 1100500 960c0da018898d89347e838fec6e271604241f524efcb004294a6d13e4ede118 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/node-gyp-13.2.0-1-any.pkg.tar.xz
+extra nodejs-nopt 10.0.1-1 13164 633e29518d4524846f7356952b5ea3dbb8914989db82c023dc4aa3cfddaeebcf https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/nodejs-nopt-10.0.1-1-any.pkg.tar.xz
+extra semver 7.8.6-1 34200 581b298e47b83d33cf6863a8089c382a070beaa1839ef1202907087e9ea1e16c https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/semver-7.8.6-1-any.pkg.tar.xz

@@ -22,7 +22,7 @@ Layout backups stay under the guest's ~/.config/tiro-mobile-v2 directory. Restor
 
 For the optional test copy, run `(set -C; cat devcheck > rootfs/trierarch-arch/root/devcheck)` in the internal shell. Launch Tiro Desktop, tap **>_** then **+T**, and run `cd` followed by `bash devcheck` in Kitty. It creates a temporary Git project, builds and runs C and C++ programs, exports the commit and repeats the build from the archive. Look for DEV_CHECK_OK. No network required.
 
-On one RedMagic 9S Pro the test reported aarch64, Git 2.56.1, Python 3.14.10, aarch64-unknown-linux-gnu and DEV_CHECK_OK. A separate Nano 9.3 file survived idle shutdown and executed in Python after relaunch. DNS and an HTTPS HEAD request to archlinuxarm.org returned successfully. The standard ssh command, Neovim, Node, npm and Fish were absent from PATH. The guest package manager and browser still need independent testing.
+On one RedMagic 9S Pro the test reported aarch64, Git 2.56.1, Python 3.14.10, aarch64-unknown-linux-gnu and DEV_CHECK_OK. A separate Nano 9.3 file survived idle shutdown and executed in Python after relaunch. DNS and an HTTPS HEAD request to archlinuxarm.org returned successfully. The original image lacked ssh, Neovim, Node, npm and Fish on PATH. Browser testing is pending.
 
 Run `python3 tests/test_tiro_mobile.py` from the repository root for host fixture tests. These cover restoration, refusal of unrelated edits, changed links and unexpected geometry.
 
@@ -41,3 +41,30 @@ For the tested snapshot only, use the [Arch ARM package cache](../../scripts/lin
 ```
 
 In Kitty, `tiro-ssh -V` reported OpenSSH 10.6p2 with OpenSSL 4.1.0. The offline check `tiro-ssh -G localhost | wc` returned 84 lines. No remote login was tested. No daemon, keys, global configuration or package hooks are installed. This standalone copy requires manual updates. Keep private keys out of the PRoot guest. To remove it, verify that the file still matches the client digest in stage.py, then run `unlink /usr/local/bin/tiro-ssh` in Kitty.
+
+## Optional development bundles
+
+These overlays target the same guest snapshot as the compiler links above. Use those links first. Each bundle lives under /opt/tiro-GROUP with relative links in /usr/local/bin. Bash remains the default. Updates are manual. Pacman does not track these files.
+
+| Group | Kitty check | Tested on the phone after relaunch |
+| --- | --- | --- |
+| tools | `toolscheck` | Fish 4.10.0 performed arithmetic and Neovim 0.13.0 wrote a Python program that printed 42. Interactive editing and shell input also passed with `nvim` and `fish`. |
+| build | `buildcheck` | Node 24.22.3 arm64 generated C++ source. CMake 4.5.2 built it and CTest passed 1/1. |
+| npm (requires build) | `npmcheck` | npm 12.2.3 installed a local dependency offline with scripts disabled. Node imported it and npm created a lockfile. Registry access, npx execution and native addons remain untested. |
+
+**Known issue.** On this image `pacman -Dk` reports that extra-cmake-modules lacks cmake. The original /usr/bin/cmake also lacked librhash.so.1. The build overlay takes precedence on PATH and supplies private libraries for its commands. It leaves the original database and binary untouched. Check the database separately before considering upgrades. A passing build test does not establish that package upgrades are safe.
+
+### Reproduce or remove
+
+Follow the Transfer section above. Set AUDIT on the computer to your [Arch ARM audit directory](../../scripts/linux/arch-stage/) with the pinned keyring.gpg. From configs/tiro-desktop, transfer `python3 stage.py bundles.sh` once. For each group in table order, run on the computer, substituting the group name for tools as needed
+
+```sh
+python3 tools.py "$AUDIT" --group tools --fetch
+python3 stage.py tools.tar --audit "$AUDIT"
+```
+
+The first command verifies pinned package metadata, digests and detached signatures and prints the bundle SHA-256. Omit --fetch for an existing cache. Mirror snapshots can expire. The second command rebuilds from verified cache and prints the transfer command. Use only archives produced by this reviewed checkout. The shell installer trusts the digest you supply. It cannot authenticate the source on its own.
+
+Paste the transfer command in the internal Android shell and wait for OK. Verify the slider session is stopped. Run `sh bundles.sh tools apply DIGEST` with the full computer-generated digest, then `sh bundles.sh tools check`. After success remove the transfer copy with `unlink tools.tar`. If interrupted, inspect the destination and links before retrying. Extraction and linking are separate steps. Launch Kitty to run the checks in the table.
+
+To undo, stop the guest and run `sh bundles.sh npm restore`, then repeat for build and tools as applicable. Restore checks link ownership by target, unlinks the commands and retains the files in the printed disabled directory. It refuses changed links. Host fixture tests are in tests/test_tiro_bundles.py.

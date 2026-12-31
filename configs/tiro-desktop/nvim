@@ -1,0 +1,6 @@
+#!/bin/sh
+prefix=/opt/tiro-tools/usr
+export VIMRUNTIME="$prefix/share/nvim/runtime"
+export LUA_CPATH="$prefix/lib/lua/5.1/?.so;;"
+export LD_LIBRARY_PATH="$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$prefix/bin/nvim" "$@"

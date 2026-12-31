@@ -1,0 +1,17 @@
+extra fish 4.10.0-1 3460164 35bea668f7101eb3603e271e4d5d52c06cd52d8fe1d078214ec1119e44e4b6c2 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/fish-4.10.0-1-aarch64.pkg.tar.xz
+extra neovim 0.13.0-1 7434512 a31205db628c8d74032a7ac9f63f3bbeedc0643eec22be34b2052bb2b7e3123f https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/neovim-0.13.0-1-aarch64.pkg.tar.xz
+extra libluv 1.53.0.1-1 55092 7439b40cbc5578a41fbe594c89afc70c52e19a3d175a7c62e2560745f0b40172 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/libluv-1.53.0.1-1-aarch64.pkg.tar.xz
+extra libutf8proc 2.12.0-1 63748 669e19eed37e856f1230c49ab97a3ed1d3b60a84f68f2967060cd3b95df28722 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/libutf8proc-2.12.0-1-aarch64.pkg.tar.xz
+extra libuv 1.53.0-1 264716 66febf7c732337930f624bb69b1975b46041353c74d8a23820163a3209689180 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/libuv-1.53.0-1-aarch64.pkg.tar.xz
+extra libvterm 0.3.3-2 47076 6284d9362c4079bc7ecb4f07f656dcf010bdeb2935ea71d4df9f55fb559cb8c2 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/libvterm-0.3.3-2-aarch64.pkg.tar.xz
+extra lua51-lpeg 1.1.0-5 28064 46c1c36d709095c9b13725ab82421056a792de9aa9a8f3e1ef4c12a712541ae4 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/lua51-lpeg-1.1.0-5-aarch64.pkg.tar.xz
+extra luajit 2.1.1795877850+b82d612-1 298988 9ef5c9544ae8d30537bfc8d5b92cb2e9e29c47f08e70038f65d3a7eab599ca40 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/luajit-2.1.1795877850+b82d612-1-aarch64.pkg.tar.xz
+extra msgpack-c 7.0.2-1 30224 c8a8050ed0b5467adaa3cff4d8548e4320b7402bef364c16617076013b065836 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/msgpack-c-7.0.2-1-aarch64.pkg.tar.xz
+extra tree-sitter 0.26.9-1 95004 3a6f5d5375f71268e4071f2a45525a2e20d1cc88bfc57d36cab943e66e2e0b5f https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/tree-sitter-0.26.9-1-aarch64.pkg.tar.xz
+extra tree-sitter-c 0.24.1-2 52484 4db4a8f04d80931f25183b63ab6ae28125218fdb640b449dd7588c56028a0b4a https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/tree-sitter-c-0.24.1-2-aarch64.pkg.tar.xz
+extra tree-sitter-lua 0.5.0-3 17236 d6268637743f884c5adb3c7577f0a33dcd87b2ebc1ee8e28f0738340623a6a64 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/tree-sitter-lua-0.5.0-3-aarch64.pkg.tar.xz
+extra tree-sitter-markdown 0.5.3-2 98496 38ecd82de00a24c935161c67c1826f3fe23dba8c8b8a4d1d4e4e2dd9741ef424 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/tree-sitter-markdown-0.5.3-2-aarch64.pkg.tar.xz
+extra tree-sitter-query 0.8.0-2 13076 5b90da1a303a771566e18425df463dd55faf3e27ac99f66ae4a56f0ce199b80e https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/tree-sitter-query-0.8.0-2-aarch64.pkg.tar.xz
+extra tree-sitter-vim 0.8.1-3 119840 5f9e56c1a781a5384b2cc3b3575fa4656a763a606dcafc86aa8c767fe001fcda https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/tree-sitter-vim-0.8.1-3-aarch64.pkg.tar.xz
+extra tree-sitter-vimdoc 4.1.0-2 29836 89b2412cdf23bcb4456a074c388f90172531b1e9b4f3130a080ff0b36a248fb1 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/tree-sitter-vimdoc-4.1.0-2-aarch64.pkg.tar.xz
+extra unibilium 2.1.4-1 83060 cb42e23f4114a077998b73f12d4ff6f7d23eb2064656ab9bbfb86d85e1cf9992 https://mirror.math.princeton.edu/pub/archlinuxarm/aarch64/extra/unibilium-2.1.4-1-aarch64.pkg.tar.xz

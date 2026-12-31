@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+work=$(mktemp -d /tmp/tiro-check.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+export HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data"
+export XDG_STATE_HOME="$work/state" XDG_CACHE_HOME="$work/cache"
+cd "$work"
+pacman -Q pacman archlinuxarm-keyring
+if ! pacman -Dk >db.log 2>&1; then head -4 db.log; else echo DB_OK; fi
+fish --version
+fish -c 'echo (math 6 x 7) > answer; functions -q fish_prompt; or exit 1'
+test "$(cat answer)" = 42
+echo FISH_OK
+nvim --version | head -1
+nvim --clean --headless -i NONE -n answer \
+  -c "lua local ok = pcall(function() require('lpeg'); vim.treesitter.language.add('lua'); vim.api.nvim_buf_set_lines(0,0,-1,false,{'print(42)'}) end); if not ok then vim.cmd('cquit') end" \
+  -c 'silent write result.py' -c 'qa!'
+test "$(python result.py)" = 42
+echo NVIM_OK
