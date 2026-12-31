@@ -162,37 +162,40 @@ public final class Desktop extends Application implements Application.ActivityLi
     }
 
     void idleExit(BroadcastReceiver.PendingResult pending) {
+        if (!unlocked()) { pending.finish(); return; }
         Activity a = front;
         int seq = ++generation;
         long start = SystemClock.elapsedRealtime();
+        // Hide only our own task. Window checks guard guest exit, not Android navigation.
+        if (a != null && !a.isFinishing()) {
+            boolean hidden = a.moveTaskToBack(true);
+            Log.i(TAG, "background=" + hidden + " ms " + (SystemClock.elapsedRealtime()-start));
+        }
         worker.execute(() -> {
             try {
-                if (generation != seq || front != a || !unlocked()) return;
+                if (generation != seq || !unlocked()) return;
                 if (a == null && !file("runtime/control").isFile()) return;
                 boolean sent = listener(true);
                 Log.i(TAG, sent ? "idle request sent" : "no listener");
-                for (int i=0; i<25 && generation==seq; i++) {
+                for (int i=0; i<25; i++) {
                     Thread.sleep(80);
-                    if (listener(false)) continue;
+                    // Once sent, finish observing shutdown before a queued ON can reopen it.
+                    if (listener(false)) {
+                        if (!sent) return;
+                        continue;
+                    }
                     if (!stopped() && ((!sent && SystemClock.elapsedRealtime()-lastRun < 8000)
                                          || !clearExited())) continue;
-                    main.post(() -> {
-                        if (generation!=seq || !unlocked()) return;
-                        if (a!=null && front==a && !a.isFinishing()) {
-                            a.moveTaskToBack(true);
-                        }
-                        Log.i(TAG,"idle exit ms "+(SystemClock.elapsedRealtime()-start));
-                    });
+                    Log.i(TAG,"idle exit ms "+(SystemClock.elapsedRealtime()-start));
                     return;
                 }
-                if (seq==generation) message("Desktop still active. Close windows before switching off.");
+                Log.i(TAG,"desktop still active after idle request");
             } catch (Exception e) {
                 Log.w(TAG,"idle exit unavailable: "+e.getClass().getSimpleName());
-                message("Desktop is not ready to close");
             } finally { pending.finish(); }
         });
     }
-    @Override public void onActivityPaused(Activity a) { if (front==a) {front=null; generation++;} }
+    @Override public void onActivityPaused(Activity a) { if (front==a) front=null; }
     @Override public void onActivityCreated(Activity a, Bundle b) {}
     @Override public void onActivityStarted(Activity a) {}
     @Override public void onActivityStopped(Activity a) {}

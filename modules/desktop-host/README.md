@@ -16,12 +16,14 @@ Install the local desktop APK before installing the matching mapper. At the firs
 
 The **Game Space switch** menu in Nubia Trigger Mapper provides original keys, direction messages or Tiro Desktop. The existing accessibility service must be enabled. The desktop icon also works independently of the switch. Use the floating Arch menu for the guest keyboard. Touch acts as a trackpad.
 
+Starting with build 4, OFF moves the desktop task behind Android immediately. If a window is open, the guest keeps running and can use power. ON reopens that session if Android has kept it alive. To shut down, save work and close all guest windows before sliding OFF.
+
 Only a matching signing identity may request idle exit. The guest checks for open clients twice before requesting compositor exit. Save your work first. Invalid replies or open windows block shutdown. Switch the mapper back to **Original keys** to disable integration. Back up guest work before uninstalling Tiro Desktop. Uninstalling removes this guest and its files.
 
 ## Verification
 
 From this directory run `bash check-pair.sh` after both builds. Add `--usb` to compare both installed APKs with the local files and check the slider permission on one authorized USB phone. These checks do not change phone settings.
 
-On an unlocked phone, start with the switch OFF. Slide ON and wait for the wallpaper. Open Kitty, then slide OFF. The window should stay open. Close Kitty, switch ON and OFF again, then verify that another ON produces a fresh desktop. Repeat with USB disconnected. Check separately after a normal reboot and unlock.
+On an unlocked phone, start with the switch OFF. Slide ON and wait for the wallpaper. Open Kitty, then slide OFF. Verify that Android appears. Slide ON again and check that the same terminal returns. Close Kitty, slide OFF and wait for an idle exit. Verify that another ON produces a fresh desktop. Repeat with USB disconnected. Check separately after a normal reboot and unlock.
 
 The profile can report running after the compositor exits. The host checks the private pipe and compositor before clearing a stale profile it started. If a launch stays black, record the transition and check only the host events with `adb -d logcat -d -s TiroDesktop:I`. Avoid force-stopping a session with unsaved work. Window checks cannot protect background jobs or prevent Android from reclaiming processes.
