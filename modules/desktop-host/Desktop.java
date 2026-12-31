@@ -96,9 +96,14 @@ public final class Desktop extends Application implements Application.ActivityLi
     }
 
     private boolean stopped() throws Exception {
-        String line = cli("status");
-        if (line != null && line.matches("slider\\s+stopped(\\s.*)?")) return true;
-        if (line != null && line.matches("slider\\s+running(\\s.*)?")) return false;
+        return stopped("slider");
+    }
+
+    private boolean stopped(String profile) throws Exception {
+        String line = command(getApplicationInfo().nativeLibraryDir + "/libtrierarch-cli.so",
+                              "status", profile);
+        if (line != null && line.matches(profile + "\\s+stopped(\\s.*)?")) return true;
+        if (line != null && line.matches(profile + "\\s+running(\\s.*)?")) return false;
         throw new IOException("unknown session state");
     }
 
@@ -142,6 +147,13 @@ public final class Desktop extends Application implements Application.ActivityLi
                 boolean cold = stopped();
                 if (!cold && SystemClock.elapsedRealtime()-lastRun > 8000 && clearExited())
                     cold = stopped();
+                if (front != a || generation != seq || !unlocked()) return;
+                // A manually started PRoot trial owns the same Wayland display.
+                // Preserve its current surface and never auto-start the trial.
+                if (cold && file("config/profiles/tirolab.toml").isFile() && !stopped("tirolab")) {
+                    Log.i(TAG, "Keeping active trial");
+                    return;
+                }
                 if (front != a || generation != seq || !unlocked()) return;
                 stage = cold ? "run" : "open";
                 cli(stage);

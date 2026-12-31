@@ -59,3 +59,7 @@ Tap **>_** at the upper left of the guest to toggle the code keyboard. Tap **+T*
 On LineageOS the phone entered lowercase commands correctly, completed `unam` with Tab, recalled history with ↑ and cancelled input with ^C. In Nano, press Esc twice followed by O to save, confirm the filename with Enter, then press Esc twice followed by X to exit. This was tested with lowercase letters. See the [mobile layout, compiler fixes and development test](../../configs/tiro-desktop/).
 
 The buttons use the pinned Wayland bridge and appear only over the guest surface. Recheck them after any upstream update. The new row was tested in portrait. The mapper's idle exit stopped the empty guest twice. Physical switch results above refer to build 4.
+
+### Optional second guest
+
+Version code 6 checks for the [manual tirolab profile](../../scripts/linux/arch-stage/desktop.md) before cold-starting slider. A running trial keeps its surface on Android resume. The host never starts tirolab automatically. Stop the manual session in the internal Android shell before testing slider controls. A stale trial status can prevent a slider cold start. Check both profiles with `trierarch status` before starting another session.
