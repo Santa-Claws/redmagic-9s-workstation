@@ -67,7 +67,7 @@
             var f = view.f;
             view.owner();
             assertTrue(name, view.review());
-            assertEquals(name.equals(CORE), view.review(name + ".persistent", f.bound));
+            assertEquals(!MERGED && name.equals(CORE), view.review(name + ".persistent", f.bound));
             assertFalse(view.review(name + ".unstable", f.bound));
             assertFalse(view.review(name + ":other", f.bound));
             assertFalse(view.review(name, null));

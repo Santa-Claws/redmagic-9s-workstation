@@ -99,7 +99,7 @@ def stage_record(text):
     return text
 
 
-def compile_trial(frozen, stock, root, env, template):
+def compile_trial(frozen, stock, root, env, template, source):
     base = stock / "soong/.intermediates"
     java = frozen / "frameworks/base/services/core/java" / AM
     original = verify(java / (SERVICE + ".java"),
@@ -127,8 +127,7 @@ def compile_trial(frozen, stock, root, env, template):
         return {p.relative_to(dest).as_posix(): p.read_bytes() for p in dest.rglob("*.class")}
 
     require(build(root / "control", original, record) == control, "original differs from built ROM classes")
-    source = verify(CLIENT / "OwnerSnapshot.java",
-                    "d2797ec749f23925e74ba04a645bc152d1c885ed7df7154bd1a9ca8e8411a4e2")
+    # Match the exact same generation and staged source as the app-side probe.
     translated = root / source.name
     translated.write_text(source.read_text().replace("package android.app;", "package com.android.server.am;"))
     helpers = root / "helpers"
@@ -172,6 +171,11 @@ def compile_trial(frozen, stock, root, env, template):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if len(sys.argv) != 7:
-        sys.exit("test.py FROZEN STOCK_OUT OVERLAY_TREE CATALOG HOST_DEPS SCRATCH")
-    client["trial"](*(Path(arg).resolve(strict=True) for arg in sys.argv[1:]), server=compile_trial)
+    args = sys.argv[1:]
+    merged = args[:1] == ["--generation-1011"]
+    if merged:
+        args = args[1:]
+    if len(args) != 6:
+        sys.exit("test.py [--generation-1011] FROZEN STOCK_OUT OVERLAY_TREE CATALOG HOST_DEPS SCRATCH")
+    client["trial"](*(Path(arg).resolve(strict=True) for arg in args),
+                    server=compile_trial, companion=1011 if merged else 1009)

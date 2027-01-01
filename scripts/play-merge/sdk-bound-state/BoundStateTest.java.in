@@ -49,6 +49,9 @@ public class BoundStateTest {
 
     private static final String CORE = "com.google.android.gms";
     private static final String STORE = "com.android.vending";
+    private static final boolean MERGED = @MERGED@;
+    private static final List<String> ACCEPTED = MERGED ? List.of(CORE, STORE)
+            : List.of(CORE, CORE + ".persistent", STORE);
 
     static final class Parser implements ParsingPackageUtils.Callback {
         public boolean hasFeature(String name) { return false; }
@@ -112,9 +115,22 @@ public class BoundStateTest {
             assertTrue(parsed.getActivities().stream().anyMatch(a -> name.equals(a.getProcessName()))
                     || parsed.getServices().stream().anyMatch(s -> name.equals(s.getProcessName())));
             if (core) {
-                assertTrue(parsed.getReceivers().stream().anyMatch(
+                String owner = MERGED ? CORE : CORE + ".persistent";
+                assertEquals(!MERGED, parsed.getReceivers().stream().anyMatch(
                         r -> (CORE + ".persistent").equals(r.getProcessName())));
+                assertEquals(!MERGED, parsed.getServices().stream().anyMatch(
+                        s -> (CORE + ".persistent").equals(s.getProcessName())));
+                assertEquals(List.of(owner), parsed.getReceivers().stream().filter(
+                        r -> (CORE + ".auth.proximity.GcmBroadcastReceiver").equals(r.getName()))
+                        .map(r -> r.getProcessName()).toList());
+                assertEquals(List.of(owner), parsed.getServices().stream().filter(
+                        s -> (CORE + ".location.persistent.LocationPersistentService").equals(s.getName()))
+                        .map(s -> s.getProcessName()).toList());
             } else {
+                String scheduler = "androidx.work.impl.background.systemalarm.RescheduleReceiver";
+                assertEquals(List.of(MERGED ? STORE + ":background" : STORE),
+                        parsed.getReceivers().stream().filter(r -> scheduler.equals(r.getName()))
+                        .map(r -> r.getProcessName()).toList());
                 assertFalse(parsed.getRequestedPermissions().contains("android.permission.REQUEST_INSTALL_PACKAGES"));
             }
             assertTrue("fresh process snapshot " + name, matches(installed));
@@ -152,7 +168,7 @@ public class BoundStateTest {
         Fixture c = new Fixture(CORE);
         Fixture s = new Fixture(STORE);
         assertTrue(OwnerSnapshot.signingFor(CORE, c.installed.signingInfo));
-        assertTrue(OwnerSnapshot.signingFor(CORE + ".persistent", c.installed.signingInfo));
+        assertEquals(!MERGED, OwnerSnapshot.signingFor(CORE + ".persistent", c.installed.signingInfo));
         assertTrue(OwnerSnapshot.signingFor(STORE, s.installed.signingInfo));
         assertFalse(OwnerSnapshot.signingFor(CORE, s.installed.signingInfo));
         assertFalse(OwnerSnapshot.signingFor(STORE, c.installed.signingInfo));
@@ -161,11 +177,30 @@ public class BoundStateTest {
         assertFalse(OwnerSnapshot.signingFor(CORE, null));
         assertFalse(c.matches(s.installed));
         assertFalse(s.matches(c.installed));
-        assertTrue(OwnerSnapshot.matches(c.uid, CORE + ".persistent", c.peers, c.bound, c.loaded, c.installed));
+        assertEquals(!MERGED, OwnerSnapshot.matches(c.uid, CORE + ".persistent", c.peers, c.bound, c.loaded, c.installed));
         c.state.setSharedUserAppId(c.uid);
         PackageInfo retained = c.query();
         assertEquals("com.google.uid.shared", retained.sharedUserId);
         assertFalse(c.matches(retained));
+    }
+
+    @Test public void rejectOtherGeneration() throws Exception {
+        for (String name : List.of(CORE, STORE)) {
+            Fixture f = new Fixture(name);
+            int legacy = name.equals(CORE) ? 263234035 : 85312740;
+            int merged = name.equals(CORE) ? 264032035 : 85354840;
+            int other = MERGED ? legacy : merged;
+            assertEquals(MERGED ? merged : legacy, f.installed.getLongVersionCode());
+            f.refuse(app -> app.setVersionCode(other));
+            PackageInfo wrong = f.query();
+            wrong.setLongVersionCode(other);
+            assertFalse(f.matches(wrong));
+            // Even internally consistent metadata for the other edition must fail.
+            ApplicationInfo stale = Fixture.copy(f.bound);
+            stale.setVersionCode(other);
+            wrong.applicationInfo = stale;
+            assertFalse(OwnerSnapshot.matches(f.uid, name, f.peers, stale, stale, wrong));
+        }
     }
 
     @Test public void identitiesAndProcesses() throws Exception {
@@ -269,7 +304,7 @@ public class BoundStateTest {
 
     @Test public void refuseAtypicalBindsBeforeLookup() throws Exception {
         assertFalse(OwnerBind.review(null, null));
-        for (String process : List.of(CORE, CORE + ".persistent", STORE)) {
+        for (String process : ACCEPTED) {
             Fixture f = new Fixture(process.equals(STORE) ? STORE : CORE);
             var data = launch(f, process);
             assertTrue(OwnerBind.eligible(data, f.loaded, f.uid, 0, process, f.name, true));
@@ -301,7 +336,7 @@ public class BoundStateTest {
     }
 
     @Test public void lookupOrderAndDrift() throws Exception {
-        for (String process : List.of(CORE, CORE + ".persistent", STORE)) {
+        for (String process : ACCEPTED) {
             Fixture f = new Fixture(process.equals(STORE) ? STORE : CORE);
             var data = launch(f, process);
             class Packages extends android.content.pm.IPackageManager.Default {

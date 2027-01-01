@@ -29,3 +29,5 @@ python3 -IB scripts/play-merge/process-generation/audit.py "$CATALOG"
 ```
 
 Five test groups cover signed selection, corrupted inputs, both sides of the exact threshold, crossed transports and invalid values. For optional source checks append `--sources "$SOURCES"` to audit.py. Place the linked GmsHooks.java, GmsCompatApp.java and AndroidManifest.xml unmodified in each of `1009/` and `1011/` beneath that directory, pairing 1009 with Android 16 and 1011 with Android 17. Both upstream triplets passed the SHA-256 and source checks during review. The default run models those predicates in Python. It neither executes upstream code nor observes an Android process.
+
+[Two signed package sets](play-services-identity.md) now exercise the process selection against Android 16 parser and server snapshots.

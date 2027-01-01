@@ -35,7 +35,7 @@ def snapshot(source, target):
     planner = HERE.parent / "sdk-split-plan"
     verify(planner / "Checks.java.in", "c98dd8dd1dcd21eb9f8d348034594f19b8e259df2d73a3ad976c6707e26ea215")
     plan = runpy.run_path(str(verify(planner / "test.py",
-                         "505faf34663a66a7a97a550c5fdb638604759943fe19413786ce2ebe889df706")))
+                         "f8a8fc6c9798b47405edace7948b8a913d527a7d25877b67516b370abbbbe459")))
     verify(HERE.parent / "play-index.py", "27f93f6980dd8e557dc418a2cc27045c0f4984393471865a1b1eb0558698bba1")
     apps = runpy.run_path(str(verify(HERE.parent / "play-apks.py",
                          "fcc9d3e862f79f8eff5f79605be1a65ff0ebf2466d47725df7b9a1b1f73870f4")))["EXPECTED"]
@@ -111,7 +111,7 @@ def compile_site(frozen, base, classes, javac, system, env):
     print("PASS disposable bind call before makeApplicationInner, result discarded, 33 siblings unchanged")
 
 
-def compile_platform(frozen, stock, out, env):
+def compile_platform(frozen, stock, out, env, identity):
     # No Robolectric classes or host-JDK APIs on the Android side.
     base = stock / "soong/.intermediates"
     system = base / "build/soong/java/core-libraries/legacy-core-platform-api-stubs-system-modules/android_common/system"
@@ -122,13 +122,13 @@ def compile_platform(frozen, stock, out, env):
     javac = verify(frozen / "prebuilts/jdk/jdk21/linux-x86/bin/javac",
                    "18351d7a271f6b8bd17f9e8fef6bb04baa7cf008cbc8a3a782a93a2f5c48ecfa")
     subprocess.run([javac, "-proc:none", "--system", system, "-sourcepath", "", "-cp", fw,
-                    "-J-Xmx384m", "-XDstringConcat=inline", "-d", out, HERE / "OwnerSnapshot.java",
+                    "-J-Xmx384m", "-XDstringConcat=inline", "-d", out, identity,
                     HERE / "OwnerBind.java"],
                    env=env, check=True, timeout=60)
     compile_site(frozen, base, out, javac, system, env)
 
 
-def trial(frozen, stock, overlay, source, deps, scratch, *, server=None):
+def trial(frozen, stock, overlay, source, deps, scratch, *, server=None, companion=1009):
     tmp = host.private(scratch)
     require(not any(tmp.is_relative_to(root) for root in (frozen, stock, overlay, source, deps)),
             "scratch overlaps an input")
@@ -137,11 +137,23 @@ def trial(frozen, stock, overlay, source, deps, scratch, *, server=None):
         env = dict(PATH=str(frozen / "prebuilts/jdk/jdk21/linux-x86/bin") + ":/usr/bin:/bin",
                    HOME=td, TMPDIR=td, LANG="C.UTF-8")
         tools = stock / "host/linux-x86/bin"
-        clusters, apps = snapshot(source, root)
-        subprocess.run([sys.executable, "-IB", HERE.parent / "sdk-split-plan/test.py",
-                        frozen, overlay, root, tools], env=env, check=True, timeout=360)
-        compile_platform(frozen, stock, root / "compiled", env)
+        identity = verify(HERE / "OwnerSnapshot.java",
+                          "d2797ec749f23925e74ba04a645bc152d1c885ed7df7154bd1a9ca8e8411a4e2")
+        require(companion in (1009, 1011), "unknown host fixture")
+        if companion == 1009:
+            clusters, apps = snapshot(source, root)
+            subprocess.run([sys.executable, "-IB", HERE.parent / "sdk-split-plan/test.py",
+                            frozen, overlay, root, tools], env=env, check=True, timeout=360)
+        else:
+            update = runpy.run_path(str(verify(HERE.parent / "services-identity/prepare.py",
+                "7639760bce486e7eeff6980e5d18b17f9f18c16c7d76fd1bffd9b471d860bc0c")))
+            clusters, apps = update["prepare"](frozen, overlay, source, root, tools,
+                                                verify, copy_file, require)
+            identity = update["specialize"](identity, root / "identity" / identity.name, require)
+        compile_platform(frozen, stock, root / "compiled", env, identity)
         template = (HERE / "BoundStateTest.java.in").read_text()
+        require(template.count("@MERGED@") == 1, "missing process generation")
+        template = template.replace("@MERGED@", "true" if companion == 1011 else "false")
         for name, directory in clusters.items():
             der = public_lineage(tools / "apksigner", directory / "base.apk", apps[name][1], env)
             key = '"@' + name + '@"'
@@ -150,7 +162,7 @@ def trial(frozen, stock, overlay, source, deps, scratch, *, server=None):
 
         # An optional sibling trial adds a package-private system-server probe.
         if server is not None:
-            template = server(frozen, stock, root, env, template)
+            template = server(frozen, stock, root, env, template, identity)
 
         def stage(dest):
             (dest / "BoundStateTest.java").write_text(template)

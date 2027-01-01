@@ -22,7 +22,8 @@ def pin(file, digest):
     require(sha256(file.read_bytes()).hexdigest() == digest, 'Review ' + file.name)
 
 
-def expected(package):
+def expected(package, *, companion=1009):
+    require(companion in (1009, 1011), 'Unknown companion generation')
     # feature flag, required type, supplied type, parent, ARM64 and ARM32 counts
     rows = {'config.en': (False, '', '', '', 0, 0)}
     if package == CORE:
@@ -33,12 +34,13 @@ def expected(package):
             feature = name + '_installtime'
             count = 2 if name == 'CronetDynamite' else 0
             rows[feature] = (True, '', feature + '__module', '', count, count)
+        maps = 2 if companion == 1009 else 3
         rows['maps_core_dynamite_ondemand'] = (
-            True, '', 'maps_core_dynamite_ondemand__module', '', 2, 2)
+            True, '', 'maps_core_dynamite_ondemand__module', '', maps, maps)
     else:
         require(package == STORE, 'Unknown package')
         rows['base'] = (False, 'base__abi', '', '', 0, 0)
-        rows['config.arm64_v8a'] = (False, '', 'base__abi', '', 8, 0)
+        rows['config.arm64_v8a'] = (False, '', 'base__abi', '', 8 if companion == 1009 else 9, 0)
         for name in ('phonesky_data_loader', 'phonesky_webrtc_native_lib'):
             rows[name] = (True, name + '__abi', name + '__module', '', 0, 0)
             rows[name + '.config.arm64_v8a'] = (False, '', name + '__abi', name, 1, 0)
@@ -63,7 +65,7 @@ def native(path):
     return tuple(map(len, names.values()))
 
 
-def inspect(aapt, pkg, folder):
+def inspect(aapt, pkg, folder, *, companion=1009):
     rows = {}
     for apk in folder.iterdir():
         def dump(*opts):
@@ -85,12 +87,15 @@ def inspect(aapt, pkg, folder):
             locales = {'en', 'en-rGB'}
             if pkg == STORE:
                 locales.update({'en-rAU', 'en-rIN'})
+                if companion == 1011:
+                    locales.remove('en')
             require(set(dump('configurations').split()) == locales, 'English resources')
         if key == 'config.xxhdpi':
             require(set(dump('configurations').split()) == {
                 'hdpi', 'xhdpi', 'xxhdpi', 'night-xxhdpi', 'ldrtl-xxhdpi', 'land-xxhdpi',
                 'anydpi', 'nodpi'}, 'Density resources')
-    require(rows == expected(pkg), 'Unexpected roles: ' + str(set(rows.items()) ^ set(expected(pkg).items())))
+    roles = expected(pkg, companion=companion)
+    require(rows == roles, 'Unexpected roles: ' + str(set(rows.items()) ^ set(roles.items())))
     return rows
 
 
@@ -128,7 +133,7 @@ def replay(frozen, tree, plans):
                        env={'LANG': 'C.UTF-8'}, cwd=tmp, check=True, timeout=45)
 
 
-def main(frozen, tree, catalog, tools):
+def verify_tools(frozen, tools):
     boards = frozen / 'device/nubia'
     pin(boards / 'tiro/BoardConfig.mk', 'b17a62486d85d948778eef29bac8a4b7edfc2a9664cf3b788004d30566edf58f')
     pin(boards / 'sm8650-common/BoardConfigCommon.mk', '579d95ecaf9f749a0c2432b7b2994ea164866b5e5e7bc0390b688fd739e5e200')
@@ -138,6 +143,11 @@ def main(frozen, tree, catalog, tools):
     pin(HERE.parent / 'play-index.py', '27f93f6980dd8e557dc418a2cc27045c0f4984393471865a1b1eb0558698bba1')
     verifier = HERE.parent / 'play-apks.py'
     pin(verifier, 'fcc9d3e862f79f8eff5f79605be1a65ff0ebf2466d47725df7b9a1b1f73870f4')
+    return verifier
+
+
+def main(frozen, tree, catalog, tools):
+    verifier = verify_tools(frozen, tools)
     subprocess.run([sys.executable, '-IB', verifier, catalog, tools], check=True)
     plans = {pkg: inspect(tools / 'aapt2', pkg, catalog / pkg / code)
              for pkg, code in [(CORE, '263234035'), (STORE, '85312740')]}
