@@ -1,0 +1,63 @@
+
+    // One required/supplied type at most per manifest in this pinned subset.
+    record Base(boolean isSplitRequired) {}
+    boolean complete(String[] files, String omit) {
+        Set<String> stagedSplits = new HashSet<>(), requiredSplitTypes = new HashSet<>(),
+                stagedSplitTypes = new HashSet<>();
+        Base baseApk = null;
+        for (int i = 1; i < files.length; i++) {
+            String[] parts = files[i].split("\\|", -1);
+            if (parts[0].equals(omit)) continue;
+            boolean base = parts[0].equals("base");
+            if (base) baseApk = new Base(!parts[1].isEmpty());
+            stagedSplits.add(base ? null : parts[0]);
+            if (!parts[1].isEmpty()) requiredSplitTypes.add(parts[1]);
+            if (!parts[2].isEmpty()) stagedSplitTypes.add(parts[2]);
+        }
+        if @BASE@ return false;
+        if @MISSING@ return false;
+        return true;
+    }
+
+    int checks;
+    void check(boolean ok) {
+        if (!ok) throw new AssertionError(mPackageName + " case " + (checks + 1));
+        checks++;
+    }
+    void test(String[] files) {
+        mPackageName = files[0];
+        check(complete(files, ""));
+        check(!complete(files, "base"));
+        check(complete(files, "config.en")); // Optional to Android, required by our plan.
+        for (String file : files) {
+            String key = file.split("\\|")[0];
+            if (key.endsWith("config.arm64_v8a") || key.equals("config.xxhdpi"))
+                check(!complete(files, key));
+        }
+
+        params.requireUserAction = SessionParams.USER_ACTION_REQUIRED;
+        mPackages.put(SOURCE, new AndroidPackage(Set.of()));
+        mode = AppOpsManager.MODE_ALLOWED;
+        check(!canRequestPackageInstalls(SOURCE, UID, 0, false));
+        mPackages.put(SOURCE, new AndroidPackage(Set.of(REQUEST)));
+        mode = AppOpsManager.MODE_ERRORED;
+        check(!canRequestPackageInstalls(SOURCE, UID, 0, false));
+        mode = AppOpsManager.MODE_ALLOWED;
+        mUserManager.restriction = UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES;
+        check(!canRequestPackageInstalls(SOURCE, UID, 0, false));
+        mUserManager.restriction = 0;
+        check(canRequestPackageInstalls(SOURCE, UID, 0, false));
+        check(target == -1 && !mPermissionsManuallyAccepted && !mPreapprovalRequested.get());
+        check(computeUserActionRequirement() == USER_ACTION_REQUIRED);
+
+        // Separate preview-only condition inside the Core + Store switch.
+        final int mOriginalInstallerUid = mInstallerUid;
+        final boolean isInstallerShell = (mInstallerUid == Process.SHELL_UID);
+        check(@LAB@);
+        System.out.println(mPackageName + " " + checks +
+                " checks passed. Stock requires user action. Preview rejects ordinary installer.");
+    }
+    public static void main(String[] args) {
+        for (String arg : args) new Fixture().test(arg.split(","));
+    }
+}
