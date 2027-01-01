@@ -71,4 +71,6 @@ python3 -IB "$p/../services-first-resume/test.py" --startup "$FROZEN" "$SDK_SYST
 * The foreground suite passed 26 tests including success with signed data, mismatched identities, expiry before registration and no renewal on resume. The unmodified scenarios passed separately with 22 tests for each suite.
 * SDK 36 compilation, D8 and reference tracing passed. The extra client DEX SHA-256 is `d71eb94529f7d8baeddfc6af0f7d3f8490667339c85c56943f3f716cb4137e80`. The disabled entry compiles to a return. The augmented framework and service replay passed the same inactive comparisons as above. Private disassembly checks the order of calls on the enabled path.
 
+A separate [Android 16 ARM64 guest run](play-services-arm-guest.md#startup-receipt-scenario) passed all 16 synthetic launch cases with native Parcel serialization. This exercises the same client classes without a live system server.
+
 The handoff starts too late to handle anything required in the component factory. It also lacks live package continuity, permission-dependent rules, provider behavior and process retirement. It does not enable Play, configure permissions or authorize installation.

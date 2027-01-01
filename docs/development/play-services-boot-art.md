@@ -1,5 +1,7 @@
 # Offline ART checks for the disabled Android 16 framework
 
+The separate [ARM64 guest](play-services-arm-guest.md) runs the Android 16 interpreter, framework Parcel JNI and a synthetic launch check using a temporary boot class path. The checks below cover the offline image build.
+
 Run after the [hidden-API rewrite](play-services-boot-hidden.md) using the same account, read-only source snapshot and local build outputs. The second argument is the private directory containing the encoded candidate framework JAR.
 
 ```sh
