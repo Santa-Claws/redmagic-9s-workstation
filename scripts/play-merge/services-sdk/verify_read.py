@@ -50,9 +50,8 @@ def exercise(frozen, deps, tmp, build, delivery):
     host.run(frozen, deps, tmp, stage, PKG + ".ReadTest")
 
 
-def compile_client(frozen, work, build, delivery, root):
+def dex_client(frozen, work, root, expected_files):
     src, dest = root / "src", root / "classes"
-    populate(build, delivery, src)
     pre = frozen / "prebuilts"
     helper = pinned(HERE.parent / "sdk-identity-trial/build.py",
                     "1592aa4899486039b3995246ad281f863f021ad540c75d7194c29db3114c345e")
@@ -67,7 +66,7 @@ def compile_client(frozen, work, build, delivery, root):
 
     # make() already checked both JDK binaries and the SDK-only module image.
     files = sorted(src.rglob("*.java"))
-    check(len(files) == 4, "unexpected client sources")
+    check(len(files) == expected_files, "unexpected client sources")
     run(j / "javac", "-J-Xmx384m", "-proc:none", "--system", work / "sdk-java-base/system",
         "-XDstringConcat=inline", "-source", "17", "-target", "17", "-cp", sdk, "-sourcepath", "",
         "-d", dest, *files)
@@ -80,7 +79,12 @@ def compile_client(frozen, work, build, delivery, root):
         "--source", "review.zip")
     with ZipFile(root / "review.zip") as z:
         check(z.namelist() == ["classes.dex"], "unexpected entries")
-        dex = z.read("classes.dex")
+        return z.read("classes.dex")
+
+
+def compile_client(frozen, work, build, delivery, root):
+    populate(build, delivery, root / "src")
+    dex = dex_client(frozen, work, root, 4)
     check(sha256(dex).hexdigest() == "b4601e08c3234d66fd269dd55724fffabf912fbebbfee688fd8baeb447ba61dc",
           "caller DEX drift")
     check(int.from_bytes(dex[96:100], "little") == 16, "caller DEX inventory")

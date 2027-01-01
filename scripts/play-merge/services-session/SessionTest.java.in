@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat.review;
+
+import android.content.*;
+import android.net.Uri;
+import android.os.*;
+import java.lang.reflect.Proxy;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.BooleanSupplier;
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.LooperMode;
+import static com.android.internal.gmscompat.review.ReviewSession.Result.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+@LooperMode(LooperMode.Mode.PAUSED)
+public final class SessionTest {
+    private static final String STORE = "com.android.vending";
+    private static final String CORE = "com.google.android.gms";
+    private static final ComponentName TARGET = ReviewSession.TARGET;
+    private static final ComponentName OTHER = new ComponentName("example.other", "example.Test");
+
+    private static void waitFor(BooleanSupplier ready) throws Exception {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+        for (;;) {
+            shadowOf(Looper.getMainLooper()).idle();
+            if (ready.getAsBoolean()) return;
+            if (System.nanoTime() > end) fail("missing callback");
+            Thread.sleep(4);
+        }
+    }
+
+    private static final class Fake extends ContextWrapper implements ReviewSession.Checks {
+        final String process;
+        final ReviewSession session;
+        ServiceConnection conn;
+        BroadcastReceiver receiver;
+        IntentFilter filter;
+        int binds, unbinds, registered, removed, snapshots, changeOn;
+        boolean authorized = true;
+        boolean bound = true;
+        boolean bindError, unbindError, registerError, unregisterError;
+        boolean block, lost, remoteFailure, delayedFailure;
+        final List<Integer> calls = new CopyOnWriteArrayList<>();
+        final List<ReviewSession.Result> result = new ArrayList<>();
+        final CountDownLatch resume = new CountDownLatch(1);
+        final CountDownLatch unlinked = new CountDownLatch(1);
+        volatile boolean alive = true;
+
+        Fake(String process) {
+            super(RuntimeEnvironment.getApplication());
+            this.process = process;
+            session = new ReviewSession(this, process, this, (status, caps) -> {
+                assertSame(Looper.getMainLooper(), Looper.myLooper());
+                assertEquals(binds, unbinds);
+                assertEquals(registered, removed);
+                if (status == MATCH) assertEquals(179, caps.version);
+                else assertNull(caps);
+                result.add(status);
+            });
+        }
+
+        @Override public String snapshot(Context context, String pkg) {
+            assertNotSame(Looper.getMainLooper(), Looper.myLooper());
+            assertSame(this, context);
+            assertEquals(process, pkg);
+            if (!authorized) throw new SecurityException();
+            return ++snapshots == changeOn ? "changed" : "valid";
+        }
+
+        @Override public Intent registerReceiver(BroadcastReceiver r, IntentFilter f, int flags) {
+            assertEquals(Context.RECEIVER_NOT_EXPORTED, flags);
+            if (registerError) throw new SecurityException();
+            receiver = r;
+            filter = f;
+            registered++;
+            return null;
+        }
+
+        @Override public void unregisterReceiver(BroadcastReceiver r) {
+            assertSame(receiver, r);
+            removed++;
+            if (unregisterError) throw new IllegalArgumentException();
+        }
+
+        @Override public boolean bindService(Intent i, ServiceConnection c, int flags) {
+            assertEquals(Context.BIND_AUTO_CREATE, flags);
+            assertEquals(TARGET, i.getComponent());
+            assertNull(i.getExtras());
+            assertNull(i.getData());
+            conn = c;
+            binds++;
+            if (bindError) throw new SecurityException();
+            return bound;
+        }
+
+        @Override public void unbindService(ServiceConnection c) {
+            assertSame(conn, c);
+            unbinds++;
+            if (unbindError) throw new IllegalArgumentException();
+        }
+
+        IBinder remote() {
+            // A host stand-in for BinderProxy. Validate both generated requests.
+            return (IBinder) Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[]{IBinder.class}, (proxy, method, args) -> switch (method.getName()) {
+                case "getInterfaceDescriptor" -> IGms2Gca.DESCRIPTOR;
+                case "isBinderAlive" -> {
+                    if (lost && snapshots == 3) throw new IllegalStateException();
+                    yield alive;
+                }
+                case "linkToDeath" -> null;
+                case "unlinkToDeath" -> { unlinked.countDown(); yield true; }
+                case "transact" -> {
+                    assertNotSame(Looper.getMainLooper(), Looper.myLooper());
+                    int code = (int) args[0];
+                    Parcel in = (Parcel) args[1], out = (Parcel) args[2];
+                    in.setDataPosition(0);
+                    in.enforceInterface(IGms2Gca.DESCRIPTOR);
+                    if (code == 1) {
+                        assertEquals(process, in.readString());
+                        assertEquals(process, in.readString());
+                        assertNotNull(in.readStrongBinder());
+                    } else assertEquals(14, code);
+                    in.enforceNoDataAvail();
+                    calls.add(code);
+                    if (remoteFailure || (delayedFailure && code == 14)) throw new DeadObjectException();
+                    if (block && !resume.await(5, TimeUnit.SECONDS)) throw new IllegalStateException();
+                    out.writeNoException();
+                    out.writeLong(0x696e7fd320000021L);
+                    out.setDataPosition(0);
+                    yield true;
+                }
+                default -> throw new AssertionError(method);
+            });
+        }
+
+        void ready() throws Exception {
+            session.begin();
+            waitFor(() -> conn != null);
+        }
+
+        void connect() throws Exception {
+            ready();
+            conn.onServiceConnected(TARGET, remote());
+        }
+
+        void expect(ReviewSession.Result code) throws Exception {
+            waitFor(() -> !result.isEmpty());
+            session.close();
+            session.onBindingDied(TARGET);
+            assertEquals(List.of(code), result);
+            assertThrows(IllegalStateException.class, session::begin);
+        }
+    }
+
+    @Test public void onlyValidatedPairsReachResult() throws Exception {
+        for (String name : List.of(STORE, CORE)) {
+            Fake f = new Fake(name);
+            f.connect();
+            f.expect(MATCH);
+            assertEquals(List.of(1, 14), f.calls);
+            assertEquals(3, f.snapshots);
+            assertEquals(1, f.unbinds);
+            assertEquals(1, f.removed);
+        }
+    }
+
+    @Test public void failedAdmissionNeverBinds() throws Exception {
+        for (int i = 0; i < 4; i++) {
+            Fake f = new Fake(i == 0 ? "other" : STORE);
+            f.registerError = i == 1;
+            f.authorized = i != 2;
+            if (i == 3) f.session.close();
+            else f.session.begin();
+            f.expect(i == 3 ? CANCELLED : REJECTED);
+            assertEquals(0, f.binds);
+            assertTrue(f.calls.isEmpty());
+        }
+    }
+
+    @Test public void failedOrStaleConnectionUnwinds() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            Fake f = new Fake(CORE);
+            f.bindError = i == 0;
+            f.bound = i != 1;
+            f.ready();
+            switch (i) {
+                case 2 -> f.conn.onNullBinding(TARGET);
+                case 3 -> f.conn.onBindingDied(TARGET);
+                case 4 -> f.conn.onServiceDisconnected(TARGET);
+                case 5 -> f.conn.onServiceConnected(OTHER, f.remote());
+                case 6 -> f.conn.onServiceConnected(TARGET, new Binder());
+                case 7 -> f.conn.onServiceConnected(TARGET, null);
+                case 8 -> f.session.close();
+                case 9 -> shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS);
+            }
+            f.expect(i == 8 ? CANCELLED : i == 9 ? TIMED_OUT : REJECTED);
+            f.conn.onServiceConnected(TARGET, f.remote());
+            assertEquals(1, f.unbinds);
+            assertTrue(f.calls.isEmpty());
+        }
+    }
+
+    @Test public void recheckIdentitiesAndCleanupBeforeDelivery() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            Fake f = new Fake(STORE);
+            f.changeOn = i == 0 ? 2 : i == 1 ? 3 : 0;
+            f.unbindError = i == 2;
+            f.unregisterError = i == 3;
+            f.alive = i != 4;
+            f.connect();
+            f.expect(REJECTED);
+            assertEquals(i == 0 || i == 4 ? 0 : 2, f.calls.size());
+            assertEquals(1, f.unbinds);
+            assertEquals(1, f.removed);
+        }
+    }
+
+    @Test public void packageAndHolderReplacementStopTheReview() throws Exception {
+        for (String name : List.of(CORE, TARGET.getPackageName(), ReviewSession.HOLDER)) {
+            Fake f = new Fake(CORE);
+            f.ready();
+            assertTrue(f.filter.hasAction(Intent.ACTION_PACKAGE_CHANGED));
+            assertTrue(f.filter.hasAction(Intent.ACTION_PACKAGE_REMOVED));
+            assertTrue(f.filter.hasAction(Intent.ACTION_PACKAGE_REPLACED));
+            assertTrue(f.filter.hasDataScheme("package"));
+            assertEquals(3, f.filter.countDataSchemeSpecificParts());
+            assertTrue(f.filter.hasDataSchemeSpecificPart(name));
+            assertFalse(f.filter.hasDataSchemeSpecificPart("other"));
+            f.receiver.onReceive(f, new Intent(Intent.ACTION_PACKAGE_ADDED, Uri.parse("package:other")));
+            assertTrue(f.result.isEmpty());
+            f.receiver.onReceive(f, new Intent(Intent.ACTION_PACKAGE_REPLACED,
+                    Uri.parse("package:" + name)));
+            f.expect(REJECTED);
+            assertTrue(f.calls.isEmpty());
+        }
+    }
+
+    @Test public void refusesConcurrentAttemptsUntilCleanup() throws Exception {
+        Fake first = new Fake(CORE);
+        first.ready();
+        for (int i = 0; i < 2; i++) {
+            Fake duplicate = new Fake(STORE);
+            duplicate.session.begin();
+            duplicate.expect(REJECTED);
+            assertEquals(0, duplicate.registered);
+            assertEquals(0, duplicate.binds);
+        }
+        first.session.close();
+        first.expect(CANCELLED);
+        Fake next = new Fake(STORE);
+        next.connect();
+        next.expect(MATCH);
+    }
+
+    @Test public void rejectsDeadServerAtEitherCallAndAtDelivery() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            Fake f = new Fake(STORE);
+            f.remoteFailure = i == 0;
+            f.delayedFailure = i == 1;
+            f.lost = i == 2;
+            f.connect();
+            f.expect(REJECTED);
+            assertEquals(i == 0 ? List.of(1) : List.of(1, 14), f.calls);
+        }
+    }
+
+    @Test public void lateFirstReplyCannotCauseAnotherCall() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            Fake f = new Fake(STORE);
+            f.block = true;
+            f.connect();
+            waitFor(() -> !f.calls.isEmpty());
+            try {
+                switch (i) {
+                    case 0 -> f.session.close();
+                    case 1 -> f.conn.onBindingDied(TARGET);
+                    case 2 -> f.conn.onServiceDisconnected(TARGET);
+                    case 3 -> f.conn.onServiceConnected(TARGET, f.remote());
+                    case 4 -> shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS);
+                }
+                f.expect(i == 0 ? CANCELLED : i == 4 ? TIMED_OUT : REJECTED);
+            } finally {
+                f.resume.countDown();
+            }
+            assertTrue(f.unlinked.await(3, TimeUnit.SECONDS));
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(1, f.result.size());
+            assertEquals(List.of(1), f.calls);
+        }
+    }
+}
