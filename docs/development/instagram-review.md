@@ -4,6 +4,8 @@
 2. Return to **App info → Storage & cache**. Scroll to the bottom. Look for provider names with counts above **Clear access**. These are persisted URI grants, which can survive denial of broad library access. A URI can refer to a file or an entire directory tree.
 3. **Leave Clear access untouched during inspection.** Return with Back. The rows offer no individual selection. There is no need to clear cache or storage.
 
+See the [grant lifetime replay](media-retention.md) before revoking anything. Force stop can leave a saved picker read in place. Bulk revocation can affect unrelated documents and cannot retrieve files the app has already copied.
+
 The list can merge providers with identical labels and omit providers that no longer resolve. Temporary grants do not appear. An empty list cannot prove Instagram lacks access. The selected media list and these grants are separate checks. Neither accounts for copies Instagram has already saved or uploaded.
 
 When allowed, **Clear access** immediately requests revocation across the target app’s incoming URI grants for this user, including temporary grants and Downloads. It has no confirmation dialog in the reviewed flow. It can interrupt ongoing file use. It cannot guarantee that already-open handles close, prevent future sharing, or revoke broad runtime permissions. An administrator or system policy can restrict this control.

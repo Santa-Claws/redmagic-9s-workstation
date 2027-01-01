@@ -1,0 +1,189 @@
+
+    static final int READ = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+    static final Uri GREEN = new Uri("media", "green"), ORANGE = new Uri("media", "orange");
+    static int checks;
+    static void check(boolean condition, String description) {
+        if (!condition) throw new AssertionError(description);
+        checks++;
+    }
+    interface Operation { void run() throws IOException; }
+    static void denied(Operation op, String description) throws IOException {
+        try { op.run(); }
+        catch (SecurityException denial) {
+            check(denial.getClass() == SecurityException.class, description);
+            return;
+        }
+        throw new AssertionError(description);
+    }
+    void noOpen(Uri uri, String mode) throws IOException {
+        denied(() -> {
+            // Only a plain SecurityException during open counts as denial.
+            ParcelFileDescriptor returned = openFile(uri, mode, null, mContext.reader);
+            try (returned) { throw new AssertionError("unexpected descriptor or null"); }
+        }, "permission denied at open");
+    }
+    void read(Uri uri, int uid, int expected) throws IOException {
+        var caller = uid == UID ? mContext.reader : new LocalCallingIdentity(uid);
+        try (var handle = openFile(uri, "r", null, caller)) {
+            check(handle.read() == expected, "read synthetic marker");
+        }
+    }
+    void listed(int expected) {
+        refreshGrantedUriPermissions();
+        check(shown == expected, "persisted total");
+        check(mClearUriButton.visibility == (expected == 0 ? View.GONE : View.VISIBLE),
+                "clear button visibility");
+    }
+    void clear() {
+        check(mClearUriButton.visibility == View.VISIBLE, "Settings offered clear");
+        clearUriPermissions();
+        check(shown == 0 && mClearUriButton.visibility == View.GONE, "refreshed after clear");
+    }
+    UriPermissionOwner offer(int uid, Uri... markers) {
+        Intent result = getPickerResponseIntent("pick", markers.length > 1,
+                Arrays.stream(markers).map(Item::new).toList());
+        check(result.flags == (READ | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),
+                "exact read and offer to persist");
+        check(Objects.equals(result.data, markers.length == 1 ? markers[0] : null)
+                && Arrays.asList(markers).equals(result.clip.entries.stream().map(ClipData.Item::uri).toList()),
+                "picker result data");
+        UriPermissionOwner owner = new UriPermissionOwner();
+        for (ClipData.Item entry : result.clip.entries) {
+            grantUriPermissionUnchecked(uid, uid == UID ? TARGET : OTHER,
+                    new GrantUri(0, entry.uri, result.flags), result.flags, owner);
+        }
+        return owner;
+    }
+    void keep(Uri uri) { takePersistableUriPermission(uri, READ, null, 0); }
+
+    void temporary() throws IOException {
+        noOpen(GREEN, "r");
+        denied(() -> keep(GREEN), "no offer");
+        var owner = offer(UID, GREEN);
+        listed(0);
+        read(GREEN, UID, 1);
+        noOpen(GREEN, "w");
+        noOpen(ORANGE, "r");
+        denied(() -> takePersistableUriPermission(GREEN, FLAG_GRANT_WRITE_URI_PERMISSION, null, 0),
+                "no persistent write");
+        owner.removeUriPermissions();
+        noOpen(GREEN, "r");
+        denied(() -> keep(GREEN), "offer expired");
+        check(scheduled == 0, "no persistence");
+    }
+
+    void releaseWhileActive() throws IOException {
+        var owner = offer(UID, GREEN);
+        keep(GREEN);
+        listed(1);
+        releasePersistableUriPermission(GREEN, READ, null, 0);
+        listed(0);
+        read(GREEN, UID, 1);
+        keep(GREEN);
+        owner.removeUriPermissions();
+        listed(1);
+        read(GREEN, UID, 1);
+        releasePersistableUriPermission(GREEN, READ, null, 0);
+        listed(0);
+        noOpen(GREEN, "r");
+        check(scheduled == 4, "two takes and two releases");
+    }
+
+    void selectedLibrary() throws IOException {
+        var owner = offer(UID, GREEN);
+        keep(GREEN);
+        owner.removeUriPermissions();
+        for (int mode : new int[]{0, LocalCallingIdentity.PERMISSION_READ_IMAGES,
+                LocalCallingIdentity.PERMISSION_READ_VIDEO}) {
+            mContext.reader.rights = LocalCallingIdentity.PERMISSION_READ_MEDIA_VISUAL_USER_SELECTED;
+            selectedRow = true;
+            removeMediaGrantsOnModeChange(TARGET, AppOpsManager.OPSTR_READ_MEDIA_VISUAL_USER_SELECTED, 0);
+            check(selectedRow, "retain selected access");
+            mContext.reader.rights = mode;
+            removeMediaGrantsOnModeChange(TARGET, AppOpsManager.OPSTR_READ_EXTERNAL_STORAGE, 0);
+            check(!selectedRow, "request deletion on leaving selected access");
+            listed(1);
+            read(GREEN, UID, 1);
+            noOpen(ORANGE, "r");
+        }
+        mContext.reader.rights = LocalCallingIdentity.PERMISSION_READ_MEDIA_VISUAL_USER_SELECTED;
+        selectedRow = true;
+        clear();
+        check(selectedRow && mContext.reader.checkCallingPermissionUserSelected(false), "separate records");
+        noOpen(GREEN, "r");
+    }
+
+    void clearWhileOpen() throws IOException {
+        var owner = offer(UID, GREEN, ORANGE);
+        keep(GREEN);
+        offer(SECOND, GREEN);
+        var document = new GrantUri(0, new Uri("downloads", "document"), READ);
+        grantUriPermissionUnchecked(UID, TARGET, document, READ, owner);
+        check(checkUriPermissionLocked(document, UID, READ), "temporary document access");
+        listed(1);
+        read(ORANGE, UID, 2);
+        try (var handle = openFile(GREEN, "r", null, mContext.reader)) {
+            check(handle.read() == 1, "first byte");
+            clear();
+            noOpen(GREEN, "r");
+            noOpen(ORANGE, "r");
+            denied(() -> keep(GREEN), "cannot retake");
+            check(!checkUriPermissionLocked(document, UID, READ), "also revoked temporary document");
+            check(handle.read() == 3, "previously opened host descriptor still readable");
+        }
+        check(scheduled == 2, "persistence requested by take and bulk clear");
+        read(GREEN, SECOND, 1);
+        var newOwner = offer(UID, GREEN);
+        owner.removeUriPermissions();
+        read(GREEN, UID, 1);
+        newOwner.removeUriPermissions();
+        noOpen(GREEN, "r");
+    }
+
+    void restore() throws IOException {
+        var owner = offer(UID, GREEN, ORANGE);
+        keep(GREEN);
+        owner.removeUriPermissions();
+        var key = new GrantUri(0, GREEN, READ);
+        var before = findUriPermissionLocked(UID, key);
+        var fresh = new Replay();
+        fresh.findOrCreateUriPermissionLocked(before.sourcePkg, TARGET, UID, key)
+                .initPersistedModes(before.persistedModeFlags, before.persistedCreateTime);
+        fresh.listed(1);
+        fresh.read(GREEN, UID, 1);
+        fresh.noOpen(ORANGE, "r");
+        fresh.clear();
+        fresh.noOpen(GREEN, "r");
+        check(fresh.scheduled == 1, "fresh store requests persistence");
+    }
+
+    void forceStopContrast() throws IOException {
+        var owner = offer(UID, GREEN, ORANGE);
+        keep(GREEN);
+        var document = new GrantUri(0, new Uri("downloads", "global"), READ);
+        grantUriPermissionUnchecked(UID, TARGET, document, READ, null);
+        read(ORANGE, UID, 2);
+        forceStopGrantCleanup(TARGET, 0);
+        owner.removeUriPermissions();
+        listed(1);
+        read(GREEN, UID, 1);
+        noOpen(ORANGE, "r");
+        check(checkUriPermissionLocked(document, UID, READ), "Downloads exception in transient cleanup");
+        check(scheduled == 1, "saved read unchanged");
+        clear();
+        noOpen(GREEN, "r");
+        check(!checkUriPermissionLocked(document, UID, READ), "Settings includes Downloads");
+    }
+
+    public static void main(String[] args) throws IOException {
+        Files.write(Path.of(GREEN.id), new byte[]{1,3}, StandardOpenOption.CREATE_NEW);
+        Files.write(Path.of(ORANGE.id), new byte[]{2,4}, StandardOpenOption.CREATE_NEW);
+        new Replay().temporary();
+        new Replay().releaseWhileActive();
+        new Replay().selectedLibrary();
+        new Replay().clearWhileOpen();
+        new Replay().restore();
+        new Replay().forceStopContrast();
+        System.out.println("PASS 6 synthetic picker lifetimes, " + checks + " checks");
+    }
+}

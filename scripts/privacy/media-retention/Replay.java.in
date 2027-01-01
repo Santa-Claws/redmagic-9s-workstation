@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: Apache-2.0
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+// Host wiring for a normal, non-shared receiver in user 0. Uppercase insertion
+// points contain unmodified methods extracted by test.py from pinned sources.
+final class Replay {
+    static final String TAG = "trial", TARGET = "test.reader", OTHER = "test.other";
+    static final int UID = 10033, SECOND = 10044, PERMISSION_GRANTED = 0;
+    static final int SYSTEM_UID = 1000, MATCH_DEBUG_TRIAGED_MISSING = 1;
+    static final String GET_APP_GRANTED_URI_PERMISSIONS = "list",
+            CLEAR_APP_GRANTED_URI_PERMISSIONS = "clear", FORCE_PERSISTABLE_URI_PERMISSIONS = "force";
+    static final boolean DEBUG = false;
+    @interface Nullable {}
+    @interface NonNull {}
+    @interface GuardedBy { String value(); }
+    static class Log {
+        static final int VERBOSE = 1;
+        static boolean isLoggable(String tag, int mode) { return false; }
+        static void v(String tag, String message) {}
+        static void d(String tag, String message, Object... extra) {}
+        static void e(String tag, String message, Object... extra) { throw new AssertionError(message); }
+    }
+    static class Slog extends Log {
+        static void w(String tag, String message) { throw new AssertionError(message); }
+        static void wtf(String tag, String message) { throw new AssertionError(message); }
+    }
+    static class Binder {
+        static int getCallingUid() { return UID; }
+        static int getCallingPid() { return 42; }
+    }
+    static class Process { static int myUid() { return 10009; } }
+    static class UserHandle {
+        static final int USER_ALL = -1;
+        static int getUserId(int uid) { return uid / 100000; }
+        static int getAppId(int uid) { return uid % 100000; }
+    }
+    static class ArraySet<T> extends LinkedHashSet<T> {
+        ArraySet() {}
+        ArraySet(ArraySet<T> items) { super(items); }
+    }
+    static class ArrayMap<K,V> extends LinkedHashMap<K,V> {
+        K keyAt(int i) { return new ArrayList<>(keySet()).get(i); }
+        V valueAt(int i) { return new ArrayList<>(values()).get(i); }
+    }
+    static class Sets { static <T> ArraySet<T> newArraySet() { return new ArraySet<>(); } }
+    static class Maps { static <K,V> ArrayMap<K,V> newArrayMap() { return new ArrayMap<>(); } }
+    static class Lists { static <T> ArrayList<T> newArrayList() { return new ArrayList<>(); } }
+    static class Preconditions {
+        static void checkFlagsArgument(int flags, int allowed) {
+            if ((flags & ~allowed) != 0) throw new AssertionError();
+        }
+    }
+
+    // Synthetic local picker URIs have no query, prefix or cross-user routing.
+    record Uri(String getAuthority, String id) {
+        String toSafeString() { return "marker"; }
+        Uri buildUpon() { return this; }
+        Uri clearQuery() { return this; }
+        Uri build() { return this; }
+        boolean isPathPrefixMatch(Uri parent) { throw new AssertionError(); }
+    }
+    record Item(Uri uri) {}
+    static List<Uri> getPickerUrisForItems(String action, List<Item> items) {
+        return items.stream().map(Item::uri).toList();
+    }
+    static class ClipData {
+        record Item(Uri uri) {}
+        final List<Item> entries = new ArrayList<>();
+        ClipData(Object label, String[] types, Item item) { addItem(item); }
+        void addItem(Item item) { entries.add(item); }
+    }
+    static class Intent {
+        /*FLAGS*/
+        int flags;
+        Uri data;
+        ClipData clip;
+        void addFlags(int flags) { this.flags |= flags; }
+        void setData(Uri uri) { data = uri; }
+        void setClipData(ClipData clip) { this.clip = clip; }
+    }
+    /*RESULT*/
+
+    static final int FLAG_GRANT_READ_URI_PERMISSION = Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            FLAG_GRANT_WRITE_URI_PERMISSION = Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            FLAG_GRANT_PREFIX_URI_PERMISSION = Intent.FLAG_GRANT_PREFIX_URI_PERMISSION;
+    static class Downloads { static class Impl { static final String AUTHORITY = "downloads"; } }
+    record GrantedUriPermission(Uri uri, String packageName) {}
+    record ParceledListSlice<T>(List<T> getList) {}
+    /*KEY*/
+    /*PERMISSION*/
+    final class UriPermissionOwner {
+        final Replay mService = Replay.this;
+        /*OWNER*/
+    }
+    final ArrayMap<Integer,ArrayMap<GrantUri,UriPermission>> mGrantedUriPermissions = new ArrayMap<>();
+    final Object mLock = new Object();
+    final Replay mAmInternal = this, mPmInternal = this;
+    int scheduled;
+    void schedulePersistUriGrants() { scheduled++; }
+    void removeUriPermissionIfNeeded(UriPermission perm) {
+        synchronized (mLock) { removeUriPermissionIfNeededLocked(perm); }
+    }
+    void forceStopGrantCleanup(String packageName, int userId) {
+        final Replay mUgmInternal = this;
+        /*STOP*/
+    }
+    void removeUriPermissionsForPackage(String pkg, int user, boolean persistable, boolean targetOnly) {
+        synchronized (mLock) {
+            removeUriPermissionsForPackageLocked(pkg, user, persistable, targetOnly);
+        }
+    }
+    void enforceCallingPermission(String permission, String operation) {
+        if (!Set.of("list", "clear").contains(permission)) throw new AssertionError();
+    }
+    int getPackageUid(String pkg, int flags, int user) { throw new AssertionError(); }
+    void enforceNotIsolatedCaller(String operation) {}
+    void grantImplicitAccess(int user, Intent intent, int target, int source, boolean direct,
+                             boolean retained) {}
+    static class ProviderInfo {
+        final ProviderInfo applicationInfo = this;
+        final int uid = Process.myUid();
+        final String packageName;
+        ProviderInfo(String authority) { packageName = "test." + authority; }
+        String loadLabel(PackageManager pm) { return packageName; }
+    }
+    ProviderInfo getProviderInfo(String authority, int user, int flags, int caller) {
+        if (user != 0 || caller != SYSTEM_UID) throw new AssertionError();
+        return new ProviderInfo(authority);
+    }
+    /*SERVICE*/
+
+    // A fresh read reaches a real host file only after the picker gate.
+    static class PermissionUtils {
+        static boolean checkManageCloudMediaProvidersPermission(Context ctx, int pid, int uid) {
+            return false;
+        }
+    }
+    static class CancellationSignal {}
+    static class ContentResolver {
+        ParcelFileDescriptor openFile(Uri uri, String mode, CancellationSignal signal) {
+            throw new AssertionError();
+        }
+    }
+    static class ParcelFileDescriptor extends FileInputStream {
+        static final int MODE_READ_ONLY = 1;
+        ParcelFileDescriptor(File f) throws FileNotFoundException { super(f); }
+        static int parseMode(String mode) { return "r".equals(mode) ? MODE_READ_ONLY : 2; }
+        static ParcelFileDescriptor open(File f, int mode) throws FileNotFoundException {
+            if (mode != MODE_READ_ONLY) throw new AssertionError();
+            return new ParcelFileDescriptor(f);
+        }
+    }
+    void checkPermissionForRequireOriginalQueryParam(Uri uri, LocalCallingIdentity id) {}
+    ContentResolver getContentResolverForUserId(Uri uri) { return new ContentResolver(); }
+    boolean canHandleUriInUser(Uri uri) { return true; }
+    File getPickerFileFromUri(Uri uri) {
+        if (!uri.getAuthority.equals("media")) throw new AssertionError();
+        return new File(uri.id);
+    }
+    /*PICKER*/
+
+    static class SdkLevel { static boolean isAtLeastU() { return true; } }
+    static class AppOpsManager {
+        static final String OPSTR_READ_EXTERNAL_STORAGE = "storage", OPSTR_READ_MEDIA_IMAGES = "images",
+                OPSTR_READ_MEDIA_VIDEO = "video", OPSTR_READ_MEDIA_VISUAL_USER_SELECTED = "selected";
+    }
+    static class NameNotFoundException extends Exception {}
+    static class PackageManager {
+        record PackageInfoFlags(long value) {
+            static PackageInfoFlags of(long flags) { return new PackageInfoFlags(flags); }
+        }
+        int getPackageUidAsUser(String pkg, PackageInfoFlags flags, int user) throws NameNotFoundException {
+            if (!TARGET.equals(pkg) || user != 0) throw new AssertionError();
+            return UID;
+        }
+        ProviderInfo resolveContentProvider(String authority, int flags) { return new ProviderInfo(authority); }
+    }
+    static class LocalCallingIdentity {
+        static final int PERMISSION_READ_MEDIA_VISUAL_USER_SELECTED = 1,
+                PERMISSION_READ_IMAGES = 2, PERMISSION_READ_VIDEO = 4;
+        final int uid, pid = Binder.getCallingPid();
+        int rights;
+        LocalCallingIdentity(int uid) { this.uid = uid; }
+        static LocalCallingIdentity fromExternal(Context ctx, Object cache, int uid) {
+            if (uid != ctx.reader.uid) throw new AssertionError();
+            return ctx.reader;
+        }
+        String[] getSharedPackageNamesArray() { return new String[]{TARGET}; }
+        boolean hasPermission(int permission, boolean delivery) { return (rights & permission) != 0; }
+        /*SELECTED*/
+    }
+    final Object mUserCache = new Object();
+    final Replay mMediaGrants = this;
+    boolean selectedRow;
+    void removeAllMediaGrantsForPackages(String[] packages, String reason, int user) {
+        if (!Arrays.equals(packages, new String[]{TARGET}) || user != 0) throw new AssertionError();
+        selectedRow = false;
+    }
+    /*APP_OP*/
+
+    final Context mContext = new Context();
+    Context getContext() { return mContext; }
+    Context getActivity() { return mContext; }
+    final class Context {
+        static final String ACTIVITY_SERVICE = "activity";
+        final LocalCallingIdentity reader = new LocalCallingIdentity(UID);
+        PackageManager getPackageManager() { return new PackageManager(); }
+        Object getSystemService(String service) { return new ActivityManager(); }
+        int checkUriPermission(Uri uri, int pid, int uid, int flags) {
+            synchronized (mLock) {
+                return checkUriPermissionLocked(new GrantUri(0, uri, flags), uid, flags)
+                        ? PERMISSION_GRANTED : -1;
+            }
+        }
+    }
+    final class ActivityManager {
+        void clearGrantedUriPermissions(String pkg) { Replay.this.clearGrantedUriPermissions(pkg, 0); }
+        ParceledListSlice<GrantedUriPermission> getGrantedUriPermissions(String pkg) {
+            return Replay.this.getGrantedUriPermissions(pkg, 0);
+        }
+    }
+    // Settings keeps the existing list and button. No view hierarchy is required.
+    static class MutableInt { int value; MutableInt(int v) { value = v; } }
+    static class R {
+        static class string { static int uri_permissions_text; }
+        static class layout { static int horizontal_preference; }
+    }
+    static class StringUtil { static int getIcuPluralsString(Context ctx, int n, int id) { return n; } }
+    static class View { static final int GONE = 8, VISIBLE = 0; }
+    static class Preference {
+        int summary, visibility = -1;
+        Preference(Context ctx) {}
+        void setTitle(CharSequence text) {}
+        void setSummary(int count) { summary = count; }
+        void setSelectable(boolean selectable) {}
+        void setLayoutResource(int resource) {}
+        void setOrder(int order) {}
+        void setVisibility(int value) { visibility = value; }
+        void setEnabled(boolean value) { throw new AssertionError(); }
+    }
+    final Preference mClearUriButton = new Preference(mContext), mClearUri = new Preference(mContext);
+    final Replay mUri = this, mAppEntry = this, info = this;
+    final String packageName = TARGET;
+    final boolean mAppsControlDisallowedBySystem = false;
+    int shown;
+    Context getPrefContext() { return mContext; }
+    void removeUriPermissionsFromUi() { shown = 0; }
+    void addPreference(Preference pref) { shown += pref.summary; }
+    /*CLEAR*/
