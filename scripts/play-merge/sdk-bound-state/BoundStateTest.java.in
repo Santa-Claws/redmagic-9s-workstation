@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-package com.android.internal.gmscompat;
+package android.app;
 
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -187,6 +187,7 @@ public class BoundStateTest {
             f.refuse(a -> a.packageName += "x");
             f.refuse(a -> a.processName += ".persistent");
             f.refuse(a -> a.enabled = false);
+            f.refuse(a -> a.isArchived = true);
             f.refuse(a -> a.versionCode++);
             f.refuse(a -> a.longVersionCode += 1L << 32);
             f.refuse(a -> a.targetSdkVersion--);
@@ -242,6 +243,114 @@ public class BoundStateTest {
             pkg.packageName = null;
             assertFalse(f.matches(pkg));
             assertTrue(f.matches(f.installed));
+        }
+    }
+
+    private static ActivityThread.AppBindData launch(Fixture f, String process) {
+        var data = new ActivityThread.AppBindData();
+        data.appInfo = f.bound;
+        data.processName = process;
+        data.debugMode = ApplicationThreadConstants.DEBUG_OFF;
+        return data;
+    }
+
+    @Test public void refuseAtypicalBindsBeforeLookup() throws Exception {
+        assertFalse(OwnerBind.review(null, null));
+        for (String process : List.of(CORE, CORE + ".persistent", STORE)) {
+            Fixture f = new Fixture(process.equals(STORE) ? STORE : CORE);
+            var data = launch(f, process);
+            assertTrue(OwnerBind.eligible(data, f.loaded, f.uid, 0, process, f.name, true));
+            assertFalse(OwnerBind.eligible(data, f.loaded, f.uid, 0, process, f.name, false));
+            assertFalse(OwnerBind.eligible(data, f.loaded, f.uid, 10, process, f.name, true));
+            assertFalse(OwnerBind.eligible(data, f.loaded, f.uid, 0, process, "other", true));
+            assertFalse(OwnerBind.eligible(data, f.loaded, f.uid, 0, process + ".other", f.name, true));
+            for (var modify : List.<Consumer<ActivityThread.AppBindData>>of(
+                    d -> d.appInfo = null,
+                    d -> d.processName += ".other",
+                    d -> d.restrictedBackupMode = true,
+                    d -> d.persistent = true,
+                    d -> d.sdkSandboxClientAppPackage = f.name,
+                    d -> d.sdkSandboxClientAppVolumeUuid = "volume",
+                    d -> d.isSdkInSandbox = true,
+                    d -> d.instrumentationName = new android.content.ComponentName(f.name, "Runner"),
+                    d -> d.instrumentationArgs = android.os.Bundle.EMPTY,
+                    d -> d.instrumentationWatcher = new IInstrumentationWatcher.Default(),
+                    d -> d.instrumentationUiAutomationConnection = new IUiAutomationConnection.Default(),
+                    d -> d.debugMode = ApplicationThreadConstants.DEBUG_WAIT,
+                    d -> d.initProfilerInfo = new ProfilerInfo("trace", null, 0, false, false, null, false, 0, 0),
+                    d -> d.enableBinderTracking = true,
+                    d -> d.trackAllocation = true)) {
+                var changed = launch(f, process);
+                modify.accept(changed);
+                assertFalse(OwnerBind.eligible(changed, f.loaded, f.uid, 0, process, f.name, true));
+            }
+        }
+    }
+
+    @Test public void lookupOrderAndDrift() throws Exception {
+        for (String process : List.of(CORE, CORE + ".persistent", STORE)) {
+            Fixture f = new Fixture(process.equals(STORE) ? STORE : CORE);
+            var data = launch(f, process);
+            class Packages extends android.content.pm.IPackageManager.Default {
+                int calls;
+                String name = f.name;
+                String[] peers = f.peers;
+                PackageInfo pkg = f.installed;
+                boolean stale;
+                boolean denied;
+                public String getNameForUid(int uid) {
+                    assertEquals(f.uid, uid);
+                    assertEquals(0, calls++);
+                    if (denied) throw new SecurityException();
+                    return name;
+                }
+                public String[] getPackagesForUid(int uid) throws android.os.RemoteException {
+                    assertEquals(f.uid, uid);
+                    assertEquals(1, calls++);
+                    if (stale) throw new android.os.RemoteException();
+                    return peers;
+                }
+                public PackageInfo getPackageInfo(String query, long flags, int user) {
+                    assertEquals(2, calls++);
+                    assertEquals(f.name, query);
+                    assertEquals(PackageManager.GET_SIGNING_CERTIFICATES, flags);
+                    assertEquals(0, user);
+                    return pkg;
+                }
+                boolean observe(int count) {
+                    calls = 0;
+                    boolean result = OwnerBind.observed(this, data, f.loaded, f.uid, process);
+                    assertEquals(count, calls);
+                    return result;
+                }
+            }
+            var pm = new Packages();
+            assertTrue(pm.observe(3));
+            data.appInfo = null;
+            assertFalse(pm.observe(0));
+            data.appInfo = f.bound;
+            pm.denied = true;
+            assertFalse(pm.observe(1));
+            pm.denied = false;
+            pm.name = "other";
+            assertFalse(pm.observe(1));
+            pm.name = f.name;
+            pm.stale = true;
+            assertFalse(pm.observe(2));
+            pm.stale = false;
+            pm.peers = new String[]{f.name, "sibling"};
+            assertFalse(pm.observe(2));
+            pm.peers = f.peers;
+            pm.pkg = null;
+            assertFalse(pm.observe(3));
+            pm.pkg = f.query();
+            pm.pkg.setLongVersionCode(pm.pkg.getLongVersionCode() + 1);
+            assertFalse(pm.observe(3));
+            pm.pkg = f.query();
+            pm.pkg.sharedUserId = "legacy";
+            assertFalse(pm.observe(3));
+            pm.pkg = f.query();
+            assertTrue(pm.observe(3));
         }
     }
 }

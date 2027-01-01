@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-package com.android.internal.gmscompat;
+package android.app;
 
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -64,7 +64,7 @@ final class OwnerSnapshot {
     }
 
     private boolean ordinary(ApplicationInfo app, int uid, String path) {
-        if (app == null || app.uid != uid || !app.enabled || !name.equals(app.packageName)
+        if (app == null || app.uid != uid || !app.enabled || app.isArchived || !name.equals(app.packageName)
                 || !name.equals(app.processName) || app.targetSdkVersion != 37
                 || app.longVersionCode != version || app.versionCode != version
                 || (app.flags & (REQUIRED | DENIED)) != REQUIRED || (app.privateFlags & PRIVATE_DENIED) != 0
@@ -79,25 +79,34 @@ final class OwnerSnapshot {
         return true;
     }
 
-    // Feed only system-sourced process and package data. This comparison cannot authenticate a caller.
-    static boolean matches(int uid, String process, String[] peers, ApplicationInfo bound,
-            ApplicationInfo loaded, PackageInfo installed) {
-        if (uid < Process.FIRST_APPLICATION_UID || uid > Process.LAST_APPLICATION_UID || bound == null
-                || peers == null || peers.length != 1 || installed == null || installed.sharedUserId != null)
-            return false;
-        OwnerSnapshot candidate;
-        if (CORE.equals(process) || (CORE + ".persistent").equals(process)) candidate = SERVICES;
-        else if (STORE.equals(process)) candidate = MARKET;
-        else return false;
+    private static OwnerSnapshot candidate(String process) {
+        if (CORE.equals(process) || (CORE + ".persistent").equals(process)) return SERVICES;
+        if (STORE.equals(process)) return MARKET;
+        return null;
+    }
+
+    static boolean local(int uid, String process, ApplicationInfo bound, ApplicationInfo loaded) {
+        if (uid < Process.FIRST_APPLICATION_UID || uid > Process.LAST_APPLICATION_UID
+                || bound == null) return false;
+        OwnerSnapshot candidate = candidate(process);
+        if (candidate == null) return false;
         String path = bound.sourceDir;
         return path != null && path.startsWith("/") && path.endsWith("/base.apk")
                 && path.length() > 9 && !path.contains("//") && !path.contains("/../")
                 && !path.contains("/./") && path.indexOf('\0') < 0
-                && candidate.name.equals(peers[0]) && candidate.name.equals(installed.packageName)
+                && candidate.ordinary(bound, uid, path) && candidate.ordinary(loaded, uid, path);
+    }
+
+    // Feed only system-sourced process and package data. This comparison cannot authenticate a caller.
+    static boolean matches(int uid, String process, String[] peers, ApplicationInfo bound,
+            ApplicationInfo loaded, PackageInfo installed) {
+        if (!local(uid, process, bound, loaded) || peers == null || peers.length != 1
+                || installed == null || installed.sharedUserId != null) return false;
+        OwnerSnapshot candidate = candidate(process);
+        return candidate.name.equals(peers[0]) && candidate.name.equals(installed.packageName)
                 && installed.getLongVersionCode() == candidate.version
                 && Arrays.equals(installed.splitNames, candidate.splits)
-                && candidate.ordinary(bound, uid, path) && candidate.ordinary(loaded, uid, path)
-                && candidate.ordinary(installed.applicationInfo, uid, path)
+                && candidate.ordinary(installed.applicationInfo, uid, bound.sourceDir)
                 && candidate.sameSigning(installed.signingInfo);
     }
 }

@@ -65,6 +65,52 @@ def public_lineage(tool, file, history, env):
     return ",".join('"' + b64encode(x).decode() + '"' for x in ders)
 
 
+def compile_site(frozen, base, classes, javac, system, env):
+    # The changed ActivityThread never enters the host test class path.
+    from zipfile import ZipFile
+    verify(HERE.parent / "hidden-check/probe.py",
+           "5f939a1a04f695ef0adde762943c0faeceedd86b0435911e29f36ae485efcdae")
+    entry = runpy.run_path(str(verify(HERE.parent / "sdk-entry/run.py",
+        "0a290e16e7fef08ec87ff7d255fa69e9e6cf074bc8534a8a45051e2b1e529f68")))
+    original = verify(frozen / entry["ACTIVITY"], entry["PIN"]).read_text()
+    site = entry["SITE"]
+    require(original.count(site) == 1 and site.count("\n") == 2, "bind site drift")
+    call = "            OwnerBind.review(data, appContext);\n\n" + site.splitlines()[-1]
+    shard = verify(base / "frameworks/base/framework-minus-apex/android_common/javac/framework.jar1",
+                   "dc581b31433e857d843169bc3dbd2c726d40feda0d52617063ca01cafcbf08f7")
+    with ZipFile(shard) as jar:
+        expected = {name: jar.read(name) for name in jar.namelist() if name.endswith(".class")
+                    and name[:-6].partition("$")[0] == "android/app/ActivityThread"}
+    require(len(expected) == 34, "Soong reference drift")
+    jars = [verify(base / name, pin) for name, pin in entry["CP"].items()]
+    javap = verify(javac.with_name("javap"),
+                   "1092ec926f284417f617bf7fb1d9b5d7933d778aac5f99f5293341930e128aaf")
+    with TemporaryDirectory(dir=classes.parent) as test:
+        root = Path(test)
+        source = root / "ActivityThread.java"
+        out = root / "compiled"
+        source.write_text(original.replace(site, call))
+        subprocess.run([javac, "-proc:none", "--system", system, "-sourcepath", "", "-cp",
+                        os.pathsep.join(map(str, (classes, *jars))), "-J-Xmx512m",
+                        "-XDstringConcat=inline", "-source", "21", "-target", "21", "-d", out, source],
+                       cwd=root, env=env, check=True, timeout=90)
+        actual = entry["files"](out)
+        main = "android/app/ActivityThread.class"
+        require(actual.keys() == expected.keys() and
+                [k for k in expected if expected[k] != actual[k]] == [main],
+                "unexpected bind site class changes")
+        code = subprocess.run([javap, "-p", "-c", out / main], cwd=root, env=env,
+                              stdout=-1, check=True, timeout=45, text=True).stdout.splitlines()
+        calls = [i for i, line in enumerate(code) if "android/app/OwnerBind.review:" in line]
+        require(len(calls) == 1, "wrong observer call count")
+        start = calls[0]
+        require("invokestatic" in code[start] and code[start].endswith("Landroid/app/ContextImpl;)Z")
+                and code[start+1].endswith(": pop")
+                and any("android/app/LoadedApk.makeApplicationInner:" in line
+                        for line in code[start+2:start+10]), "unexpected observer wiring")
+    print("PASS disposable bind call before makeApplicationInner, result discarded, 33 siblings unchanged")
+
+
 def compile_platform(frozen, stock, out, env):
     # No Robolectric classes or host-JDK APIs on the Android side.
     base = stock / "soong/.intermediates"
@@ -76,8 +122,10 @@ def compile_platform(frozen, stock, out, env):
     javac = verify(frozen / "prebuilts/jdk/jdk21/linux-x86/bin/javac",
                    "18351d7a271f6b8bd17f9e8fef6bb04baa7cf008cbc8a3a782a93a2f5c48ecfa")
     subprocess.run([javac, "-proc:none", "--system", system, "-sourcepath", "", "-cp", fw,
-                    "-J-Xmx384m", "-XDstringConcat=inline", "-d", out, HERE / "OwnerSnapshot.java"],
+                    "-J-Xmx384m", "-XDstringConcat=inline", "-d", out, HERE / "OwnerSnapshot.java",
+                    HERE / "OwnerBind.java"],
                    env=env, check=True, timeout=60)
+    compile_site(frozen, base, out, javac, system, env)
 
 
 def trial(frozen, stock, overlay, source, deps, scratch):
@@ -109,7 +157,7 @@ def trial(frozen, stock, overlay, source, deps, scratch):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(file.read_bytes())
 
-        host.run(frozen, deps, tmp, stage, "com.android.internal.gmscompat.BoundStateTest",
+        host.run(frozen, deps, tmp, stage, "android.app.BoundStateTest",
                  apk_clusters=clusters)
 
 
