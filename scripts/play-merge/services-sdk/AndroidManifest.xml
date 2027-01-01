@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.redmagicworkstation.inert1011">
+    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
+    <application android:enabled="false" android:allowBackup="false">
+        <service android:name="app.grapheneos.gmscompat.GmsCompatService"
+            android:enabled="false" android:exported="false"/>
+        <service android:name="app.grapheneos.gmscompat.GmsClientCompatService"
+            android:enabled="false" android:exported="false"/>
+    </application>
+</manifest>

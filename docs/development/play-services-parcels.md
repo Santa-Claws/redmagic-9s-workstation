@@ -2,6 +2,8 @@
 
 **Host only.** Eight API 36 tests passed. A 1009 caller successfully invoked a 1011 method with the wrong request shape. A successful config read cannot identify the protocol generation.
 
+The [public SDK experiment](play-services-sdk.md) gives the reduced protocol separate descriptors and rejects surplus arguments on code 14.
+
 ## Observed behavior
 
 | Call | Result with the generated Android 16 proxy and stub |

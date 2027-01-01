@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: Apache-2.0
+package app.grapheneos.gmscompat;
+
+import android.content.Context;
+import android.os.*;
+import com.android.internal.gmscompat.review.IGms2Gca;
+import com.android.internal.gmscompat.review.IClientOfGmsCore2Gca;
+import static org.junit.Assert.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+
+// Deliberate host-only doubles. Never part of either DEX input list.
+final class SdkIdentity {
+    static String role;
+    static int checks;
+
+    static String requireRole(Context owner, String expected) {
+        checks++;
+        if (role == null || (expected != null && !expected.equals(role))) throw new SecurityException();
+        return role;
+    }
+
+    static String requireClient(Context owner, String expected) { return "caller"; }
+}
+
+final class Snapshot {
+    static boolean fail;
+    static int reads;
+    static String replace;
+    static long read(Context owner) {
+        reads++;
+        if (fail) throw new SecurityException();
+        if (replace != null) SdkIdentity.role = replace;
+        return 0x696e7fd320000021L;
+    }
+}
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+public class ExchangeTest {
+    private static final String CORE = "com.google.android.gms";
+    private static final String STORE = "com.android.vending";
+    private final Context ctx = RuntimeEnvironment.getApplication();
+    private final GmsCompatService.Receiver main = new GmsCompatService.Receiver(ctx);
+    private final GmsClientCompatService.Receiver client = new GmsClientCompatService.Receiver(ctx);
+    private final IGms2Gca proxy = IGms2Gca.Stub.asInterface(main);
+    private final Binder token = new Binder();
+
+    @org.junit.Before public void setUp() {
+        SdkIdentity.role = CORE;
+        SdkIdentity.checks = 0;
+        Snapshot.reads = 0;
+        Snapshot.fail = false;
+        Snapshot.replace = null;
+    }
+
+    @Test public void exactWordsOnBothOrdinals() throws Exception {
+        for (String pkg : new String[] {CORE, STORE}) {
+            SdkIdentity.role = pkg;
+            assertEquals(0x696e7fd320000021L, proxy.connect(pkg, pkg, token));
+            assertEquals(0x696e7fd320000021L, proxy.getConfig());
+        }
+        assertEquals(4, Snapshot.reads);
+        assertEquals(12, SdkIdentity.checks);
+    }
+
+    @Test public void noReadsForInconsistentClaims() {
+        assertThrows(SecurityException.class, () -> main.connect(null, null, token));
+        assertThrows(SecurityException.class, () -> main.connect(STORE, STORE, token));
+        assertThrows(SecurityException.class, () -> main.connect(CORE, null, token));
+        assertThrows(SecurityException.class, () -> main.connect(CORE, CORE + ":persistent", token));
+        assertThrows(SecurityException.class, () -> main.connect(CORE, CORE, null));
+        SdkIdentity.role = "caller";
+        assertThrows(SecurityException.class, () -> main.connect("caller", "caller", token));
+        assertThrows(SecurityException.class, () -> client.noteBinderUse("caller", 27, "ITest"));
+        assertEquals(0, Snapshot.reads);
+    }
+
+    @Test public void failOnSnapshotOrIdentityChange() {
+        Snapshot.fail = true;
+        assertThrows(SecurityException.class, main::getConfig);
+        Snapshot.fail = false;
+        Snapshot.replace = STORE;
+        assertThrows(SecurityException.class, () -> main.connect(CORE, CORE, token));
+        Snapshot.replace = CORE;
+        assertThrows(SecurityException.class, main::getConfig);
+        assertEquals(3, Snapshot.reads);
+        SdkIdentity.role = null;
+        assertThrows(SecurityException.class, main::getConfig);
+        assertEquals(3, Snapshot.reads);
+    }
+
+    private void malformed(int code, String name, boolean extra, Class<? extends Throwable> error) {
+        Parcel in = Parcel.obtain();
+        Parcel out = Parcel.obtain();
+        try {
+            in.writeInterfaceToken(name);
+            if (code == 1) {
+                in.writeString(CORE);
+                in.writeString(CORE);
+                in.writeStrongBinder(token);
+            }
+            if (extra) in.writeInt(9);
+            in.setDataPosition(0);
+            assertThrows(error, () -> main.onTransact(code, in, out, 0));
+            assertEquals(0, out.dataSize());
+            assertEquals(0, Snapshot.reads);
+        } finally {
+            in.recycle();
+            out.recycle();
+        }
+    }
+
+    @Test public void rejectTrailingDataForBothOrdinals() {
+        for (int code : new int[] {1, 14}) {
+            malformed(code, IGms2Gca.DESCRIPTOR, true, BadParcelableException.class);
+        }
+    }
+
+    @Test public void neverAcceptThePreviousDescriptor() {
+        for (String name : new String[] {"com.android.internal.gmscompat.IGms2Gca",
+                IClientOfGmsCore2Gca.DESCRIPTOR, IGms2Gca.DESCRIPTOR + "_other"}) {
+            for (int code : new int[] {1, 14}) {
+                malformed(code, name, false, SecurityException.class);
+            }
+        }
+    }
+}

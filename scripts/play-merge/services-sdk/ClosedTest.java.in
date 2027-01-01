@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+package app.grapheneos.gmscompat;
+
+import android.content.Context;
+import android.os.Binder;
+import android.os.Parcel;
+import com.android.internal.gmscompat.review.IGms2Gca;
+import com.android.internal.gmscompat.review.IClientOfGmsCore2Gca;
+import static org.junit.Assert.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+public class ClosedTest {
+    private final Context ctx = RuntimeEnvironment.getApplication();
+    private final GmsCompatService.Receiver main = new GmsCompatService.Receiver(ctx);
+    private final GmsClientCompatService.Receiver client = new GmsClientCompatService.Receiver(ctx);
+    private static final String CORE = "com.google.android.gms";
+
+    @Test public void distinctTypesKeepTheProxyInTheLoop() throws Exception {
+        assertEquals(IGms2Gca.DESCRIPTOR, main.getInterfaceDescriptor());
+        assertNotEquals("com.android.internal.gmscompat.IGms2Gca", main.getInterfaceDescriptor());
+        assertEquals(IClientOfGmsCore2Gca.DESCRIPTOR, client.getInterfaceDescriptor());
+        assertNotEquals(main.getInterfaceDescriptor(), client.getInterfaceDescriptor());
+        assertNotSame(main, IGms2Gca.Stub.asInterface(main));
+        assertNotSame(client, IClientOfGmsCore2Gca.Stub.asInterface(client));
+    }
+
+    @Test public void unknownCallerCannotReachSnapshotOrDefinitions() {
+        assertThrows(SecurityException.class, () -> main.connect(CORE, CORE, new Binder()));
+        assertThrows(SecurityException.class, main::getConfig);
+        assertThrows(SecurityException.class, () -> client.noteBinderUse("caller", 3, "IProbe"));
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            // Reject before attempting even the interface token or other arguments.
+            assertThrows(SecurityException.class, () -> main.onTransact(1, data, reply, 0));
+            assertThrows(SecurityException.class, () -> main.onTransact(14, data, reply, 0));
+            assertThrows(SecurityException.class, () -> client.onTransact(1, data, reply, 0));
+            assertEquals(0, reply.dataSize());
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    @Test public void rejectUnreviewedRequests() {
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            for (int code : new int[] {Integer.MIN_VALUE, -1, 0, 2, 13, 15, 20, 21, Integer.MAX_VALUE}) {
+                assertThrows(SecurityException.class, () -> main.onTransact(code, data, reply, 0));
+                assertThrows(SecurityException.class, () -> client.onTransact(code, data, reply, 0));
+            }
+            assertThrows(SecurityException.class, () -> client.onTransact(14, data, reply, 0));
+            assertThrows(SecurityException.class, () -> main.onTransact(1, null, reply, 0));
+            assertThrows(SecurityException.class, () -> main.onTransact(1, data, null, 0));
+            assertThrows(SecurityException.class, () -> Request.shape(1, data, reply, 1, true));
+            assertThrows(SecurityException.class, () -> Request.shape(14, data, reply, 2, true));
+            data.writeInt(0);
+            assertThrows(SecurityException.class, () -> Request.shape(1, data, reply, 0, true));
+            data.writeByteArray(new byte[4096]);
+            data.setDataPosition(0);
+            assertThrows(SecurityException.class, () -> Request.shape(1, data, reply, 0, true));
+            assertEquals(0, reply.dataSize());
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+}
