@@ -24,7 +24,9 @@ The launcher accepts a fixed mode and checks the trial installation marker again
 
 ## Optional signed download check
 
-Select Check signed Bash package, then tap Start. Android downloads about 1.8 MB from mirror.math.princeton.edu over HTTPS, using the app's own network permission. The option clears after the check. On LineageOS 23.2 an upgrade from an offline app can retain a network block. Check App info → Wi-Fi data usage → Allow network access for this app if DNS fails. This setting persists. Mobile data can remain disabled.
+Select **Check signed Bash package via Android**, then tap **Start**. For per-app VPN routing, select **Tiro Arch Terminal** for this download. The Arch shell stays offline. Tiro Desktop has a separate app setting for its PRoot sessions. See the [Arch network audit](../../docs/development/arch-network.md).
+
+Android downloads about 1.8 MB from mirror.math.princeton.edu over HTTPS, using the app's own network permission. The option clears after the check. On LineageOS 23.2 an upgrade from an offline app can retain a network block. Check App info → Wi-Fi data usage → Allow network access for this app if DNS fails. This setting persists. Mobile data can remain disabled.
 
 The app accepts fixed sizes for one package and its detached signature and refuses redirects. It sends the bytes over stdin after the launcher drops privileges. The [embedded verifier](verify-sample.sh) checks both SHA-256 digests and verifies the signature and signer fingerprint using the guest keyring. It uses a temporary directory under the guest home and removes it on normal exit or verification error. A retired package version will fail the test. No package is installed. No shared directory, listener, general guest networking or Pacman configuration change is involved.
 

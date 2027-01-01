@@ -52,6 +52,10 @@ With Android Home in front and Kitty open in the background, 31 processes consum
 
 With Home in front after shutdown, four remaining processes consumed 0.02 CPU seconds over 30.08 seconds, about 0.07% of one core. The Android host still occupied about 226 MiB RSS. These short USB-connected samples do not establish overnight battery drain.
 
+## Per-app routing
+
+Long-press or hover over **+T** for a routing hint. Choose **Tiro Desktop** in your VPN client's app list for both slider and tirolab. Both PRoot sessions run through the same Android app. The choice applies across guest programs. Tiro Arch Terminal and Termux have separate app settings. This hint does not detect a VPN or verify traffic. See the [Arch network audit](../../docs/development/arch-network.md).
+
 ## Phone keyboard in build 5
 
 Tap **>_** at the upper left of the guest to toggle the code keyboard. Tap **+T** to open Kitty. Run `cd` to start working in your home directory. The keyboard requests plain input without suggestions or personalized learning. Keyboards may handle these hints differently. Input is visible. Avoid typing secrets.

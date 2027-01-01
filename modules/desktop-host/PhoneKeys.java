@@ -48,7 +48,8 @@ final class PhoneKeys extends LinearLayout {
         keys = new LinearLayout(a);
         addView(keys);
         keys.setVisibility(GONE);
-        button(keys,"+T","Launch terminal", () -> chord(125,28));
+        button(keys,"+T","Launch terminal", () -> chord(125,28))
+            .setTooltipText("For both slider and tirolab, select Tiro Desktop in per-app VPN settings.");
         button(keys,"Esc","Escape", () -> chord(0,1));
         button(keys,"Tab","Tab", () -> chord(0,15));
         button(keys,"^C","Control C", () -> chord(29,46));
@@ -65,7 +66,7 @@ final class PhoneKeys extends LinearLayout {
 
     private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
 
-    private void button(LinearLayout row, String label, String description, Runnable action) {
+    private TextView button(LinearLayout row, String label, String description, Runnable action) {
         TextView key = new TextView(activity);
         key.setGravity(Gravity.CENTER);
         key.setText(label);
@@ -74,6 +75,7 @@ final class PhoneKeys extends LinearLayout {
         key.setTextColor(row == this ? 0xff62f1cc : 0xfff1f6ff);
         key.setOnClickListener(v -> { if (active()) action.run(); });
         row.addView(key, dp(40), dp(40));
+        return key;
     }
 
     private boolean active() {

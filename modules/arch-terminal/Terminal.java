@@ -99,7 +99,7 @@ public final class Terminal extends Activity {
         trial.setSaveEnabled(false);
         layout.addView(trial);
         checkMirror=new CheckBox(this);
-        checkMirror.setText("Check signed Bash package over Wi-Fi or data");
+        checkMirror.setText("Check signed Bash package via Android");
         checkMirror.setTextColor(TEXT);
         checkMirror.setSaveEnabled(false);
         trial.setOnCheckedChangeListener((v,on)->{
@@ -131,7 +131,7 @@ public final class Terminal extends Activity {
             layout.addView(row);
         }
         scroll=new ScrollView(this);
-        output=text("Local Bash console\n\nStart opens your persistent home as tiro.\nThe launcher needs Magisk access.\nBash runs offline. Select the optional check and tap Start to download 1.8 MB via Android and verify in Arch. No install.\n",13,TEXT);
+        output=text("Local Bash console\n\nStart opens your persistent home as tiro.\nThe launcher needs Magisk access.\nBash stays offline. The optional check downloads 1.8 MB using Tiro Arch Terminal’s Android network settings. Arch verifies the package without installing it.\n",13,TEXT);
         output.setTextIsSelectable(true);
         output.setPadding(0,dp(10),0,dp(10));
         LinearLayout content=new LinearLayout(this);
