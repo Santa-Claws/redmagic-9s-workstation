@@ -53,3 +53,7 @@ adb shell -T sh -s < scripts/diagnostics/play-boundary.sh
 ```
 
 The baseline showed SELinux enforcing and no Play services, Store or Google Services Framework in Owner. After the port require Store and services in Owner with neither SYSTEM nor PRIVILEGED flags. Check the active package, original factory status, signer lineage, runtime grants, app-ops, roles, allowlists and SELinux domains independently. This probe alone cannot establish isolation. Verify user consent for installs, denial of silent privileged operations, notification delivery and a clean uninstall path. Keep Play optional at every build.
+
+## Implementation
+
+See the [upstream baseline](gmscompat-port.md), [merged framework and package manager tests](../../scripts/play-merge/README.md), [Instagram review](../../scripts/privacy/README.md) and [tested Settings navigation](app-routing.md#settings-validation-on-tiro). The compatibility and scopes work is host-only.

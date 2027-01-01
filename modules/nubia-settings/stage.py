@@ -14,6 +14,40 @@ def replace_once(source, old, new):
     return source.replace(old, new)
 
 
+def stage_network(dest):
+    xml = dest/'res/xml/app_data_usage.xml'
+    anchor = '    </com.android.settingslib.widget.UntitledPreferenceCategory>'
+    shortcut = '''
+        <com.android.settingslib.RestrictedPreference
+            android:key="tiro_vpn_settings"
+            android:fragment="com.android.settings.vpn2.VpnSettings"
+            android:icon="@drawable/ic_vpn_key"
+            android:title="@string/vpn_settings_title"
+            android:summary="@string/tiro_net_vpn_settings"
+            android:persistent="false"
+            settings:isPreferenceVisible="false"
+            settings:useAdminDisabledSummary="true"
+            settings:userRestriction="no_config_vpn" />
+
+'''
+    xml.write_text(replace_once(xml.read_text(), anchor, shortcut + anchor))
+    ET.parse(xml)
+    usage = dest/'src/com/android/settings/datausage/AppDataUsage.java'
+    anchor = '            mRestrictAll.setChecked(!restrictAll);'
+    update = '''
+            final int summary = TiroNetworkPolicy.describe(hasInternetPermission, restrictAll,
+                    restrictCellular, restrictVpn, restrictWifi);
+            mRestrictAll.setSummary(mPackages.size() > 1
+                    ? mContext.getString(R.string.tiro_net_shared, mContext.getString(summary))
+                    : mContext.getString(summary));
+            final Preference vpnSettings = findPreference("tiro_vpn_settings");
+            if (vpnSettings != null) {
+                vpnSettings.setVisible(hasInternetPermission
+                        && UserHandle.getUserId(mAppItem.key) == UserHandle.myUserId());
+            }'''
+    usage.write_text(replace_once(usage.read_text(), anchor, anchor + update))
+
+
 def stage(source, parts, dest):
     if dest.exists():
         raise FileExistsError(dest)
@@ -26,6 +60,7 @@ def stage(source, parts, dest):
     shutil.copytree(source, dest, symlinks=True)
     for directory in ('src', 'res'):
         shutil.copytree(MODULE/directory, dest/directory, dirs_exist_ok=True)
+    stage_network(dest)
     draw = dest/'res/drawable'
     for icon in ('nubia', 'fan', 'triggers'):
         shutil.copyfile(parts/f'res/drawable/ic_{icon}.xml', draw/f'ic_tiro_{icon}.xml')

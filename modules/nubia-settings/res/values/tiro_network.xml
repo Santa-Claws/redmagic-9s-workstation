@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="tiro_net_no_permission">This app lacks the Internet permission.</string>
+    <string name="tiro_net_blocked">Network access is switched off.</string>
+    <string name="tiro_net_transports_off">Wi-Fi, mobile data and VPN are off. Turn off network access to block other connections too.</string>
+    <string name="tiro_net_require_vpn">VPN required by policy. Check internet routing and local access in your VPN app.</string>
+    <string name="tiro_net_no_vpn">VPN data is off. For direct routing, exclude this app in your VPN client.</string>
+    <string name="tiro_net_custom">Some networks are restricted. To require a VPN, turn off both Wi-Fi and mobile data here and leave VPN data on.</string>
+    <string name="tiro_net_default">Wi-Fi, mobile data and VPN are enabled here. To require a VPN, turn off Wi-Fi and mobile data here and leave VPN data on.</string>
+    <string name="tiro_net_shared">These switches affect multiple apps. %1$s</string>
+    <string name="tiro_net_vpn_settings">Open system VPN settings. Choose which apps use the tunnel in your VPN client.</string>
+</resources>

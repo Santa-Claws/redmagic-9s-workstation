@@ -1,0 +1,64 @@
+// Host substitutes for Android objects. No APK parsing or signature verification here.
+class Identity implements PackageId {
+    static class Build { static boolean IS_USER; }
+    static class Slog {
+        static void d(String... args) {}
+        static void e(Object... args) {}
+        static void w(String... args) {}
+    }
+    static class HexEncoding {
+        static byte[] decode(String s) { return java.util.HexFormat.of().parseHex(s); }
+    }
+    record SigningDetails(String digest) {
+        static final SigningDetails UNKNOWN = new SigningDetails("");
+        boolean hasSha256Certificate(byte[] cert) {
+            return digest.equals(java.util.HexFormat.of().formatHex(cert));
+        }
+    }
+    record ParseResult<T>(T getResult) {
+        boolean isError() { return getResult == null; }
+        int getErrorCode() { return -1; }
+        String getErrorMessage() { return "fixture"; }
+        Exception getException() { return null; }
+    }
+    record Pkg(String getPackageName, long getLongVersionCode, SigningDetails getSigningDetails) {}
+    static class ParsingPackageUtils {
+        static ParseResult<SigningDetails> parseSigningDetails(Object input, Pkg pkg) {
+            return new ParseResult<>(null);
+        }
+    }
+    String TAG = "test";
+    Object input;
+    Pkg pkg, parsingPackage;
+    boolean isSystem;
+    ParseResult<SigningDetails> signingDetailsParseResult;
+
+    // PORT_METHODS
+
+    void check(String name, long version, SigningDetails signer, int expected) {
+        parsingPackage = pkg = new Pkg(name, version, signer);
+        signingDetailsParseResult = null;
+        int id = getPackageId();
+        assert id == expected : name;
+        assert !isEnabledFor(id, name, true);
+        assert isEnabledFor(id, name, false) == (expected != UNKNOWN);
+    }
+    public static void main(String[] args) {
+        Identity t = new Identity();
+        var google = new SigningDetails("7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053");
+        var other = new SigningDetails("00".repeat(32));
+        for (boolean user : new boolean[]{true, false}) {
+            Build.IS_USER = user;
+            t.check("com.google.android.gms", 210000000, google, GMS_CORE);
+            t.check("com.google.android.gms", 209999999, google, UNKNOWN);
+            t.check("com.android.vending", 100, google, PLAY_STORE);
+            t.check("org.example.unrelated", Long.MAX_VALUE, google, UNKNOWN);
+            for (String name : new String[]{GMS_CORE_NAME, PLAY_STORE_NAME}) {
+                t.check(name, Long.MAX_VALUE, other, UNKNOWN);
+                t.check(name, Long.MAX_VALUE, SigningDetails.UNKNOWN, UNKNOWN);
+                assert t.signingDetailsParseResult.isError();
+            }
+        }
+        System.out.println("Package identity and privileged-app checks passed in user and debug modes");
+    }
+}
