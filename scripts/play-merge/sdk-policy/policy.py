@@ -21,7 +21,12 @@ def identifier(s):
     return '"' + s + '"'
 
 
-def projection(text):
+def projection(text, *, version=170):
+    # The tag identifies a layout. The caller still checks the complete SHA-256.
+    check(version in (170, 179), "unsupported startup projection")
+    spaces, booleans, components_count, tag = (
+        (17, 27, 5, 0xe2d1aa) if version == 170 else (21, 33, 6, 0xd2dc)
+    )
     # Compile the dictionary locally. Never accept keys from the IPC peer.
     seen, rows = set(), {}
     section = key = None
@@ -52,10 +57,10 @@ def projection(text):
     flags = rows["flags"]
     services = flags.pop("gservices")
     components = rows[COMPONENTS]
-    check(len(flags) == 17 and len(services) == 2 and list(components) == ["com.google.android.gms"],
+    check(len(flags) == spaces and len(services) == 2 and list(components) == ["com.google.android.gms"],
           "dictionary changed")
     code = []
-    word = 0xe2d1aa << 40
+    word = tag << (booleans + 6 + 2 + components_count)
     index = guards = 0
     for ns, entries in flags.items():
         check(entries and len({e[0] for e in entries}) == len(entries), "empty or duplicate flag")
@@ -64,21 +69,21 @@ def projection(text):
             guard = "-1"
             if len(entry) != 2:
                 check(len(entry) == 4 and entry[1] == "perms-none-of" and entry[2] in GUARDS, "bad guard")
-                guard = str(27 + guards * 2)
+                guard = str(booleans + guards * 2)
                 word |= GUARDS[entry[2]] << int(guard)
                 guards += 1
             word |= int(entry[-1] == "true") << index
             code.append(f'add(f, {identifier(ns)}, {identifier(entry[0])}, bits, {index}, {guard});')
             index += 1
-    check((index, guards) == (27, 3), "wrong dictionary dimensions")
+    check((index, guards) == (booleans, 3), "wrong dictionary dimensions")
     check(len({e[0] for e in services}) == 2, "duplicate service")
-    for i, entry in enumerate(services, 33):
+    for i, entry in enumerate(services, booleans + 6):
         check(entry[1:] == ["set-string", "0"], "unknown string")
         code.append(f's.put({identifier(entry[0])}, bit(bits, {i}) ? "0" : "1");')
         word |= 1 << i
     names = components["com.google.android.gms"]
-    check(len(names) == len({e[-1] for e in names}) == 5, "duplicate or missing component")
-    for i, entry in enumerate(names, 35):
+    check(len(names) == len({e[-1] for e in names}) == components_count, "duplicate or missing component")
+    for i, entry in enumerate(names, booleans + 8):
         check(len(entry) == 2 and entry[0] == "disable" and entry[1].startswith("com.google.android.gms."),
               "unexpected component")
         code.append(f'c.put({identifier(entry[1])}, disabled(bits, {i}));')
@@ -86,7 +91,7 @@ def projection(text):
     return word, "\n        ".join(code)
 
 
-def check_drift(text):
+def check_drift(text, *, version=170, expected=EXPECTED):
     # Exercise shape validation independently of the mandatory full-file digest.
     for before, after in (
         ("[[flags]]", "[[unexpected]]"),
@@ -105,11 +110,12 @@ def check_drift(text):
     ):
         changed = replace(text, before, after)
         try:
-            projection(changed)
+            projection(changed, version=version)
         except ValueError:
             continue
         raise AssertionError("unchecked shape drift: " + before)
-    check(projection(replace(text, "d_psl false", "d_psl true"))[0] != EXPECTED, "changed value lost")
+    check(projection(replace(text, "d_psl false", "d_psl true"), version=version)[0] != expected,
+          "changed value lost")
 
 
 def generate(src, fw, work):

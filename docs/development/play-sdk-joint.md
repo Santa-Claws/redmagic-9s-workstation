@@ -4,6 +4,8 @@
 
 The [SDK experiment](play-sdk-core.md) used a reference framework while testing a restricted companion. That could hide dependencies on classes supplied by the earlier port. This check creates a new source tree from two pinned inputs. It compiles framework and server against the frozen platform, without the reference classes or generated bridge stubs. The [unsigned companion](play-sdk-inert.md) is built separately and has no registered components.
 
+The [version 179 experiment](play-sdk-startup.md) builds the interface layer with a different dictionary and descriptor pair. Keep the two builds separate.
+
 ## Isolating the interface build
 
 After generating the private joint directory below, extract the platform IPC contracts into a new directory. The last input is the directory containing both `build` and `work`.
