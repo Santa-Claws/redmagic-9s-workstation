@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.redmagicworkstation.pixelshare">
+    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
+    <queries><package android:name="com.android.providers.media.module"/></queries>
+    <application android:testOnly="true" android:allowBackup="false" android:label="Tiro Pixel Share"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <provider android:name=".CopyProvider" android:exported="false" android:grantUriPermissions="true"
+            android:authorities="org.redmagicworkstation.pixelshare.copy"/>
+        <activity android:name=".ShareActivity" android:exported="true" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
