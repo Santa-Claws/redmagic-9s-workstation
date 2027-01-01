@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+package app.grapheneos.gmscompat;
+
+import android.os.IBinder;
+import org.robolectric.RuntimeEnvironment;
+
+public final class Harness {
+    public static IBinder start(String role) {
+        SdkIdentity.role = role;
+        Snapshot.reads = 0;
+        Snapshot.fail = false;
+        Snapshot.replace = null;
+        return new GmsCompatService.Receiver(RuntimeEnvironment.getApplication());
+    }
+
+    public static int reads() { return Snapshot.reads; }
+}

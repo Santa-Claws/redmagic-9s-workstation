@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat.review;
+
+import android.os.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import static org.junit.Assert.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+public class ReadTest {
+    private static final long SAMPLE = 0x696e7fd320000021L;
+    private static final String CORE = "com.google.android.gms";
+    private static final String STORE = "com.android.vending";
+    private final Binder lifetime = new Binder();
+
+    private static <T> T worker(Callable<T> code) throws Exception {
+        FutureTask<T> job = new FutureTask<>(code);
+        Thread t = new Thread(job);
+        t.start();
+        try {
+            return job.get(10, TimeUnit.SECONDS);
+        } finally {
+            job.cancel(true);
+        }
+    }
+
+    private static final class Probe extends Binder {
+        long word = SAMPLE;
+        int failAt = 1;
+        String fault = "";
+        List<Integer> received = new ArrayList<>();
+        Runnable during = () -> {};
+        Probe() { attachInterface(null, IGms2Gca.DESCRIPTOR); }
+
+        @Override public boolean onTransact(int op, Parcel data, Parcel reply, int flags) {
+            assertEquals(0, flags);
+            data.enforceInterface(IGms2Gca.DESCRIPTOR);
+            received.add(op);
+            if (op == 1) {
+                String pkg = data.readString();
+                assertTrue(CORE.equals(pkg) || STORE.equals(pkg));
+                assertEquals(pkg, data.readString());
+                assertNotNull(data.readStrongBinder());
+            } else {
+                assertEquals(14, op);
+            }
+            data.enforceNoDataAvail();
+            if (failAt != op) {
+                reply.writeNoException();
+                reply.writeLong(SAMPLE);
+                return true;
+            }
+            during.run();
+            if ("empty".equals(fault)) return true;
+            reply.writeInt("exception".equals(fault) ? -1 : 0);
+            if (!"short".equals(fault)) reply.writeLong(word);
+            if ("trailing".equals(fault)) reply.writeInt(0);
+            return !"unsupported".equals(fault);
+        }
+    }
+
+    @Test public void crossTheClosedStubWithHostDoubles() throws Exception {
+        for (String pkg : new String[] {CORE, STORE}) {
+            Caps caps = worker(() -> {
+                IBinder endpoint = app.grapheneos.gmscompat.Harness.start(pkg);
+                return new BoundRead(endpoint, () -> true).review(pkg, lifetime);
+            });
+            assertEquals(179, caps.version);
+            assertEquals(245099999L, caps.maxGmsCoreVersion);
+            assertEquals(84459999L, caps.maxPlayStoreVersion);
+            assertEquals(2, app.grapheneos.gmscompat.Harness.reads());
+        }
+    }
+
+    private void denied(BoundRead read) throws Exception {
+        worker(() -> assertThrows(SecurityException.class, () -> read.review(CORE, lifetime)));
+    }
+
+    @Test public void rejectMalformedAndUnsupportedRepliesFromEitherMethod() throws Exception {
+        for (int code : new int[] {1, 14}) {
+            for (String fault : new String[] {"unsupported", "exception", "empty", "short", "trailing"}) {
+                Probe fake = new Probe();
+                fake.fault = fault;
+                fake.failAt = code;
+                denied(new BoundRead(fake, () -> true));
+                assertEquals(code == 1 ? List.of(1) : List.of(1, 14), fake.received);
+            }
+        }
+    }
+
+    @Test public void rejectEverySingleBitChangeOnBothMethods() throws Exception {
+        for (int code : new int[] {1, 14}) {
+            for (int i = 0; i < 64; i++) {
+                Probe fake = new Probe();
+                fake.failAt = code;
+                fake.word ^= 1L << i;
+                denied(new BoundRead(fake, () -> true));
+                assertEquals(code == 1 ? List.of(1) : List.of(1, 14), fake.received);
+            }
+        }
+    }
+
+    @Test public void rejectBeforeSendingAndNeverRetry() throws Exception {
+        Probe fake = new Probe();
+        BoundRead read = new BoundRead(fake, () -> true);
+        assertThrows(SecurityException.class, () -> read.review(CORE, lifetime));
+        denied(read);
+        denied(new BoundRead(fake, () -> false));
+        worker(() -> assertThrows(SecurityException.class, () ->
+                new BoundRead(fake, () -> true).review(CORE + ":persistent", lifetime)));
+        worker(() -> assertThrows(SecurityException.class, () ->
+                new BoundRead(fake, () -> true).review(CORE, null)));
+        fake.attachInterface(null, "com.android.internal.gmscompat.IGms2Gca");
+        denied(new BoundRead(fake, () -> true));
+        assertTrue(fake.received.isEmpty());
+    }
+
+    @Test public void retirementDuringIpcAndAfterSuccess() throws Exception {
+        for (int code : new int[] {1, 14}) {
+            for (String race : new String[] {"generation", "close", "descriptor"}) {
+                AtomicBoolean current = new AtomicBoolean(true);
+                Probe fake = new Probe();
+                BoundRead read = new BoundRead(fake, current::get);
+                fake.failAt = code;
+                fake.during = switch (race) {
+                    case "generation" -> () -> current.set(false);
+                    case "descriptor" -> () -> fake.attachInterface(null, "stale");
+                    default -> read::close;
+                };
+                denied(read);
+                current.set(true);
+                denied(read);
+                assertEquals(code == 1 ? List.of(1) : List.of(1, 14), fake.received);
+            }
+        }
+        Probe fake = new Probe();
+        BoundRead read = new BoundRead(fake, () -> true);
+        assertEquals(179, worker(() -> read.review(STORE, lifetime)).version);
+        denied(read);
+        assertEquals(List.of(1, 14), fake.received);
+    }
+
+    @Test public void noLockOverRemoteCall() throws Exception {
+        Probe fake = new Probe();
+        BoundRead read = new BoundRead(fake, () -> true);
+        fake.during = () -> {
+            Thread retire = new Thread(read::close);
+            retire.start();
+            try {
+                retire.join(1000);
+            } catch (InterruptedException error) {
+                throw new AssertionError(error);
+            }
+            assertFalse(retire.isAlive());
+        };
+        denied(read);
+        assertEquals(List.of(1), fake.received);
+    }
+}
