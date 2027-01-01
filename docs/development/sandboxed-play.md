@@ -31,6 +31,8 @@ The [App info shortcuts](owner-settings.md) for contact and visual media grants 
 | Notifications and background | Keep notifications available for DMs. Avoid blanket battery or background blocks | Receive a message after sleep and confirm uploads finish |
 | Network | Start with normal connectivity outside the tailnet. Offer verified VPN-only mode separately | Verify DNS, internet egress and LAN exposure before making isolation claims |
 
+The [explicit sharing trial](share-trial.md) passed two fresh installations on the device. An ordinary app could read just one deliberately shared synthetic item, then lost access on revocation. Instagram and the picker still need their own tests.
+
 Previously uploaded contacts or copied files can persist after revocation. Do not delete account data as part of configuration.
 
 ## Permissions audit and port criteria
