@@ -1,0 +1,225 @@
+
+    private static final class Registry extends android.app.Application {
+        ActivityLifecycleCallbacks current;
+        int added, removed;
+        boolean failRegister, failUnregister;
+
+        @Override public void registerActivityLifecycleCallbacks(ActivityLifecycleCallbacks cb) {
+            assertNull(current);
+            current = cb;
+            added++;
+            if (failRegister) throw new IllegalStateException();
+        }
+
+        @Override public void unregisterActivityLifecycleCallbacks(ActivityLifecycleCallbacks cb) {
+            assertSame(current, cb);
+            current = null;
+            removed++;
+            if (failUnregister) throw new IllegalStateException();
+        }
+    }
+
+    private static FirstResume start(android.app.Application app, Fake f, ReviewSession.Checks checks) {
+        FirstResume scope = new FirstResume(app, f, f.process, checks, status -> {
+            assertSame(Looper.getMainLooper(), Looper.myLooper());
+            assertEquals(f.registered, f.removed);
+            assertEquals(f.binds, f.unbinds);
+            if (app instanceof Registry r) assertNull(r.current);
+            f.result.add(status);
+        });
+        scope.start();
+        return scope;
+    }
+
+    private static void idleFor(long ms) {
+        shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS);
+    }
+
+    @Test public void eligibilityAndDisabledEntry() {
+        assertFalse(FirstResume.REVIEW);
+        FirstResume.afterCreate(null);
+        for (String name : List.of(STORE, CORE)) {
+            assertTrue(FirstResume.eligible(10000, name, name));
+            assertTrue(FirstResume.eligible(19999, name, name));
+            assertFalse(FirstResume.eligible(9999, name, name));
+            assertFalse(FirstResume.eligible(20000, name, name));
+            assertFalse(FirstResume.eligible(110000, name, name));
+            assertFalse(FirstResume.eligible(10134, name + ":extra", name));
+            assertFalse(FirstResume.eligible(10134, name, "other"));
+        }
+        assertFalse(FirstResume.eligible(10134, null, null));
+        assertFalse(FirstResume.eligible(10134, "other", "other"));
+    }
+
+    @Test public void actualActivityCallbacks() throws Exception {
+        Fake f = new Fake(CORE);
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        start(app, f, f);
+        var controller = org.robolectric.Robolectric.buildActivity(android.app.Activity.class);
+        controller.create().start();
+        idleFor(10);
+        assertEquals(0, f.registered);
+        controller.resume();
+        waitFor(() -> f.conn != null);
+        f.conn.onServiceConnected(TARGET, f.remote());
+        waitFor(() -> !f.result.isEmpty());
+        controller.pause().stop().destroy();
+        assertEquals(List.of(MATCH), f.result);
+        assertEquals(1, f.copies);
+        assertEquals(3, f.snapshots);
+        assertEquals(List.of(1, 14), f.calls);
+    }
+
+    @Test public void pauseFromRealActivityBeforeReply() throws Exception {
+        Fake f = new Fake(STORE);
+        start(RuntimeEnvironment.getApplication(), f, f);
+        var controller = org.robolectric.Robolectric.buildActivity(android.app.Activity.class);
+        controller.create().start().resume();
+        waitFor(() -> f.conn != null);
+        controller.pause();
+        assertEquals(List.of(CANCELLED), f.result);
+        f.conn.onServiceConnected(TARGET, f.remote());
+        controller.stop().destroy();
+        idleFor(5500);
+        assertEquals(0, f.copies);
+        assertTrue(f.calls.isEmpty());
+        assertEquals(List.of(CANCELLED), f.result);
+    }
+
+    @Test public void noForegroundNoBinding() {
+        Registry app = new Registry();
+        Fake f = new Fake(CORE);
+        FirstResume scope = start(app, f, f);
+        var a = new android.app.Activity();
+        scope.onActivityStarted(a);
+        scope.onActivityResumed(a);
+        idleFor(5500);
+        scope.onActivityPostResumed(a);
+        assertThrows(IllegalStateException.class, scope::start);
+        assertEquals(List.of(TIMED_OUT), f.result);
+        assertEquals(0, f.registered);
+        assertEquals(0, f.snapshots);
+        assertEquals(1, app.removed);
+    }
+
+    @Test public void pauseBeforeMainLoopAndDuplicateCallbacks() {
+        for (int event = 0; event < 6; event++) {
+            Registry app = new Registry();
+            Fake f = new Fake(STORE);
+            FirstResume scope = start(app, f, f);
+            var a = new android.app.Activity();
+            scope.onActivityPostResumed(a);
+            assertEquals(0, f.registered);
+            scope.onActivityPrePaused(new android.app.Activity());
+            assertTrue(f.result.isEmpty());
+            switch (event) {
+                case 0 -> scope.onActivityPrePaused(a);
+                case 1 -> scope.onActivityPaused(a);
+                case 2 -> scope.onActivityStopped(a);
+                case 3 -> scope.onActivityDestroyed(a);
+                case 4 -> scope.onActivityPostResumed(a);
+                case 5 -> scope.onActivityPostResumed(new android.app.Activity());
+            }
+            idleFor(5500);
+            assertEquals(List.of(CANCELLED), f.result);
+            assertEquals(0, f.binds);
+            assertEquals(0, f.registered);
+            assertEquals(1, app.removed);
+        }
+    }
+
+    @Test public void closedPeerCannotBind() throws Exception {
+        Registry app = new Registry();
+        Fake f = new Fake(CORE);
+        start(app, f, new ReviewPeer()).onActivityPostResumed(new android.app.Activity());
+        waitFor(() -> !f.result.isEmpty());
+        assertEquals(List.of(REJECTED), f.result);
+        assertEquals(0, f.binds);
+        assertEquals(1, f.removed);
+        assertEquals(1, app.removed);
+    }
+
+    @Test public void registrationAndCleanupFailure() throws Exception {
+        for (boolean early : List.of(true, false)) {
+            Fake f = new Fake(STORE);
+            Registry app = new Registry();
+            app.failRegister = early;
+            app.failUnregister = !early;
+            FirstResume scope = start(app, f, f);
+            scope.onActivityPostResumed(new android.app.Activity());
+            if (!early) {
+                waitFor(() -> f.conn != null);
+                f.conn.onServiceConnected(TARGET, f.remote());
+            }
+            waitFor(() -> !f.result.isEmpty());
+            assertEquals(List.of(REJECTED), f.result);
+            assertEquals(early ? 0 : 1, f.copies);
+            assertEquals(1, app.added);
+            assertEquals(1, app.removed);
+        }
+    }
+
+    @Test public void leaveWhileReading() throws Exception {
+        Registry app = new Registry();
+        Fake f = new Fake(CORE);
+        var a = new android.app.Activity();
+        f.block = true;
+        FirstResume scope = start(app, f, f);
+        scope.onActivityPostResumed(a);
+        waitFor(() -> f.conn != null);
+        f.conn.onServiceConnected(TARGET, f.remote());
+        try {
+            waitFor(() -> !f.calls.isEmpty());
+            scope.onActivityPrePaused(a);
+            assertEquals(List.of(CANCELLED), f.result);
+        } finally {
+            f.resume.countDown();
+        }
+        assertTrue(f.unlinked.await(3, TimeUnit.SECONDS));
+        idleFor(6000);
+        assertEquals(0, f.copies);
+        assertEquals(List.of(1), f.calls);
+        assertEquals(List.of(CANCELLED), f.result);
+    }
+
+    @Test public void bindingAlsoExpiresAtTheOuterDeadline() throws Exception {
+        Registry app = new Registry();
+        Fake f = new Fake(CORE);
+        FirstResume scope = start(app, f, f);
+        idleFor(4000);
+        scope.onActivityPostResumed(new android.app.Activity());
+        waitFor(() -> f.conn != null);
+        idleFor(1100);
+        f.conn.onServiceConnected(TARGET, f.remote());
+        assertEquals(List.of(TIMED_OUT), f.result);
+        assertEquals(0, f.copies);
+        assertEquals(1, f.unbinds);
+        assertEquals(1, app.removed);
+    }
+
+    @Test public void expiredBudgetDoesNoWork() {
+        Fake f = new Fake(CORE);
+        ReviewSession session = new ReviewSession(f, CORE, f, (status, caps) -> f.result.add(status));
+        session.beginBefore(0L);
+        assertEquals(List.of(TIMED_OUT), f.result);
+        assertEquals(0, f.registered);
+        assertEquals(0, f.binds);
+    }
+
+    @Test public void pauseCleanupErrorsReported() throws Exception {
+        for (boolean unbind : List.of(true, false)) {
+            Registry app = new Registry();
+            Fake f = new Fake(STORE);
+            f.unbindError = unbind;
+            f.unregisterError = !unbind;
+            var a = new android.app.Activity();
+            FirstResume scope = start(app, f, f);
+            scope.onActivityPostResumed(a);
+            waitFor(() -> f.conn != null);
+            scope.onActivityPrePaused(a);
+            assertEquals(List.of(REJECTED), f.result);
+            assertEquals(1, f.unbinds);
+            assertEquals(1, f.removed);
+            assertEquals(1, app.removed);
+        }
+    }
