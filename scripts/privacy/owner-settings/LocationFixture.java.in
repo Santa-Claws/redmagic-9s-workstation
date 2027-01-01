@@ -64,12 +64,19 @@ final class LocationFixture {
         boolean warning = library && checkPermissionAccessMediaLocation(ctx, 0, UID, NAME, null, true);
         int summary = ctx.reportsGrant(visual) ? R.string.tiro_owner_check_media
                 : library ? R.string.tiro_owner_selected : R.string.tiro_owner_media_denied;
-        Object expected = warning ? ui.activity.getString(R.string.tiro_owner_media_location,
-                ui.activity.getString(summary)) : Integer.valueOf(summary);
+        String expected = ui.activity.getString(summary);
+        if (warning) expected = ui.activity.getString(R.string.tiro_owner_media_location, expected);
+        boolean explicit = (selected & REQUESTED_PERMISSION_IMPLICIT) == 0;
+        if (ctx.reportsGrant(READ_MEDIA_VISUAL_USER_SELECTED)
+                && (info.applicationInfo.targetSdkVersion != 33 || explicit)) {
+            expected = ui.activity.getString(R.string.tiro_owner_review_selection, expected);
+        }
+        String contacts = ui.activity.getString(R.string.tiro_owner_contact_accounts,
+                ui.activity.getString(R.string.tiro_owner_read));
         int before = ui.ops.calls;
         refresh(ui.activity, ui.screen, ui.entry);
         if (!expected.equals(ui.screen.media.summary) || !ui.screen.media.visible
-                || !Integer.valueOf(R.string.tiro_owner_read).equals(ui.screen.contacts.summary)
+                || !contacts.equals(ui.screen.contacts.summary)
                 || ui.ops.calls != before + 1) throw new AssertionError(cases);
         if (warning) {
             // A positive flag cannot predict an AppOps or data delivery denial.
@@ -99,10 +106,17 @@ final class LocationFixture {
                 }
             }
         }
+        for (int target : new int[]{33, 34, 36}) {
+            info.applicationInfo.targetSdkVersion = target;
+            for (int selected : new int[]{g, g | i}) {
+                check(READ_MEDIA_IMAGES, 0, selected, 0);
+                check(READ_MEDIA_VIDEO, g, selected, g);
+            }
+        }
         String[] names = {READ_MEDIA_IMAGES, ACCESS_MEDIA_LOCATION};
         checkWithoutSelected(names, new int[]{g, g}, ui.activity.getString(
                 R.string.tiro_owner_media_location, ui.activity.getString(R.string.tiro_owner_check_media)));
-        checkWithoutSelected(names, new int[]{g, 0}, R.string.tiro_owner_check_media);
+        checkWithoutSelected(names, new int[]{g, 0}, ui.activity.getString(R.string.tiro_owner_check_media));
         checkWithoutSelected(new String[]{ACCESS_MEDIA_LOCATION}, new int[]{g}, null);
         // The same view must clear its warning on revocation or malformed state.
         check(READ_MEDIA_IMAGES, 0, i | g, 0);
@@ -112,7 +126,7 @@ final class LocationFixture {
                 ACCESS_MEDIA_LOCATION, READ_MEDIA_VISUAL_USER_SELECTED};
         refresh(ui.activity, ui.screen, ui.entry);
         if (ui.screen.media.visible || ui.screen.media.summary != null) throw new AssertionError();
-        System.out.println((cases + 1) + " location summary cases passed");
+        System.out.println((cases + 1) + " location and selection summary cases passed");
     }
     public static void main(String[] args) { new LocationFixture().run(); }
 }

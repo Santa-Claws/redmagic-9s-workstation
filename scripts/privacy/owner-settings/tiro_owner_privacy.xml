@@ -14,4 +14,6 @@
     <string name="tiro_owner_all_files">All files access</string>
     <string name="tiro_owner_all_files_allowed">Allowed · This app may access shared files beyond your photo selection. Review Special app access.</string>
     <string name="tiro_owner_all_files_unknown">Could not verify this setting. Review All files access under Special app access.</string>
+    <string name="tiro_owner_contact_accounts">%1$s\nRead access may reveal accounts linked to contacts.</string>
+    <string name="tiro_owner_review_selection">%1$s\nIf limited access is checked, look for the pencil to review items. Switching modes may change access immediately.</string>
 </resources>

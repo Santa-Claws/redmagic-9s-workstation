@@ -165,17 +165,14 @@ def main():
                 or args.previous_prefixes or args.previous_hints)
     compare_archives(*(OWNER["archive"](apk) for apk in files), previous_default=existing,
                      coverage=args.coverage)
-    compare_tables(*(OWNER["dump"](args.tools / "aapt2", apk) for apk in files),
+    before, after = (OWNER["dump"](args.tools / "aapt2", apk) for apk in files)
+    compare_tables(before, after,
                    previous_default=args.previous_default, retained=args.retained,
                    previous_routes=args.previous_routes, prefixes=args.prefixes,
                    previous_retained=args.previous_retained, hints=args.hints,
                    previous_prefixes=args.previous_prefixes, coverage=args.coverage,
                    previous_hints=args.previous_hints)
-    names = 4 if args.previous_default else 0 if existing else 28
-    names += len(RETAINED) if args.retained else 0
-    names += len(COVERAGE) if args.coverage else 0
-    names += len(HINTS) if args.hints else 0
-    names += len(PREFIXES) if args.prefixes else 0
+    names = len(after[0] - before[0])
     rows = "unchanged rows" if existing else "5 rows"
     delta = f"{names} string names, {rows}"
     print("PASS manifest, ZIP, alignment, VPN and Nubia checks,", delta)

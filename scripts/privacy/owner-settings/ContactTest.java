@@ -42,9 +42,12 @@ final class ContactTest {
         int text = write == GRANTED
                 ? (read == GRANTED ? R.string.tiro_owner_both : R.string.tiro_owner_write)
                 : (read == GRANTED ? R.string.tiro_owner_read : R.string.tiro_owner_denied);
-        Object expected = show ? Integer.valueOf(text) : null;
+        String expected = show ? ui.activity.getString(text) : null;
         if (write == DENIED) {
-            expected = ui.activity.getString(R.string.tiro_owner_contact_write, ui.activity.getString(text));
+            expected = ui.activity.getString(R.string.tiro_owner_contact_write, expected);
+        }
+        if (read != ABSENT) {
+            expected = ui.activity.getString(R.string.tiro_owner_contact_accounts, expected);
         }
         String photos = ui.activity.getString(R.string.tiro_owner_media_location,
                 ui.activity.getString(R.string.tiro_owner_check_media));
@@ -64,10 +67,21 @@ final class ContactTest {
         }
         // Deny after a full grant, then drop the package entirely.
         test.check(DENIED, DENIED, false);
+        // READ_CONTACTS alone can affect account visibility even without GET_ACCOUNTS.
+        test.ui.info.requestedPermissions = new String[]{READ_CONTACTS};
+        for (int read : new int[]{GRANTED, DENIED}) {
+            test.ui.info.requestedPermissionsFlags = new int[]{read};
+            FilesFixture.refresh(test.ui.activity, test.ui.screen, test.ui.entry);
+            String base = test.ui.activity.getString(read == GRANTED
+                    ? R.string.tiro_owner_read : R.string.tiro_owner_denied);
+            if (!test.ui.activity.getString(R.string.tiro_owner_contact_accounts, base)
+                    .equals(test.ui.screen.contacts.summary)) throw new AssertionError(test.cases);
+            test.cases++;
+        }
         test.ui.info.requestedPermissionsFlags = new int[0];
         FilesFixture.refresh(test.ui.activity, test.ui.screen, test.ui.entry);
         if (test.ui.screen.contacts.visible || test.ui.screen.contacts.summary != null)
-            throw new AssertionError("stale write warning");
-        System.out.println((test.cases + 1) + " contact summary and write warning cases passed");
+            throw new AssertionError("stale contacts warning");
+        System.out.println((test.cases + 1) + " contact summary and warning cases passed");
     }
 }

@@ -19,13 +19,21 @@ For Instagram, keep contact permissions denied and turn off contact uploading in
 
 Only installed, non-system, non-instant apps in Owner with a standard, unshared app UID and target SDK 33 or higher are eligible. A photo row requires an image or video read request. A contact row requires a read or write contacts request. Malformed or unavailable permission arrays suppress all three rows. The special access check runs for an eligible snapshot even without a visual read request or an All files declaration. Summaries refresh with the App info fragment, including on resume. The existing permission listener also requests a refresh for changes to the displayed UID when the fragment is resumed and its view exists. The stock summary still receives its usual callbacks. AppOps-only changes may need a return to App info to refresh. These snapshots cannot establish actual data access. No Contact Scopes, Storage Scopes or restrictions on a recipient's copies are implied.
 
-## Contacts warning before a grant
+## Contact and account visibility
 
 An app can request both contact permissions even when its sign-in flow only mentions finding friends. If it requested write access and that bit is still denied, the Contacts row warns that allowing the group may enable edits and deletions. A granted write bit is already reported in the summary. A read-only request never gets this warning. Nothing opens or changes a contact.
 
 The [frozen PermissionController](https://github.com/LineageOS/android_packages_modules_Permission/tree/ee30155a8872cd022b5b7fb1983fdcf09e752723/PermissionController/src) maps read, write and accounts permissions to Contacts in PermissionMapping.kt. AppPermissionViewModel.kt and KotlinUtils.kt can grant eligible group members together. Policy and individual permission flags can affect the result. ContactsProvider declares separate read and write permissions, and its update and deletion paths can modify existing data. The summary separately checks the two contact permission bits after returning to App info.
 
-Twenty host cases exercise the staged summary and view, including request order, independent read and write states, accounts alone, both warnings together, revocation and invalid data on a reused view. These simulations cannot verify the device dialog or final grant. See the [fixture matrix](owner-trial.md) for the device check.
+When the app requests contact read access, even if currently denied, the summary also warns that reading contacts may reveal linked accounts. In the frozen framework, AccountManagerService checks READ_CONTACTS and whether an account type’s authenticator holds WRITE_CONTACTS. This can affect default account visibility even for a modern app without GET_ACCOUNTS. Explicit account visibility settings and other rules can change the result. The warning makes no account query and implies no access to passwords or tokens.
+
+Twenty-two host cases exercise the staged summary and view, including request order, independent read and write states, accounts alone, both warnings together, revocation and invalid data on a reused view. These simulations cannot verify the device dialog or final grant. See the [fixture matrix](owner-trial.md) for the device check.
+
+## Reviewing limited access
+
+Tap the photo row to see Android’s current choice. If **Allow limited access** is already checked, look for the pencil next to it to review selected items. Switching modes can change permissions immediately. For an app with no library grant, prefer sharing an individual copy instead of opening up library access.
+
+The hint requires an image or video request and a reported selected-media grant. It follows the target SDK and implicit-request checks in PermissionController’s AppPermissionViewModel. Target 33 requires an explicit selection permission. Target 34 or higher can also qualify with an implicit request. A broad grant can coexist with the selected bit, so the hint is conditional. The system decides which option is checked, and feature flags or policy may hide or disable controls. The Android 16 AppPermissionFragment attaches a separate edit action for the checked limited option. The overlay leaves all actions to PermissionController. No selection, picker URI or file is queried.
 
 ## Photo location warning
 
@@ -79,7 +87,7 @@ The host test checks the frozen PermissionController manifest, `ManagePermission
 
 Another 20 cases run the staged refresh, eligibility and warning code with simulated services and preferences. They compare allowed, ignored and default decisions to the frozen Settings permission method, exercise a UID/package check without a manifest request, simulate a package UID mismatch and a revocation, suppress ambiguous identities and verify that the warning cannot be selected. The fixture runs summary binding and omits the click handler. It does not test Binder, a real UID override, live PermissionController navigation or effective file access. Staging after the existing Nubia and network patches also succeeded on the frozen checkout.
 
-Another 55 cases exercise the location summary. The host compiles the two pinned MediaProvider method bodies with simulated package and data delivery services. It compares their results with the staged summary under image, video, direct, implicit, explicit, mixed, missing and revoked grants. It also tests malformed input, clearing the warning on the same view and delivery denial despite a positive signal. The Android view and resource lookups are simulated. No real media is read.
+Another 67 cases exercise the location summary and selection guidance on targets 33, 34 and 36. The host compiles the two pinned MediaProvider method bodies with simulated package and data delivery services. It compares their results with the staged summary under image, video, direct, implicit, explicit, mixed, missing and revoked grants. It also tests malformed input, clearing the warning on the same view and delivery denial despite a positive signal. The Android view and resource lookups are simulated. No real media is read.
 
 The three-row Settings build before the Contacts warning compiled, linked resources and completed R8 in an isolated build using the frozen target's existing dependencies. The unsigned candidate passed comparison against the verified signed routing update. Both use package com.android.settings, shared Android system UID, version code 36 and version name 16. Their compiled manifests match after resolving numeric references to resource names. The VPN and Nubia layouts match. Only the three expected preference rows were added to App info. The resource table adds 14 names. All 26,137 old class definitions remain, with five additions for the helpers and their nested classes.
 
@@ -87,7 +95,7 @@ R8 reported missing AppFunctionContext and AppFunctionSchemaDefinition. Both APK
 
 ### Verify the current three-row candidate
 
-Compare against the routing-only update. The current verifier expects three inserted preferences and 15 new string names. It keeps the prior class, manifest, routing and Nubia checks. The original location-warning build passed with 14 names. The build including the Contacts warning was checked together with the [optional Tailscale shortcut](tailscale-settings.md). On-device verification remains pending.
+Compare against the routing-only update. The current verifier expects three inserted preferences and 17 new string names. It keeps the prior class, manifest, routing and Nubia checks. The original location-warning build passed with 14 names. The build including the Contacts warning was checked together with the [optional Tailscale shortcut](tailscale-settings.md). On-device verification remains pending.
 
 Use your existing isolated Lineage build for the matching target and stage the merged Settings tree at packages/apps/Settings inside that build. Generate the normal Settings module's unsigned APK and run zipalign on a separate copy. Use the matching host tools. Verify the installed fallback's signature, identity and digest independently before relying on it for rollback.
 
@@ -98,10 +106,16 @@ python3 -B "$p/test_verify.py"
 python3 -IB "$p/verify_apk.py" "$PREVIOUS" "$CANDIDATE" --tools "$TOOLS"
 ```
 
+If the previous APK already contains the same three Owner rows and all other overlays, including the same network features, run the verifier with `--previous-owner` instead. This mode requires the prior 15 Owner string names, exactly the two new guidance names, unchanged normalized layouts and manifest, and identical DEX type, class and ZIP inventories. It rejects a simultaneous change to the network resource inventory. Use the matching full overlay verifier for a combined change. The guidance update passed host simulation, staging on the relevant frozen files with both network overlays, and standalone AAPT2 compilation of its values XML. This does not verify a newly signed app.
+
 The comparison targets this specific build, including DEX 039, three DEX files and aapt2 output format. It checks the ZIP and DEX inventories, selected linked layouts and manifest. It does not authenticate signatures or prove runtime behavior. Run it again after signing. Keep platform signing keys and signed artifacts private.
 
 ### Phone checks still needed
 
-Use the [code-free fixtures and manual matrix](owner-trial.md) for denied, selected, mixed, revoked and absent requests. Verify Back navigation, in-place refresh, unchanged grants on inspection, Owner restrictions, missing handlers, policy restrictions and unchanged networking and Nubia controls. The existing fixtures omit media location. To check the warning, use a dedicated disposable package requesting media location with an image read permission and test explicit and implicit selected media separately. Use only synthetic media. For All files testing use an empty disposable Android environment and a dedicated test package. Compare App info before and after manual changes under Special app access, including reopening the page after revocation. Never grant broad file access to Instagram for this test. Avoid exposing real data during tests. The new Settings build has not been installed. The current routing APK is the fallback if the next update fails.
+Use the [code-free fixtures and manual matrix](owner-trial.md) for denied, selected, mixed, revoked and absent requests. Check text wrapping with large fonts and confirm the pencil appears only where supported. Verify Back navigation, in-place refresh, unchanged grants on inspection, Owner restrictions, missing handlers, policy restrictions and unchanged networking and Nubia controls. The existing fixtures omit media location. To check the warning, use a dedicated disposable package requesting media location with an image read permission and test explicit and implicit selected media separately. Use only synthetic media. For All files testing use an empty disposable Android environment and a dedicated test package. Compare App info before and after manual changes under Special app access, including reopening the page after revocation. Never grant broad file access to Instagram for this test. Avoid exposing real data during tests. The new Settings build has not been installed. The current routing APK is the fallback if the next update fails.
 
 The [optional Tailscale shortcut](tailscale-settings.md) opens the client’s settings from App info. It leaves app membership and Android network rules unchanged.
+
+## Guidance build
+
+The combined Settings build finished 80 build steps. The aligned unsigned APK has SHA-256 `6749efc18439cfba0fd16ffb0ebf8c71c3b54ffef3f5edfc71ec861d0764cdea`. It passed the comparison against the previous coverage build with two new names and the installed routing build with 52 new names and five rows. Both kept the expected VPN and Nubia layouts. These checks cover build content only. The phone still runs the earlier signed routing update.

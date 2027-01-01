@@ -44,6 +44,23 @@ class VerifyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             v.compare_tables(old, (NAMES | {"string/extra"}, candidate))
 
+    def test_previous_owner(self):
+        trees = (MANIFEST, BASE + ROWS, VPN, NUBIA)
+        previous = (NAMES - v.GUIDANCE, trees)
+        v.compare_tables(previous, (NAMES, trees), previous_owner=True)
+        for bad in (previous, (NAMES | {"extra"}, trees), (NAMES, (MANIFEST, BASE, VPN, NUBIA)),
+                    *((NAMES - {name}, trees) for name in v.GUIDANCE)):
+            with self.assertRaises(ValueError):
+                v.compare_tables(previous, bad, previous_owner=True)
+        with self.assertRaises(ValueError):
+            v.compare_tables(previous, (NAMES, trees))
+        archive = ({v.APP_CONTEXT} | v.ADDITIONS, v.ADDITIONS, set())
+        v.compare_archives(archive, archive, previous_owner=True)
+        for bad in ((archive[0] | {b"other"}, v.ADDITIONS, set()),
+                    (archive[0], v.ADDITIONS | {b"other"}, set()), (*archive[:2], {"extra"})):
+            with self.assertRaises(ValueError):
+                v.compare_archives(archive, bad, previous_owner=True)
+
     def test_dex(self):
         old = {v.APP_CONTEXT}, set(), set()
         for candidate in (({v.APP_CONTEXT}, set(), set()),

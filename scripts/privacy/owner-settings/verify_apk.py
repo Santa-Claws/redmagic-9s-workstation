@@ -120,12 +120,20 @@ def original_layout(candidate):
     return candidate.replace(rows, "")
 
 
-def compare_tables(old, new):
+GUIDANCE = {"string/tiro_owner_contact_accounts", "string/tiro_owner_review_selection"}
+
+
+def compare_tables(old, new, *, previous_owner=False):
     before, (manifest, app, usage, nubia) = old
     after, (manifest2, app2, usage2, nubia2) = new
     expected = {"string/" + node.attrib["name"]
                 for node in ET.parse(HERE / "tiro_owner_privacy.xml").getroot()}
-    check(len(expected) == 15 and before.isdisjoint(expected) and after == before | expected,
+    check(len(expected) == 17 and GUIDANCE <= expected, "unexpected Owner strings")
+    if previous_owner:
+        check(expected - GUIDANCE <= before and before.isdisjoint(GUIDANCE)
+              and old[1] == new[1], "expected previous Owner build and identical layouts")
+        expected = GUIDANCE
+    check(before.isdisjoint(expected) and after == before | expected,
           "unexpected resource names")
     check(all(item in manifest for item in ('package="com.android.settings"',
           'sharedUserId(0x0101000b)="android.uid.system"', 'versionCode(0x0101021b)=36\n',
@@ -134,15 +142,21 @@ def compare_tables(old, new):
     check(usage == usage2 and '"tiro_vpn_settings"' in usage, "network controls changed")
     check(nubia == nubia2 and '"tiro_nubia_fan"' in nubia and '"tiro_nubia_triggers"' in nubia,
           "Nubia controls changed")
-    check(app == original_layout(app2), "unrelated App info changes")
+    base = original_layout(app2)
+    if not previous_owner:
+        check(app == base, "unrelated App info changes")
 
 
-def compare_archives(old, new):
+def compare_archives(old, new, *, previous_owner=False):
     refs, declared, payload = old
     refs2, declared2, payload2 = new
     check(payload == payload2, "APK file inventory changed")
-    check(declared.isdisjoint(ADDITIONS) and declared2 == declared | ADDITIONS,
-          "unexpected DEX class additions or losses")
+    if previous_owner:
+        check(ADDITIONS <= declared and declared == declared2 and refs == refs2,
+              "expected same Owner definitions and DEX types")
+    else:
+        check(declared.isdisjoint(ADDITIONS) and declared2 == declared | ADDITIONS,
+              "unexpected DEX class additions or losses")
     # Strip array dimensions so a new array of a local class isn't an external type.
     external = {t.lstrip(b"[") for t in refs} - declared
     external2 = {t.lstrip(b"[") for t in refs2} - declared2
@@ -158,13 +172,17 @@ def main():
     parser.add_argument("previous", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--tools", type=Path, required=True, help="matching Lineage host bin directory")
+    parser.add_argument("--previous-owner", action="store_true",
+                        help="require the same build with the previous 15 Owner strings")
     args = parser.parse_args()
     for apk in (args.previous, args.candidate):
         subprocess.run([args.tools / "zipalign", "-c", "4", apk], check=True, timeout=60)
         print("APK SHA-256", hashlib.sha256(apk.read_bytes()).hexdigest(), flush=True)
-    compare_archives(archive(args.previous), archive(args.candidate))
-    compare_tables(dump(args.tools / "aapt2", args.previous), dump(args.tools / "aapt2", args.candidate))
-    print("PASS manifest, ZIP inventory, alignment, 15 string names, 3 rows, VPN and Nubia layouts")
+    compare_archives(archive(args.previous), archive(args.candidate), previous_owner=args.previous_owner)
+    compare_tables(dump(args.tools / "aapt2", args.previous), dump(args.tools / "aapt2", args.candidate),
+                   previous_owner=args.previous_owner)
+    delta = "2 new strings, unchanged rows" if args.previous_owner else "17 new strings, 3 rows"
+    print(f"PASS manifest, ZIP inventory, alignment, {delta}, VPN and Nubia layouts")
     print("Use apksigner separately for signed builds. Runtime behavior requires a device.")
 
 

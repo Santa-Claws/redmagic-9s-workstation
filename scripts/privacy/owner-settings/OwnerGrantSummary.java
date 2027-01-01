@@ -24,20 +24,25 @@ final class OwnerGrantSummary {
     final State media;
     final boolean warnMediaLocation;
     final boolean warnContactWrite;
+    final boolean warnContactRead;
+    final boolean reviewSelection;
 
     private final boolean staticAllFiles;
 
     private OwnerGrantSummary(State contacts, State media, boolean staticAllFiles,
-            boolean warnMediaLocation, boolean warnContactWrite) {
+            boolean warnMediaLocation, boolean warnContactWrite, boolean warnContactRead,
+            boolean reviewSelection) {
         this.contacts = contacts;
         this.media = media;
         this.staticAllFiles = staticAllFiles;
         this.warnMediaLocation = warnMediaLocation;
         this.warnContactWrite = warnContactWrite;
+        this.warnContactRead = warnContactRead;
+        this.reviewSelection = reviewSelection;
     }
 
     static final OwnerGrantSummary NONE =
-            new OwnerGrantSummary(State.HIDDEN, State.HIDDEN, false, false, false);
+            new OwnerGrantSummary(State.HIDDEN, State.HIDDEN, false, false, false, false, false);
 
     // Match Settings' AppStateAppOpsBridge.PermissionState.isPermissible for known modes.
     // An absent warning is never proof that access is restricted.
@@ -100,7 +105,12 @@ final class OwnerGrantSummary {
                 && (granted.contains(ACCESS_MEDIA_LOCATION)
                         || (requested.contains(ACCESS_MEDIA_LOCATION) && selectedImplicit
                                 && granted.contains(READ_MEDIA_VISUAL_USER_SELECTED)));
+        // PermissionController can offer limited access for explicit requests on T or
+        // either kind on U+. Only the controller knows whether the option is checked.
+        boolean review = media != State.HIDDEN && granted.contains(READ_MEDIA_VISUAL_USER_SELECTED)
+                && (target >= 34 || !selectedImplicit);
         return new OwnerGrantSummary(contacts, media, granted.contains(MANAGE_EXTERNAL_STORAGE),
-                locationRisk, requested.contains(WRITE_CONTACTS) && !granted.contains(WRITE_CONTACTS));
+                locationRisk, requested.contains(WRITE_CONTACTS) && !granted.contains(WRITE_CONTACTS),
+                requested.contains(READ_CONTACTS), review);
     }
 }

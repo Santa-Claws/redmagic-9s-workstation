@@ -43,6 +43,30 @@ def check_api():
                 " ".join(source.split()), name)
 
 
+    screen = (pkg / "ui/handheld/v36/AppPermissionFragment.java").read_text()
+    widget = screen.split("mSelectButton.setExtraWidgetOnClickListener((v) -> {", 1)[1].split(
+        "mSelectButton.setExtraWidgetOnClickListener(null)", 1)[0]
+    layout = ET.parse(pc / "res/xml-v35/app_permission.xml")
+    row = layout.find(".//*[@{http://schemas.android.com/apk/res/android}key="
+                      "'app_permission_select_photos_radio_button']")
+    require(row is not None and row.get("{http://schemas.android.com/apk/res-auto}extraWidgetIcon")
+            == "@drawable/ic_edit" and "isButtonChecked(states, ButtonType.SELECT_PHOTOS)" in widget
+            and "mViewModel.openPhotoPicker(this)" in widget, "conditional edit icon")
+    model = (pkg / "ui/model/AppPermissionViewModel.kt").read_text()
+    option = model.split("private fun shouldShowPhotoPickerPromptForApp(", 1)[1].split("\n    }", 1)[0]
+    for token in ("!isPhotoPickerPromptEnabled()", "targetSdkVersion < Build.VERSION_CODES.TIRAMISU",
+                  "targetSdkVersion >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE",
+                  "return !userSelectedPerm.isImplicit"):
+        require(token in option, token)
+    accounts = (root / "frameworks/base/services/core/java/com/android/server/accounts/"
+                "AccountManagerService.java").read_text()
+    require("checkReadContactsPermission(packageName, accounts.userId) && "
+            "accountTypeManagesContacts(account.type, accounts.userId)" in " ".join(accounts.split())
+            and "Manifest.permission.WRITE_CONTACTS" in accounts.split(
+                "private boolean accountTypeManagesContacts(", 1)[1].split("\n    }", 1)[0],
+            "contact account visibility heuristic")
+
+
 def compile_client(tmp, output):
     sdk = root / "prebuilts/sdk"
     android = sdk / "36/system/android.jar"
@@ -145,6 +169,12 @@ def run(tmp):
     require(write is not None and write.text ==
             "%1$s. Allowing Contacts may let this app edit or delete contacts.",
             "report current access separately from a possible future write grant")
+    resources = ET.parse(out / stage.STRINGS)
+    require(resources.findtext("string[@name='tiro_owner_contact_accounts']") ==
+            r"%1$s\nRead access may reveal accounts linked to contacts.", "conditional account risk")
+    require(resources.findtext("string[@name='tiro_owner_review_selection']") ==
+            r"%1$s\nIf limited access is checked, look for the pencil to review items. "
+            "Switching modes may change access immediately.", "conditional selection guidance")
     layout = ET.parse(out / stage.LAYOUT)
     keys = [n.get("{http://schemas.android.com/apk/res/android}key") for n in layout.getroot()]
     offset = keys.index("permission_settings") + 1

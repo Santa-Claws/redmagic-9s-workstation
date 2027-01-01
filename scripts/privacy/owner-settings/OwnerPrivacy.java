@@ -99,16 +99,23 @@ final class OwnerPrivacy {
             case CHECK_MEDIA: summary = R.string.tiro_owner_check_media; break;
             default: return;
         }
-        // The stock Contacts dialog can grant write access together with read access.
-        if (contacts && grants.warnContactWrite) {
-            row.setSummary(activity.getString(R.string.tiro_owner_contact_write,
-                    activity.getString(summary)));
-        } else if (!contacts && grants.warnMediaLocation) {
-            row.setSummary(activity.getString(R.string.tiro_owner_media_location,
-                    activity.getString(summary)));
+        String text = activity.getString(summary);
+        if (contacts) {
+            if (grants.warnContactWrite) {
+                text = activity.getString(R.string.tiro_owner_contact_write, text);
+            }
+            if (grants.warnContactRead) {
+                text = activity.getString(R.string.tiro_owner_contact_accounts, text);
+            }
         } else {
-            row.setSummary(summary);
+            if (grants.warnMediaLocation) {
+                text = activity.getString(R.string.tiro_owner_media_location, text);
+            }
+            if (grants.reviewSelection) {
+                text = activity.getString(R.string.tiro_owner_review_selection, text);
+            }
         }
+        row.setSummary(text);
         row.setOnPreferenceClickListener(pref -> {
             PackageManager pm = activity.getPackageManager();
             OwnerGrantSummary latest = snapshot(pm, entry);
