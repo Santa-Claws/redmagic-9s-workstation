@@ -6,6 +6,8 @@ Only Settings running as the system UID in Owner is eligible. The target must be
 
 The frozen Android 16 module exposes registerDefaultNetworkCallbackForUid. ConnectivityService enforces NETWORK_SETTINGS or MAINLINE_NETWORK_STACK for an explicit UID and also checks network state access. This Settings APK already has NETWORK_SETTINGS and ACCESS_NETWORK_STATE. It needs no new permission, reflection, root, service or change to the manifest. This is a platform build interface. Ordinary SDK apps should observe their own default with [Android’s public callback](https://developer.android.com/develop/connectivity/network-ops/reading-network-state).
 
+For the combined build with Tailscale, apply the [expanded rows](../settings-wrap/) last so long summaries remain readable on narrow displays.
+
 ## Interpreting the result
 
 * **VPN** requires the VPN transport and no NOT_VPN capability. A VPN can also advertise its underlying Wi-Fi or cellular transport. Its default does not establish the route to a specific address or the use of an exit node.

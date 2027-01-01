@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: Apache-2.0
+package trial;
+
+import static org.junit.Assert.*;
+import android.content.res.FontScaleConverterFactory;
+import android.widget.TextView;
+import android.view.ViewGroup.LayoutParams;
+import android.view.View.MeasureSpec;
+import android.view.View;
+import androidx.preference.Preference;
+import androidx.preference.PreferenceViewHolder;
+import com.android.settings.datausage.TiroNetworkStatusPreference;
+import com.android.settings.datausage.TiroTailscalePreference;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+public class WrapTest {
+    @Test public void fontSizes() {
+        for (float[] sizes : new float[][]{{1.5f, 22, 23}, {2, 26, 28}}) {
+            var converter = FontScaleConverterFactory.forScale(sizes[0]);
+            assertEquals(sizes[1], converter.convertSpToDp(14), 0.001f);
+            assertEquals(sizes[2], converter.convertSpToDp(16), 0.001f);
+        }
+    }
+
+    private static int height(TextView view, String text) {
+        view.setText(text);
+        view.measure(MeasureSpec.makeMeasureSpec(320, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        return view.getMeasuredHeight();
+    }
+
+    @Test public void statusAndRestrictedBindings() {
+        var app = RuntimeEnvironment.getApplication();
+        var title = new TextView(app);
+        var summary = new TextView(app);
+        title.setLayoutParams(new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        summary.setLayoutParams(new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        var holder = new PreferenceViewHolder(title, summary);
+        var stock = new Preference(app, null);
+        stock.onBindViewHolder(holder);
+        String overflow = "Line\n".repeat(10) + "Last";
+        int cap = height(summary, overflow);
+        var status = new TiroNetworkStatusPreference(app, null);
+        var restricted = new TiroTailscalePreference(app, null);
+        assertFalse(status.single);
+        assertFalse(restricted.single);
+        for (int i = 1; i <= 2; i++) {
+            summary.setText(overflow);
+            status.onBindViewHolder(holder);
+            assertEquals(i, status.binds);
+            assertEquals(Integer.MAX_VALUE, title.getMaxLines());
+            assertEquals(Integer.MAX_VALUE, summary.getMaxLines());
+            assertEquals(overflow, summary.getText().toString());
+            assertTrue(height(summary, overflow) > cap);
+            restricted.onBindViewHolder(holder);
+            assertEquals(i, restricted.binds);
+            assertEquals(Integer.MAX_VALUE, title.getMaxLines());
+            assertEquals(Integer.MAX_VALUE, summary.getMaxLines());
+            assertEquals("Disabled by administrator", summary.getText().toString());
+            stock.onBindViewHolder(holder);
+            assertEquals(2, title.getMaxLines());
+            assertEquals(10, summary.getMaxLines());
+        }
+    }
+
+    @Test public void optionalViews() {
+        var app = RuntimeEnvironment.getApplication();
+        var holder = new PreferenceViewHolder(null, new View(app));
+        new TiroNetworkStatusPreference(app, null).onBindViewHolder(holder);
+        new TiroTailscalePreference(app, null).onBindViewHolder(holder);
+    }
+
+    // Force line breaks because legacy graphics does not measure real glyphs.
+    @Test public void boundedHeightAndReuse() {
+        var view = new TextView(RuntimeEnvironment.getApplication());
+        view.setLayoutParams(new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        view.setTextSize(14);
+        view.setMaxLines(10);
+        String atLimit = "Line\n".repeat(9) + "Visible";
+        String overflow = atLimit + "\nLast";
+        int shortHeight = height(view, "Short");
+        int cap = height(view, atLimit);
+        assertTrue(cap > shortHeight);
+        assertEquals(cap, height(view, overflow));
+        assertEquals(overflow, view.getText().toString());
+        assertEquals(shortHeight, height(view, "Next"));
+        assertEquals("Next", view.getText().toString());
+        view.setMaxLines(Integer.MAX_VALUE);
+        assertTrue(height(view, overflow) > cap);
+    }
+}
