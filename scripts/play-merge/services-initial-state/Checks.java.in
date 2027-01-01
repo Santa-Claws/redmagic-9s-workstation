@@ -1,0 +1,129 @@
+    private static void start(Fake f) throws Exception {
+        f.session.beginTyped();
+        waitFor(() -> f.conn != null || !f.result.isEmpty());
+        if (f.conn != null) f.conn.onServiceConnected(TARGET, f.remote());
+        waitFor(() -> f.session.count() != 0 || !f.result.isEmpty());
+        assertThrows(SecurityException.class, com.android.internal.gmscompat.GmsHooks::config);
+    }
+
+    private static Fake ready() throws Exception {
+        Fake f = new Fake(CORE);
+        start(f);
+        assertEquals(List.of(1, 14), f.calls);
+        assertEquals(3, f.snapshots);
+        assertEquals(3, f.ownerReads);
+        assertEquals(1, f.watches.size());
+        assertEquals(1, f.session.count());
+        assertFalse(f.session.empty());
+        assertTrue(f.result.isEmpty());
+        return f;
+    }
+
+    private static void retired(Fake f, ReviewSession.Result reason, int count) throws Exception {
+        waitFor(() -> !f.result.isEmpty());
+        f.session.replay();
+        f.session.close();
+        assertEquals(List.of(reason), f.result);
+        assertTrue(f.watches.isEmpty());
+        assertTrue(f.session.empty());
+        assertEquals(count, f.session.count());
+        assertThrows(SecurityException.class, com.android.internal.gmscompat.GmsHooks::config);
+    }
+
+    @Test public void repeatWithoutRefetchThenClose() throws Exception {
+        Fake f = ready();
+        f.session.replay();
+        waitFor(() -> f.session.count() == 2);
+        assertEquals(4, f.snapshots);
+        assertEquals(4, f.ownerReads);
+        assertEquals(List.of(1,14), f.calls);
+        f.session.close();
+        retired(f, CANCELLED, 2);
+    }
+
+    @Test public void retireEveryPackage() throws Exception {
+        for (String pkg : List.of(CORE, TARGET.getPackageName(), ReviewSession.HOLDER)) {
+            Fake f = ready();
+            f.receiver.onReceive(f, new Intent(Intent.ACTION_PACKAGE_REPLACED, Uri.parse("package:" + pkg)));
+            retired(f, REJECTED, 1);
+        }
+    }
+
+    @Test public void binderWatchOutlivesRead() throws Exception {
+        Fake f = ready();
+        var death = f.watches.iterator().next();
+        death.binderDied();
+        f.session.replay(); // Already invalid before the main handler drains.
+        retired(f, REJECTED, 1);
+        Fake fresh = ready();
+        death.binderDied();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(fresh.result.isEmpty());
+        fresh.session.close();
+        retired(fresh, CANCELLED, 1);
+    }
+
+    @Test public void deadline() throws Exception {
+        Fake f = ready();
+        shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS);
+        retired(f, TIMED_OUT, 1);
+    }
+
+    @Test public void changedBeforeReplay() throws Exception {
+        for (int i = 0; i < 4; i++) {
+            Fake f = ready();
+            switch (i) {
+                case 0 -> f.ownerChange = 4;
+                case 1 -> f.changeOn = 4;
+                case 2 -> f.alive = false;
+                case 3 -> f.conn.onBindingDied(TARGET);
+            }
+            f.session.replay();
+            retired(f, REJECTED, 1);
+        }
+    }
+
+    @Test public void rejectedBeforeConsumption() throws Exception {
+        for (int i = 0; i < 7; i++) {
+            Fake f = new Fake(i == 0 ? STORE : CORE);
+            switch (i) {
+                case 1 -> f.mismatch = true;
+                case 2 -> f.ownerChange = 3;
+                case 3 -> f.changeOn = 3;
+                case 4 -> f.failLink = true;
+                case 5 -> f.delayedFailure = true;
+                case 6 -> f.authorized = false;
+            }
+            start(f);
+            retired(f, REJECTED, 0);
+        }
+    }
+
+    @Test public void absentHolder() throws Exception {
+        Fake f = new Fake(CORE);
+        shadowOf(f.getPackageManager()).removePackage(InstalledTest.NAME);
+        start(f);
+        retired(f, REJECTED, 0);
+        assertTrue(f.calls.isEmpty());
+    }
+
+    @Test public void silentHolderReplacement() throws Exception {
+        Fake f = ready();
+        var pkg = InstalledTest.install();
+        pkg.lastUpdateTime++;
+        shadowOf(f.getPackageManager()).installPackage(pkg);
+        f.session.replay();
+        retired(f, REJECTED, 1);
+    }
+
+    @Test public void closeWithReplayQueued() throws Exception {
+        Fake f = ready();
+        f.session.replay();
+        f.session.close();
+        retired(f, CANCELLED, 1);
+        Fake fresh = ready(); // The serial worker has now drained the old job.
+        assertEquals(1, f.session.count());
+        fresh.session.close();
+        retired(fresh, CANCELLED, 1);
+    }
+}

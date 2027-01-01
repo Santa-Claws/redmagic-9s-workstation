@@ -1,0 +1,89 @@
+    // Host only. Keep the reviewed generation until the original five-second deadline.
+    private static final int READY = 5, RECHECKING = 6;
+    private boolean linked;
+    private volatile boolean dead;
+    private final IBinder.DeathRecipient lifetime = () -> {
+        dead = true;
+        main.post(this::reject);
+    };
+    private Initial initialFlags;
+    private int passes;
+
+    private record Initial(boolean ids, boolean backup) {
+        static final String METRICS = "com.google.android.metrics";
+        static final String IDS = "add_external_experiment_ids";
+        static final String BACKUP = "com.google.android.gms.backup";
+        static final String LOG = "PhotosReliability__log_bbg1_backup_state_from_scheduled_task";
+
+        private static boolean take(Caps caps, String ns, String key) {
+            var flag = caps.flags.get(ns).get(key);
+            if (flag.noneOfPermission() != null || flag.value()) throw new SecurityException();
+            return flag.value();
+        }
+
+        static Initial freeze(Caps caps) {
+            if (caps.version != 179) throw new SecurityException();
+            return new Initial(take(caps, METRICS, IDS), take(caps, BACKUP, LOG));
+        }
+
+        private static GmsFlag flag(String key, boolean value) {
+            GmsFlag f = new GmsFlag(key);
+            f.type = GmsFlag.TYPE_BOOL;
+            f.action = GmsFlag.ACTION_SET;
+            f.boolArg = value;
+            return f;
+        }
+
+        void consume() {
+            GmsCompatConfig scratch = new GmsCompatConfig();
+            scratch.addFlag(METRICS, flag(IDS, ids));
+            scratch.addFlag(BACKUP, flag(LOG, backup));
+            GmsHooks.consume(scratch);
+        }
+    }
+
+    private boolean live(int expected) {
+        return current(expected) && linked && server != null && server.isBinderAlive() && !dead;
+    }
+
+    private void dispatch(int expected, Initial first) {
+        onMain();
+        try {
+            if (!live(expected)) throw new SecurityException();
+            if (expected == READING) {
+                if (first == null || initialFlags != null) throw new SecurityException();
+                initialFlags = first;
+            } else if (expected != RECHECKING || first != null || initialFlags == null) {
+                throw new SecurityException();
+            }
+            initialFlags.consume();
+            if (!live(expected)) throw new SecurityException();
+            passes++;
+            phase = READY;
+        } catch (RuntimeException unavailable) {
+            reject();
+        }
+    }
+
+    // A simulated repeated startup signal. Neither rebind nor accept a new configuration.
+    void replay() {
+        onMain();
+        try {
+            if (!live(READY)) throw new SecurityException();
+            phase = RECHECKING;
+            WORK.execute(() -> {
+                try {
+                    if (!current(RECHECKING) || !initial.equals(checks.snapshot(context, process))
+                            || !current(RECHECKING)) throw new SecurityException();
+                    main.post(() -> dispatch(RECHECKING, null));
+                } catch (RuntimeException unavailable) {
+                    main.post(this::reject);
+                }
+            });
+        } catch (RuntimeException unavailable) {
+            reject();
+        }
+    }
+
+    int count() { onMain(); return passes; }
+    boolean empty() { onMain(); return initialFlags == null; }
