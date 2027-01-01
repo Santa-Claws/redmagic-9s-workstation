@@ -76,10 +76,44 @@ def authenticate(directory, floor):
     return authenticated_inputs(directory, floor)[0]
 
 
-def assess(observed, previous):
+def preview_inputs(tree):
+    return {path: index['read'](tree / path, 1024**2) for path in policy['PINS']}
+
+
+def check_preview(files):
+    """Verify the prior source review against the actual candidate tree."""
+    actual = {path: sha256(data).hexdigest() for path, data in files.items()}
+    require(actual == policy['PINS'], 'preview source drift')
+    base = 'frameworks/base/services/core/java/com/android/server/pm/'
+    session = files[base + 'PackageInstallerSession.java']
+    require(b'!isInstallerShell || mOriginalInstallerUid != Process.SHELL_UID' in session and
+            b'return PackageParsingHooks.DEFAULT;' in files[base + 'ext/PackageHooksRegistry.java'],
+            'preview policy changed')
+    config = files['packages/apps/GmsCompat/assets/gmscompat_config']
+    limits = re.findall(rb'^\[1008\]\n(\d+) (\d+)$', config, re.M)
+    require(len(limits) == 1 and tuple(map(int, limits[0])) == policy['CAPS'],
+            'preview limits changed')
+
+
+def assess(observed, previous, preview=None):
     """Match only an exact historical projection. No success path to installation."""
     require(type(observed) is dict and digest(observed) == PROJECTION, 'inventory mismatch')
     check_transition(previous, VERSIONS)
     require(policy['transition'](previous[:2], VERSIONS[:2]) == 'over cap',
             'local version policy changed, re-review')
-    return 'BLOCKED: exceeds local caps, no approved installer channel'
+    server = 'preview source unverified'
+    parser = 'preview parser unverified'
+    if preview is not None:
+        check_preview(preview)
+        server = 'preview denies ordinary installers for Core and Store'
+        parser = 'preview uses default parser'
+    excess = [f'{name} {version} > {cap}' for name, version, cap in
+              zip(('Core', 'Store'), VERSIONS[:2], policy['CAPS'], strict=True) if version > cap]
+    require(len(excess) == 2, 'expected both versions over cap')
+    return '\n'.join((
+        'BLOCKED independent catalog delivery: project-wide caps exceeded (' +
+        ', '.join(excess) + '), ' + server,
+        'BLOCKED Store-origin Core/Store replacements: above Store session ceilings, ' + server,
+        'BLOCKED Store delivery of other apps: prior manifest review found no '
+        'REQUEST_INSTALL_PACKAGES, ' + parser,
+    ))

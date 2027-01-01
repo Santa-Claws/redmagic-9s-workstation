@@ -4,14 +4,27 @@
 
 ## Reproduce
 
-From the project root, use Python 3.11+ with cryptography. The second run requires the private, previously collected [catalog files](play-config.md), `metadata.1.0.sjson` and `build.gradle.kts`. Neither of these two commands opens APKs.
+From the project root, use Python 3.11+ with cryptography. The two metadata runs require the private, previously collected [catalog files](play-config.md), `metadata.1.0.sjson` and `build.gradle.kts`. The third run also needs the disabled overlay7 tree. None opens APKs.
 
 ```sh
 python3 -IB scripts/play-merge/catalog-trial/test.py
 python3 -IB scripts/play-merge/catalog-trial/test.py "$PRIVATE_CATALOG"
+python3 -IB scripts/play-merge/catalog-trial/test.py "$PRIVATE_CATALOG" --tree "$OVERLAY_TREE"
 ```
 
 The synthetic run passed 13 expected rejections. The full run verified the signed December 21, 2026 snapshot and passed 105 expected rejections including the 13 synthetic cases. The script uses invented prior versions and a test timestamp floor. It does not read device state or maintain a persistent high-water mark.
+
+## Three separate denials
+
+With the preview tree, 110 negative checks passed. The five extra cases reject an absent source set and a one-byte change to each of four [pinned files](../../scripts/play-merge/update-policy/audit.py). Without the tree, the result labels the server and parser evidence unverified. No output permits installation.
+
+| Operation | Why this trial declines |
+| --- | --- |
+| Independent catalog updates to Core and Store | Both exceed the project's universal ceilings. The preview also requires Shell as both current and original installer in `PackageInstallerSession.java` lines 4913–4922. |
+| Store-origin replacements of Core and Store | Both exceed the historical Store session limits. The preview's ordinary installer denial still applies. This trial excludes equal-version split delivery. |
+| Store installing other apps | The [previous manifest review](play-installer-identity.md) found no ordinary install request. The pinned `PackageHooksRegistry.java` returns the default parser. This reason is independent of version limits. |
+
+The fixture checks the companion 1009 manifest and config 170 asset against their earlier pins and matches row 1008 to the local version policy. The Core ceiling dates to [December 2024](https://github.com/GrapheneOS/platform_packages_apps_GmsCompat/commit/df181d5892ccef96fcfca14d6d794a3618d24697) and the Store ceiling to [January 2025](https://github.com/GrapheneOS/platform_packages_apps_GmsCompat/commit/1cd81d928b7b01a966a53ae6c0da62dab059d34e). [Config 179](https://github.com/GrapheneOS/platform_packages_apps_GmsCompat/blob/dfa825dc74281ff8d6db90731f8facb44b3238c9/gmscompat_config#L332-L339) retains both. Metadata cannot establish what a package declares or which signer is installed.
 
 ## What is bound together
 

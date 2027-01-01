@@ -38,14 +38,26 @@ def transitions():
     reject('inventory mismatch', t['assess'], {}, prior)
 
 
-def snapshot(directory):
+def snapshot(directory, tree):
     stamp = t['index']['FIRST_TIME']
     reject('stale snapshot', t['authenticate'], directory, stamp + 1)
     row = t['authenticate'](directory, stamp)
     assess = t['assess']
-    decision = assess(row, prior)
-    if not decision.startswith('BLOCKED'):
+    preview = t['preview_inputs'](tree) if tree else None
+    decision = assess(row, prior, preview)
+    lines = decision.splitlines()
+    if len(lines) != 3 or any(not line.startswith('BLOCKED ') for line in lines):
         raise AssertionError('unexpected admission')
+    if ('project-wide caps' not in lines[0] or 'Store session ceilings' not in lines[1]
+            or 'REQUEST_INSTALL_PACKAGES' not in lines[2] or 'cap' in lines[2]
+            or ('unverified' in decision) != (tree is None)):
+        raise AssertionError('channel reasons conflated')
+    if preview is not None:
+        if decision.count('preview denies ordinary installers') != 2 or 'default parser' not in lines[2]:
+            raise AssertionError('missing preview evidence')
+        for name, source in preview.items():
+            reject('preview source drift', assess, row, prior, {**preview, name: source + b' '})
+        reject('preview source drift', assess, row, prior, {})
     print('Historical metadata matched. Synthetic prior.', decision)
     reject('replay', assess, row, versions)
     reject('rollback', assess, row, (*prior[:2], 180))
@@ -88,10 +100,13 @@ def snapshot(directory):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', nargs='?', type=Path)
+    parser.add_argument('--tree', type=Path, help='reviewed disabled preview tree')
     args = parser.parse_args()
+    if args.tree and not args.directory:
+        parser.error('--tree requires a catalog directory')
     transitions()
     if args.directory:
-        snapshot(args.directory)
+        snapshot(args.directory, args.tree)
     else:
         print('Synthetic only. Authenticated catalog checks skipped.')
     print('PASS', count, 'expected rejections. No APK or device checks.')
