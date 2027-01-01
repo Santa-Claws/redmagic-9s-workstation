@@ -49,10 +49,20 @@ def check_internal_graph(parent, files, manifest):
           "graph layer changed")
 
 
+def selection(a):
+    if a.joint:
+        from joint import Joint
+        return Joint(a.joint, a.source, a.preview, a.xml, a.stock_out, a.graph_out,
+                     a.scratch, HERE.parents[2])
+    if a.internal or a.restricted or a.standalone:
+        return standalone if a.standalone else restricted if a.restricted else boundary
+    return None
+
+
 def preflight(a):
     graph.inputs(a.source, a.preview, a.xml, a.scratch)
-    if a.internal or a.restricted or a.standalone:
-        profile = standalone if a.standalone else restricted if a.restricted else boundary
+    profile = selection(a)
+    if profile:
         check_internal_graph(a.graph_out.parent, *profile.verify(a.source, a.preview))
     for folder in (a.graph_out, a.stock_out):
         check(folder.name == "out" and folder.is_dir(), "expected out directory")
@@ -65,7 +75,8 @@ def preflight(a):
         check(sha256(tool.read_bytes()).hexdigest() == pin, "host tool mismatch " + name)
     subprocess.run(["/usr/bin/bash", "--noprofile", "--norc", "-n", HERE / "namespace.bash"],
                    env=ENV, stdin=subprocess.DEVNULL, check=True)
-    after = extract.load(a.graph_out, a.stock_out, a.source, a.preview, standalone=a.standalone)
+    after = extract.load(a.graph_out, a.stock_out, a.source, a.preview,
+                         standalone=a.standalone, joint=bool(a.joint))
     if a.control:
         after = {key: extract.parse(a.stock_out, key, stock=True) for key in after}
     for edge in after.values():
@@ -191,6 +202,7 @@ def main():
         parser.add_argument(arg, type=graph.path)
     parser.add_argument("--run", action="store_true", help="run only the validated API checks")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--joint", type=graph.path, metavar="BUILD", help="check a disabled sdk-joint build")
     group.add_argument("--standalone", action="store_true", help="check the companion-only profile")
     group.add_argument("--restricted", action="store_true", help="check the restricted internal profile")
     group.add_argument("--internal", action="store_true", help="keep candidate hooks internal")
@@ -205,8 +217,8 @@ def main():
     print("Private child under scratch:", work.name, flush=True)
     prepare(work, a.stock_out, surfaces)
     layer = "control" if a.control else a.preview / "tree"
-    if a.internal or a.restricted or a.standalone:
-        profile = standalone if a.standalone else restricted if a.restricted else boundary
+    profile = selection(a)
+    if profile:
         layer = profile.materialize(a.source, a.preview, work / "narrow")
     command = [
         "/usr/bin/unshare", "--user", "--map-root-user", "--mount", "--net",

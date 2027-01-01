@@ -47,3 +47,15 @@ STANDALONE = {
         "098f2aff8a6b3de923f919e62fe2fc923a5bec1c51426e5f1272c1b1e5e44086",
     ),
 }
+
+# Framework-only layer from the disabled SDK joint build.
+JOINT = {
+    "public": ("b763e8a79e5f3b7032470186f7e1f2bfa2be676a0b61ce3626158e1fd35c05e9",
+               "eff05a085016804978abedf5535c9894a970709b06b53696f94af2dd85d83d88"),
+    "system": ("99efcdf782b60697d359458f5303e3cece126d88f787f7f3936413ef53243c55",
+               "ba208d8f0fac6945b9189e5c08471e3deac042cf272676c569ed70b60e5052ce"),
+    "module-lib": ("4a56d2eeb3c3cba20283d4a940dd8eeba65785aa2ad7da00586a5874f06a001f",
+               "15012427ef070238f70c278a4ae9315fe246eb1bdf26e7fa7cb19326a062bebb"),
+    "test": ("e7edb627f6adc2dc369b4f55fd5cd4910e6c9e2e6e48ca6d1b3aeaf41645f36a",
+               "b6abdb7ab30c2c1b2b87e91ed95139189646e51de1fc4981134104d64d7a907e"),
+}

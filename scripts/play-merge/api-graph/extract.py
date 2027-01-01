@@ -8,7 +8,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from tiro_graph_pins import PINS, SOURCE, STANDALONE, STOCK
+from tiro_graph_pins import JOINT, PINS, SOURCE, STANDALONE, STOCK
 sys.path.insert(0, str(HERE.parent))
 import preview as preview_check
 
@@ -66,14 +66,17 @@ def one(items, message):
     return choices[0]
 
 
-def parse(out, profile, stock=False, *, standalone=False):
-    check(not (stock and standalone), "conflicting graph profiles")
+def parse(out, profile, stock=False, *, standalone=False, joint=False):
+    check(sum((stock, standalone, joint)) <= 1, "conflicting graph profiles")
     module = ("" if profile == "public" else profile + "-") + "api-stubs-docs-non-updatable"
     rule = f"m.{module}_android_common"
     base = f"out/soong/.intermediates/frameworks/base/api/{module}/android_common"
     manifest = base + "/metalava.sbox.textproto"
     block = fragment(out, profile, rule)
-    block_pin, raw_pin = STANDALONE[profile] if standalone else PINS[profile][int(stock)]
+    if joint:
+        block_pin, raw_pin = JOINT[profile]
+    else:
+        block_pin, raw_pin = STANDALONE[profile] if standalone else PINS[profile][int(stock)]
     check(sha256(block).hexdigest() == block_pin, "module block changed: " + module)
     parts = block.decode("ascii").replace("$\n", "").split("\n\n")
     builds = [p.splitlines()[0].split() for p in parts if p.startswith("build ")]
@@ -141,7 +144,7 @@ def additions(before, after, source, tree, expected):
         regular(tree, name)
 
 
-def compare(profile, before, after, stock_out, source, tree, *, standalone=False):
+def compare(profile, before, after, stock_out, source, tree, *, standalone=False, joint=False):
     base = f"soong/.intermediates/frameworks/base/api/{after.module}/android_common"
     check(regular(stock_out, base + "/everything.metalava.rsp").read_bytes() ==
           " ".join(before.rsp).encode("ascii"), "stock response file mismatch")
@@ -152,10 +155,10 @@ def compare(profile, before, after, stock_out, source, tree, *, standalone=False
     cmd = re.compile(rb"^ command: .+$", re.M)
     check(len(cmd.findall(old)) == 1 and cmd.findall(old) == cmd.findall(after.manifest.read_bytes()),
           "Metalava commands differ")
-    additions(before.rsp, after.rsp, source, tree, 37)
+    additions(before.rsp, after.rsp, source, tree, 23 if joint else 37)
     additions(sum(before.aidl_groups, ()), sum(after.aidl_groups, ()), source, tree, 8)
-    additions(before.dependencies, after.dependencies, source, tree, 75 if standalone else 76)
-    if standalone:
+    additions(before.dependencies, after.dependencies, source, tree, 61 if joint else 75 if standalone else 76)
+    if standalone or joint:
         core = "frameworks/base/core/java/com/android/internal/gmscompat/"
         check(core + "GmsCompatTrust.java" in after.dependencies and
               all(not name.endswith("GmsCompatLib.java") for name in after.dependencies),
@@ -179,19 +182,19 @@ def verify_generated(stock_out, names):
     check(fingerprint_files(stock_out, names, "out/") == STOCK, "stock generated inputs or outputs changed")
 
 
-def load(graph_out, stock_out, source, preview, *, standalone=False):
+def load(graph_out, stock_out, source, preview, *, standalone=False, joint=False):
     """Read and validate four surfaces. Paths in tuples are source-root relative."""
     graph_out, stock_out, source, preview = (
         Path(p).resolve(strict=True) for p in (graph_out, stock_out, source, preview))
-    tree = graph_out.parent / "narrow/tree" if standalone else preview / "tree"
+    tree = graph_out.parent / "narrow/tree" if standalone or joint else preview / "tree"
     preview_check.verify(source, preview)
     results = {}
     generated = set()
     original = set()
     for profile in PROFILES:
         before = parse(stock_out, profile, stock=True)
-        after = parse(graph_out, profile, standalone=standalone)
-        compare(profile, before, after, stock_out, source, tree, standalone=standalone)
+        after = parse(graph_out, profile, standalone=standalone, joint=joint)
+        compare(profile, before, after, stock_out, source, tree, standalone=standalone, joint=joint)
         results[profile] = after
         generated.update(before.outputs + before.generated)
         original.update(before.rsp + before.dependencies + sum(before.aidl_groups, ()))

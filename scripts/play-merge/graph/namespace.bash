@@ -1,6 +1,6 @@
 # Internal shell fragment. run.py supplies validated arguments inside unshare.
 set -euo pipefail
-[[ $# == 3 && $EUID == 0 ]]
+[[ $# == 4 && $EUID == 0 ]]
 read -r inside outside count </proc/self/uid_map
 [[ $inside == 0 && $outside != 0 && $count == 1 ]]
 d=$1
@@ -8,7 +8,14 @@ source_root=$2
 overlay=$3
 cd "$d"
 mount -t overlay overlay -o "ro,userxattr,lowerdir=extras:$overlay:$source_root" "$d/root"
-[[ -r "$d/root/packages/apps/GmsCompat/Android.bp" ]]
+case $4 in
+    preview) [[ -r "$d/root/packages/apps/GmsCompat/Android.bp" ]] ;;
+    joint)
+        [[ ! -e "$d/root/packages/apps/GmsCompat" ]]
+        [[ -r "$d/root/frameworks/base/core/java/com/android/internal/gmscompat/GmsCompatApp.java" ]]
+        ;;
+    *) exit 3 ;;
+esac
 [[ ! -e "$d/root/vendor/redmagic-private/avb-rsa4096.pem" ]]
 exec bwrap --die-with-parent --new-session --unshare-pid --unshare-ipc \
     --unshare-uts --hostname workstation --unshare-net --cap-drop ALL --clearenv \

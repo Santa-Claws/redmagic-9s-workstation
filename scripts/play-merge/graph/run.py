@@ -132,18 +132,24 @@ def main():
         parser.add_argument(arg, type=path)
     parser.add_argument("--run", action="store_true", help="explicitly execute the offline graph")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--joint", type=path, metavar="BUILD", help="check a disabled sdk-joint build")
     group.add_argument("--standalone", action="store_true", help="check the companion-only profile")
     group.add_argument("--restricted", action="store_true", help="also remove optional hooks and validate scope data")
     group.add_argument("--internal", action="store_true", help="keep dormant APIs internal")
     args = parser.parse_args()
     os.umask(0o077)
     files = inputs(args.source, args.overlay, args.xml, args.scratch)
-    if args.internal or args.restricted or args.standalone:
+    profile = None
+    if args.internal or args.restricted or args.standalone or args.joint:
         sys.path.insert(0, str(HERE.parent / "api-replay"))
         import boundary
         import restricted
         import standalone
-        profile = standalone if args.standalone else restricted if args.restricted else boundary
+        if args.joint:
+            from joint import Joint
+            profile = Joint(args.joint, args.source, args.overlay, args.xml, args.scratch, HERE.parents[2])
+        else:
+            profile = standalone if args.standalone else restricted if args.restricted else boundary
         profile.verify(args.source, args.overlay)
         print("Verified internal API candidate", profile.AFTER, flush=True)
     env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
@@ -158,19 +164,19 @@ def main():
     print("Private output directory under scratch:", work.name, flush=True)
     stage(work, files)
     layer = args.overlay / "tree"
-    if args.internal or args.restricted or args.standalone:
+    if profile:
         layer = profile.materialize(args.source, args.overlay, work / "narrow")
     command = [
         "/usr/bin/unshare", "--user", "--map-root-user", "--mount", "--net",
         "--propagation", "private", "/usr/bin/bash", "--noprofile", "--norc",
-        "-c", script, "graph", work, args.source, layer,
+        "-c", script, "graph", work, args.source, layer, "joint" if args.joint else "preview",
     ]
     with (work / "graph.log").open("xb") as log:
         result = subprocess.run(command, env=env, cwd=work, stdin=subprocess.DEVNULL,
                                 stdout=log, stderr=subprocess.STDOUT)
     require(result.returncode == 0 and (work / "tmp/graph-completed").is_file(),
             "offline graph failed, inspect private graph.log")
-    (work / "profile").write_text((profile.AFTER if args.internal or args.restricted or args.standalone else preview.EXPECTED) + "\n")
+    (work / "profile").write_text((profile.AFTER if profile else preview.EXPECTED) + "\n")
     print("lineage_tiro bp4a userdebug graph completed. No ROM target requested.")
 
 

@@ -38,3 +38,21 @@ The [compiled compatibility audit](play-sdk-joint-hidden.md) preserved all 322 p
 A [separate compilation of six other shipped sources](play-sdk-joint-extra.md) matched the non-private descriptors of 122 classes and six static initializers. Two Java test call sites compiled and four Kotlin exclusions resolved. Android did not run the platform test suites.
 
 These checks leave the shipped framework unchanged. They do not establish that every Android service, provider, existing parcel format or app behaves as before. The layer still touches package management, telephony and media. In particular, a location allowlist change performs work outside the disabled hook. Remove unrelated changes, verify final DEX and boot behavior, and review the installation and update path before considering activation.
+
+## Run the Soong and Metalava comparison
+
+Use the same private inputs as the [standalone profile](play-standalone.md). Set `PREVIEW` to the verified 363-file disabled preview and `XML` to the frozen manifest. Choose separate existing mode 0700 directories for the graph and replay outside the repository, all inputs and each other. Allow about 12 GiB of temporary storage for graph generation. Run as an ordinary user.
+
+```sh
+python3 -IB "$tools/graph/run.py" "$FROZEN" "$PREVIEW" "$XML" "$GRAPH_SCRATCH" --joint "$JOINT" --run
+# Use the new graph child printed by that run.
+GRAPH_OUT="$GRAPH_SCRATCH/$GRAPH_CHILD/out"
+python3 -IB "$tools/api-replay/replay.py" "$FROZEN" "$PREVIEW" "$XML" "$STOCK_OUT" \
+    "$GRAPH_OUT" "$REPLAY_SCRATCH" --joint "$JOINT" --run
+```
+
+The older preview remains a checked prerequisite. Only the separate 169-file framework layer is mounted over stock for this profile. Seven negative checks rejected overlapping paths in either direction, a changed file, a missing file, a symlink, an extra source and an overly permissive build directory. The original tree passed again after each group of checks.
+
+All four non-updatable Metalava modules retained stock commands, generated inputs, flags and ordering of retained sources. Each gained 23 Java response entries, eight AIDL sources and 61 dependency entries. The 35 comparisons matched, including current and removed APIs. Public, system and module-lib each matched nine outputs. Test matched eight. Existing diagnostics moved with matching source lines. The older standalone graph and replay also passed input validation.
+
+Android API checks do not check the wire formats of existing objects. In particular, the disabled layer adds fields to both `ApplicationInfo` and `PackageInstaller.SessionParams` when parceling. Neither belongs in a stock-compatible disabled build.
