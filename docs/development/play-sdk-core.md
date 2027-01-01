@@ -45,3 +45,5 @@ The [offline policy comparison](play-local-policy.md) identifies the compatibili
 The [two-UID protocol test](../../scripts/play-merge/sdk-protocol-trial/) passed on Android 16 at first launch and after stopping both processes. It exercised the restricted client's real synchronous Binder methods. The Play role stayed disabled.
 
 The [offline holder check](../../scripts/play-merge/sdk-holder/) also passed twice. It tests the signed input before the companion would parse it.
+
+The [three-app relay test](../../scripts/play-merge/sdk-protocol-relay/) also passed twice with the same receiver. The original client retained its access. An unrelated same-signer app and a private isolated process both failed to use its forwarded handle.
