@@ -39,3 +39,5 @@ python3 -IB scripts/play-merge/installer-base/check.py "$FROZEN" "$PLAY_CATALOG"
 ```
 
 The check accepted the exact signed base and rejected 85312740 as a negative control. No required ABI split was downloaded or checked. This base alone is incomplete. No APK code ran, no device was tested and the existing release policy is unchanged.
+
+The [Owner package observer](play-installer-source.md) repeats this check on Android 16’s parsed and finalized Store package. It also tests stale identity, same-length split substitutions and policy revocation during the last package lookup.

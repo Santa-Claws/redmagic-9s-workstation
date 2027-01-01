@@ -8,6 +8,7 @@ import android.os.UserHandle;
 
 import com.android.server.pm.PackageManagerLocal.UnfilteredSnapshot;
 import com.android.server.pm.pkg.PackageState;
+import com.android.server.pm.pkg.SharedUserApi;
 
 import java.util.Arrays;
 import java.util.Map;
@@ -43,7 +44,7 @@ final class OwnerPackages {
                 && Arrays.equals(splits, app.splitNames) && Arrays.equals(paths, app.splitSourceDirs);
     }
 
-    private boolean alone(Map<String, PackageState> packages, boolean expected) {
+    private boolean alone(Map<String, ? extends PackageState> packages, boolean expected) {
         boolean found = false;
         for (var entry : packages.entrySet()) {
             var state = entry.getValue();
@@ -93,17 +94,22 @@ final class OwnerPackages {
                 && OwnerSnapshot.signingFor(process, new SigningInfo(pkg.getSigningDetails()));
     }
 
+    // All three maps must come from a single system-server snapshot.
+    boolean reviewMaps(Map<String, ? extends PackageState> packages,
+            Map<String, ? extends PackageState> disabled, Map<String, ? extends SharedUserApi> shared) {
+        if (!alone(packages, true) || !alone(disabled, false)) return false;
+        for (var identity : shared.values()) {
+            if (identity == null || identity.getAppId() == uid) return false;
+        }
+        return current(packages.get(name));
+    }
+
     // No snapshot objects escape. The caller owns close() including on errors.
     boolean review(UnfilteredSnapshot snapshot) {
         if (snapshot == null) return false;
         try {
-            var packages = snapshot.getPackageStates();
-            if (!alone(packages, true) || !alone(snapshot.getDisabledSystemPackageStates(), false))
-                return false;
-            for (var identity : snapshot.getSharedUsers().values()) {
-                if (identity == null || identity.getAppId() == uid) return false;
-            }
-            return current(packages.get(name));
+            return reviewMaps(snapshot.getPackageStates(), snapshot.getDisabledSystemPackageStates(),
+                    snapshot.getSharedUsers());
         } catch (RuntimeException unavailable) {
             return false;
         }
