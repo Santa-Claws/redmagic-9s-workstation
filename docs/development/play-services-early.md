@@ -10,6 +10,15 @@ A [disposable factory probe](../../scripts/play-merge/sdk-first-start/README.md#
 * After application creation, compare both the bind and LoadedApk views to the original observation. A move to a new APK path in both views, an unexpected class, a changed bit or another layout mismatch prevents scheduling the later review. The comparison uses current process and application identity supplied by ActivityThread.
 * A match only allows a later diagnostic. Class names and paths can be copied. These local checks cannot authenticate a signer, establish a trusted data source or tell whether the package was replaced after capture. A separate live check is required. The [peer](play-services-peer.md) still refuses connections. No compatibility flags are installed or changed.
 
+## A second view from PackageManager
+
+The [paired comparison](../../scripts/play-merge/services-early/receipt/) builds on the local check above. During this experiment the first reply precedes the call to getPackageInfo. The second comes from the ordinary ActivityThreadHooks.onBind after creating the app context. Both calls use the existing private method getExtraAppBindArgs. A [custom factory](https://developer.android.com/reference/android/app/AppComponentFactory#instantiateClassLoader(java.lang.ClassLoader,%20android.content.pm.ApplicationInfo)) can run between them. The second reply is **not** a fresh lookup after application creation.
+
+* On the server, keep the caller, installed-user and package checks and filtered package state. An ordinary, running Owner candidate must pass [the package checks](play-sdk-bound-server.md) against the current, disabled-system and shared-user maps of one Computer snapshot, including its parsed and committed signing history. An unavailable or rejected comparison adds nothing.
+* A successful comparison adds only the calling app’s package name, UID, version, base path and last update time to its own reply. The client checks both replies against immutable launch fields, then checks the bound and loaded views again after application creation. The stale stopped bit in the initial bind is allowed only with matching local views. Live stopped state rejects the comparison.
+* The early reply never applies scope flags, grants permissions or loads app code. A successful match only reaches the [foreground review](play-services-first-resume.md). The caller controls its own process and can fabricate or replay local data. Timestamps cannot prove continuity, and package reinstallations or changes may occur between checks. Never authorize access based on this result.
+* This is a host-only experiment. Both branches ship disabled in the sources and neither edit is part of the normal ROM build. The extra synchronous IPC, map scans, cold-start latency, update races, external process behavior and service availability need a disposable system before considering use. No Play binaries were executed.
+
 ## Reproduce offline
 
 Use the frozen Android tree and output, the [bound-state inputs](play-sdk-bound-state.md), authenticated catalog, host test dependencies and the private paths from the [foreground trial build](play-services-first-resume.md#offline-reproduction).
@@ -26,3 +35,18 @@ python3 -IB "$p/framework.py" "$OWNER_LAB" "$SERVICES_SOURCE_RUN" \
 All 12 Android 16 host cases passed, including simultaneous changes to both paths, field changes and atypical binds. The host reads real parsed package data. It simulates launching the process. The second check compiles the complete ActivityThread against the redacted platform header in private scratch. It adds no Instrumentation hook. With the switch off, 34 class disassemblies match after normalizing constant pool references and the expected 91 local references shifted by one slot in the bind method. No branch targets, handlers or instructions changed apart from the local indices. This comparison says nothing about binary reproducibility of a complete system image.
 
 The temporary enabled compilation puts capture before getPackageInfo, then application construction, provider installation, application creation callback, the second check and finally the foreground observer, in that order. Only the synthetic APK was installed on the phone. No modified framework or Google package was installed. [Owner activation requirements](play-owner-blockers.md) remain open.
+
+### PackageManager comparison
+
+With the same paths, run the following two checks.
+
+```sh
+python3 -IB "$p/receipt/test.py" "$FROZEN" "$STOCK_OUT" "$OVERLAY_TREE" \
+    "$CATALOG" "$HOST_DEPS" "$PRIVATE_SCRATCH"
+python3 -IB "$p/receipt/framework.py" "$OWNER_LAB" "$SERVICES_SOURCE_RUN" \
+    "$JOINED" "$SESSION_SRC" "$DELIVERY"
+```
+
+All 22 Android 16 host cases passed. The test harness supplies three snapshot maps through a Computer proxy and round-trips both replies through Android Parcel. Cases include changed install time, changed path, current or historical signer mismatch, duplicate UIDs, disabled and shared packages, existing unrelated fields, malformed replies and unavailable data. This exercises the comparison with Android package classes. It does not simulate a live Binder caller identity.
+
+The source replay rebuilt 2,082 ordinary and 517 generated service sources into 7,200 implementation classes before compiling the two PackageManager variants against the generated services header. The inactive PackageManagerHooks disassembly matched after exactly 51 constant-pool references moved by two. The 34 ActivityThread disassemblies matched with the same 91 local moves as the earlier check. Private comparison builds checked method order on both sides. The service processor warned that it targets Java 17 on a Java 21 build. No production image, hardware boot or DEX comparison for this experiment is implied.

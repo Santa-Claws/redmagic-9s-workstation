@@ -59,7 +59,7 @@ def inputs(src, joined, session, delivery):
     return gate, review + [owner, specialized, HERE / "EarlyLaunch.java"]
 
 
-def main(lab, prior, joined, session, delivery):
+def main(lab, prior, joined, session, delivery, *, extension=None):
     frozen, out, home, _ = boot["g"]["prepare"](lab, prior)
     jdk = frozen / "prebuilts/jdk/jdk21/linux-x86/bin"
     javac = pin(jdk / "javac", "18351d7a271f6b8bd17f9e8fef6bb04baa7cf008cbc8a3a782a93a2f5c48ecfa")
@@ -75,7 +75,11 @@ def main(lab, prior, joined, session, delivery):
         gate, review = inputs(work / "test", joined, session, delivery)
         original = tree / ACTIVITY
         candidate = work / ACTIVITY
-        client["write"](candidate, connect(original.read_text()))
+        patch = connect
+        if extension is not None:
+            patch = extension.connect
+            review.extend(extension.extra(work / "test"))
+        client["write"](candidate, patch(original.read_text()))
 
         def compile_and_read(name, sources):
             dst = work / name
@@ -125,7 +129,11 @@ def main(lab, prior, joined, session, delivery):
         sequence = ["EarlyLaunch.capture:", "Method getPackageInfo:", "LoadedApk.makeApplicationInner:",
                     "Method installContentProviders:", "Instrumentation.callApplicationOnCreate:",
                     "EarlyLaunch.matches:", "FirstResume.afterCreate:"]
-        check(all(active.count(mark) == 1 for mark in sequence), "unexpected startup calls")
+        if extension is not None:
+            sequence = extension.sequence
+            extension.validate(work, frozen, out, tree, env, javac, javap, off, active)
+        for mark in sequence:
+            check(active.count(mark) == 1, f"unexpected startup calls {mark} {active.count(mark)}")
         offsets = [active.index(mark) for mark in sequence]
         check(offsets == sorted(offsets), "startup order changed")
         check("OwnerBind.review:" not in active and "OwnerBind.observed:" not in active,

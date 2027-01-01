@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.server.ext;
+
+import android.content.pm.ApplicationInfo;
+import android.os.Bundle;
+import android.util.ArrayMap;
+
+import com.android.server.pm.Computer;
+import com.android.server.pm.PackageManagerLocal.UnfilteredSnapshot;
+import java.lang.reflect.Proxy;
+import java.util.Map;
+
+/** Offline bridge for the three Computer methods used in this experiment. */
+public final class Host {
+    private static ArrayMap<Object, Object> read(Map<?, ?> input) {
+        var map = new ArrayMap<Object, Object>();
+        map.putAll(input);
+        return map;
+    }
+
+    public static void append(Bundle args, UnfilteredSnapshot snapshot, int uid, String requested,
+            ApplicationInfo app, int[] seen) {
+        Computer pm = (Computer) Proxy.newProxyInstance(Computer.class.getClassLoader(),
+                new Class<?>[]{Computer.class}, (p, method, arguments) -> {
+            seen[0]++;
+            return switch (method.getName()) {
+                case "getPackageStates" -> read(snapshot.getPackageStates());
+                case "getDisabledSystemPackageStates" -> read(snapshot.getDisabledSystemPackageStates());
+                case "getSharedUsers" -> read(snapshot.getSharedUsers());
+                default -> throw new AssertionError(method);
+            };
+        });
+        OwnerReceipt.append(args, pm, uid, requested, app);
+    }
+}

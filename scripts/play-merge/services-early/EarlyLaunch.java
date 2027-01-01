@@ -50,6 +50,13 @@ final class EarlyLaunch {
         }
     }
 
+    // The first reply must refer to the exact launch seen before the request.
+    boolean describes(ApplicationInfo app, int currentUid, String process) {
+        return currentUid == uid && name.equals(process) && declared(process, app)
+                && path.equals(app.sourceDir) && stopped == (app.flags & ApplicationInfo.FLAG_STOPPED)
+                && OwnerSnapshot.local(uid, process, app, app);
+    }
+
     // One call after onCreate, before the next main-loop turn. Check both current views
     // against fixed package layouts and the original path. A later worker still has to
     // check PackageManager, signer lineage, the live stopped bit and the other packages.

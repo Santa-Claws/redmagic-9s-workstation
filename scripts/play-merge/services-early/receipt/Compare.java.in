@@ -1,0 +1,161 @@
+    private static final String ENTRY = "tiro.review.launch.1";
+
+    private static android.os.Bundle roundTrip(android.os.Bundle args) {
+        var parcel = android.os.Parcel.obtain();
+        try {
+            parcel.writeBundle(args);
+            parcel.setDataPosition(0);
+            var result = parcel.readBundle();
+            assertEquals(0, parcel.dataAvail());
+            assertNotNull(result);
+            return result;
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    private static android.os.Bundle issue(ServerView v, int uid, String requested, ApplicationInfo app,
+            boolean visible, int reads) {
+        var args = new android.os.Bundle();
+        args.putIntArray("flags", new int[]{3, 7});
+        args.putString("other", "keep");
+        int[] seen = {0};
+        com.android.server.ext.Host.append(args, v, uid, requested, app, seen);
+        assertEquals(reads, seen[0]);
+        args = roundTrip(args);
+        assertArrayEquals(new int[]{3, 7}, args.getIntArray("flags"));
+        assertEquals("keep", args.getString("other"));
+        assertEquals(visible ? 3 : 2, args.size());
+        assertEquals(visible, args.containsKey(ENTRY));
+        return args;
+    }
+
+    private static android.os.Bundle fresh(ServerView v) {
+        return issue(v, v.f.uid, v.f.name, v.f.bound, true, 3);
+    }
+
+    @Test public void observeAcrossLoad() throws Exception {
+        for (String name : List.of(CORE, STORE)) {
+            var v = new ServerView(name);
+            var f = v.f;
+            v.owner();
+            f.state.setLastUpdateTime(23);
+            var data = launch(f, name);
+            data.appInfo = bindArgument(f.bound);
+            data.appInfo.flags |= ApplicationInfo.FLAG_STOPPED;
+            var loaded = bindArgument(data.appInfo);
+            var capture = EarlyLaunch.capture(data, f.uid, 0, name, true);
+            var first = fresh(v);
+            var observation = OwnerObservation.begin(capture, first, data.appInfo, f.uid, name);
+            assertNotNull(observation);
+            first.getBundle(ENTRY).clear();
+            var again = fresh(v);
+            assertTrue(observation.same(again, data, loaded, f.uid, 0, name, true));
+            assertFalse(observation.same(again, data, loaded, f.uid, 10, name, true));
+            assertFalse(observation.same(again, data, loaded, f.uid + 1, 0, name, true));
+            assertFalse(observation.same(again, data, loaded, f.uid, 0, name + ":other", true));
+            assertFalse(observation.same(null, data, loaded, f.uid, 0, name, true));
+            assertNull(OwnerObservation.begin(null, again, loaded, f.uid, name));
+            assertNull(OwnerObservation.begin(capture, null, loaded, f.uid, name));
+            v.f.state.setLastUpdateTime(24);
+            assertFalse(observation.same(fresh(v), data, loaded, f.uid, 0, name, true));
+            v.f.state.setLastUpdateTime(0);
+            issue(v, f.uid, name, f.bound, false, 3);
+            v.f.state.setLastUpdateTime(23);
+            v.owner().setStopped(true);
+            issue(v, f.uid, name, f.bound, false, 3);
+            v.owner();
+            issue(v, f.uid, name, data.appInfo, false, 0);
+            issue(v, f.uid + 1, name, f.bound, false, 0);
+            issue(v, f.uid, name + ":other", f.bound, false, 0);
+            assertTrue(observation.same(fresh(v), data, loaded, f.uid, 0, name, true));
+        }
+    }
+
+    @Test public void staleLocalEvenWithMatchingReply() throws Exception {
+        var v = new ServerView(CORE);
+        v.owner();
+        var f = v.f;
+        f.state.setLastUpdateTime(32);
+        var early = EarlyLaunch.capture(launch(f, CORE), f.uid, 0, CORE, true);
+        var reply = fresh(v);
+        assertNotNull(OwnerObservation.begin(early, reply, f.bound, f.uid, CORE));
+        var moved = bindArgument(f.bound);
+        moved.sourceDir = moved.publicSourceDir = "/new/base.apk";
+        for (int i = 0; i < moved.splitNames.length; ++i) {
+            moved.splitSourceDirs[i] = moved.splitPublicSourceDirs[i] =
+                    "/new/split_" + moved.splitNames[i] + ".apk";
+        }
+        assertTrue(OwnerSnapshot.local(f.uid, CORE, moved, moved));
+        issue(v, f.uid, CORE, moved, false, 3);
+        reply.getBundle(ENTRY).putString("base", moved.sourceDir);
+        assertNull(OwnerObservation.begin(early, reply, moved, f.uid, CORE));
+        moved = bindArgument(f.bound);
+        moved.flags |= ApplicationInfo.FLAG_STOPPED;
+        assertNull(OwnerObservation.begin(early, fresh(v), moved, f.uid, CORE));
+        moved = bindArgument(f.bound);
+        moved.appComponentFactory = null;
+        assertNull(OwnerObservation.begin(early, fresh(v), moved, f.uid, CORE));
+    }
+
+    @Test public void noReplyForOtherIdentity() throws Exception {
+        for (String name : List.of(CORE, STORE)) {
+            var v = new ServerView(name);
+            v.owner();
+            var f = v.f;
+            f.state.setLastUpdateTime(23);
+            var other = new ServerView(name.equals(CORE) ? STORE : CORE);
+            other.owner();
+            var sibling = other.f;
+            sibling.state.setAppId(f.uid);
+            v.disabled.put(sibling.name, sibling.state);
+            issue(v, f.uid, name, f.bound, false, 3);
+            v.disabled.clear();
+            v.packages.put(sibling.name, sibling.state);
+            issue(v, f.uid, name, f.bound, false, 3);
+            v.packages.remove(sibling.name);
+            fresh(v);
+            f.state.setSigningDetails(details(f.certs[0]));
+            issue(v, f.uid, name, f.bound, false, 3);
+            f.state.setSigningDetails(details(f.certs));
+            fresh(v);
+            f.parsed.setSigningDetails(details(f.certs[f.certs.length - 1]));
+            issue(v, f.uid, name, f.bound, false, 3);
+            f.parsed.setSigningDetails(details(f.certs));
+            fresh(v);
+            f.state.setSharedUserAppId(f.uid);
+            issue(v, f.uid, name, f.bound, false, 3);
+        }
+    }
+
+    @Test public void badReply() throws Exception {
+        var v = new ServerView(CORE);
+        v.owner();
+        var f = v.f;
+        f.state.setLastUpdateTime(42);
+        var data = launch(f, CORE);
+        var before = EarlyLaunch.capture(data, f.uid, 0, CORE, true);
+        var valid = fresh(v);
+        var kept = OwnerObservation.begin(before, valid, f.bound, f.uid, CORE);
+        for (var change : List.<java.util.function.Consumer<android.os.Bundle>>of(
+                x -> x.putInt("uid", f.uid + 1), x -> x.putString("name", STORE),
+                x -> x.putLong("version", f.bound.longVersionCode + 1),
+                x -> x.putString("base", "/changed/base.apk"), x -> x.putLong("updated", 0),
+                x -> x.putLong("updated", -1), x -> x.putString("updated", "42"),
+                x -> x.remove("uid"), x -> x.putString("extra", "unrecognized"))) {
+            var changed = roundTrip(valid);
+            change.accept(changed.getBundle(ENTRY));
+            assertNull(OwnerObservation.begin(before, changed, f.bound, f.uid, CORE));
+            assertFalse(kept.same(changed, data, f.loaded, f.uid, 0, CORE, true));
+        }
+        int[] seen = {0};
+        valid.putString(ENTRY, "collision");
+        com.android.server.ext.Host.append(valid, v, f.uid, CORE, f.bound, seen);
+        assertEquals("collision", valid.getString(ENTRY));
+        assertFalse(kept.same(valid, data, f.loaded, f.uid, 0, CORE, true));
+        v.disabled.put(CORE, f.state);
+        issue(v, f.uid, CORE, f.bound, false, 3);
+        v.disabled.clear();
+        v.unavailable = true;
+        issue(v, f.uid, CORE, f.bound, false, 2);
+    }
