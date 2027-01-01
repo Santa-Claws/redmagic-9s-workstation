@@ -1,0 +1,5 @@
+<resources>
+    <string name="tiro_owner_access_review">Review access</string>
+    <string name="tiro_owner_access_title">Clear Instagram file access?</string>
+    <string name="tiro_owner_access_message">This removes saved and temporary access to shared files and folders, including items missing from this list. Uploads may stop. Files stay on your phone. Instagram keeps any copies it made. Review Photos and videos permissions separately.</string>
+</resources>

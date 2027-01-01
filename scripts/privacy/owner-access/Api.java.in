@@ -1,0 +1,27 @@
+import android.content.DialogInterface;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.os.UserHandle;
+import android.os.UserManager;
+import android.widget.Button;
+import androidx.appcompat.app.AlertDialog;
+
+@SuppressWarnings("deprecation")
+class Api extends android.app.Fragment {
+    static class Entry {android.content.pm.ApplicationInfo info;}
+    static class R {static class string {
+        static int tiro_owner_access_title, tiro_owner_access_message, clear_uri_btn_text;
+    }}
+    Entry mAppEntry;
+    int mUserId;
+    String mPackageName;
+    Object mAppsControlDisallowedAdmin;
+    boolean mFinishing, mAppsControlDisallowedBySystem;
+    Button mClearUriButton;
+    PackageInfo mPackageInfo;
+    UserManager mUserManager;
+    PackageManager mPm;
+    void clearUriPermissions() {}
+
+    // INSERT
+}

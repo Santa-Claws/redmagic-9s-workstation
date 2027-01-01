@@ -20,3 +20,5 @@ python3 -IB scripts/privacy/instagram-review/test.py "$FROZEN"
 ```
 
 The offline test pins the two implementation files and replays their grouping and selection logic. Seven synthetic records yield three persisted records, one provider label counting two, and five simulated clear targets. An outbound grant and a different user stay out of scope. Host stand-ins record checks and targets without changing grants. This does not test the installed UI, Binder enforcement, provider behavior, actual revocation or Instagram data.
+
+A separate [Settings candidate](owner-access.md) now asks for confirmation before clearing these grants for Instagram. The change has passed offline tests only.

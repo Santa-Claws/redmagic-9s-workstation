@@ -1,0 +1,62 @@
+    // The list shows persisted grants only. Clearing also affects temporary grants.
+    private static final String OWNER_INSTAGRAM = "com.instagram.android";
+    private DialogInterface mOwnerAccessDialog;
+
+    private boolean isOwnerInstagram() {
+        return mUserId == 0 && OWNER_INSTAGRAM.equals(mPackageName);
+    }
+
+    private boolean canReviewOwnerAccess(int uid, long installed, long updated) {
+        if (!isOwnerInstagram() || !isResumed() || mFinishing || getActivity() == null
+                || getActivity().isFinishing() || getActivity().isDestroyed()
+                || mClearUriButton == null || !mClearUriButton.isShown()
+                || !mClearUriButton.isEnabled() || mAppsControlDisallowedAdmin != null
+                || mAppsControlDisallowedBySystem || mAppEntry == null || mAppEntry.info == null
+                || !OWNER_INSTAGRAM.equals(mAppEntry.info.packageName) || mAppEntry.info.uid != uid
+                || !android.os.Process.myUserHandle().equals(UserHandle.getUserHandleForUid(uid))
+                || UserHandle.myUserId() != 0) return false;
+        try {
+            if (mUserManager.hasUserRestriction(android.os.UserManager.DISALLOW_APPS_CONTROL)) {
+                return false;
+            }
+            android.content.pm.PackageInfo current = mPm.getPackageInfo(OWNER_INSTAGRAM,
+                    PackageManager.PackageInfoFlags.of(0));
+            return current.applicationInfo != null && current.applicationInfo.uid == uid
+                    && current.firstInstallTime == installed && current.lastUpdateTime == updated;
+        } catch (PackageManager.NameNotFoundException | SecurityException unavailable) {
+            return false;
+        }
+    }
+
+    private void reviewOwnerAccess() {
+        if (mOwnerAccessDialog != null || mPackageInfo == null
+                || mPackageInfo.applicationInfo == null) return;
+        final int uid = mPackageInfo.applicationInfo.uid;
+        final long installed = mPackageInfo.firstInstallTime;
+        final long updated = mPackageInfo.lastUpdateTime;
+        if (!canReviewOwnerAccess(uid, installed, updated)) return;
+
+        mOwnerAccessDialog = new AlertDialog.Builder(getActivity())
+                .setTitle(R.string.tiro_owner_access_title)
+                .setMessage(R.string.tiro_owner_access_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.clear_uri_btn_text, (dialog, which) -> {
+                    if (dialog != mOwnerAccessDialog) return;
+                    mOwnerAccessDialog = null;
+                    if (which == DialogInterface.BUTTON_POSITIVE
+                            && canReviewOwnerAccess(uid, installed, updated)) {
+                        clearUriPermissions();
+                    }
+                })
+                .setOnDismissListener(dialog -> {
+                    if (dialog == mOwnerAccessDialog) mOwnerAccessDialog = null;
+                }).show();
+    }
+
+    @Override
+    public void onPause() {
+        DialogInterface dialog = mOwnerAccessDialog;
+        mOwnerAccessDialog = null;
+        if (dialog != null) dialog.dismiss();
+        super.onPause();
+    }

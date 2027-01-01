@@ -1,0 +1,153 @@
+// Synthetic lifecycle and package state. No Android processes, content or grants.
+class Base { public void onPause() {} }
+class Host extends Base {
+    static class android {
+        static class R { static class string {static int cancel;} }
+        static class os {
+            static class Process {static UserHandle myUserHandle() {return UserHandle.profile;}}
+            static class UserManager {
+                static String DISALLOW_APPS_CONTROL;
+                boolean blocked;
+                boolean hasUserRestriction(String restriction) {return blocked;}
+            }
+        }
+        static class content {
+            static class pm {
+                static class PackageInfo {
+                    Info applicationInfo = new Info();
+                    long firstInstallTime = 100, lastUpdateTime = 200;
+                }
+            }
+        }
+    }
+    static class R {static class string {
+        static int tiro_owner_access_title, tiro_owner_access_message, clear_uri_btn_text;
+    }}
+    static class UserHandle {
+        static UserHandle profile = new UserHandle();
+        static int processUser;
+        static int myUserId() {return processUser;}
+        static UserHandle getUserHandleForUid(int uid) {
+            return uid >= 100000 ? new UserHandle() : profile;
+        }
+    }
+    static class Info {String packageName = OWNER_INSTAGRAM; int uid = 10001;}
+    static class Entry {Info info = new Info();}
+    static class PackageManager {
+        static class NameNotFoundException extends Exception {}
+        static class PackageInfoFlags {static long of(long n) {return n;}}
+        android.content.pm.PackageInfo installed = new android.content.pm.PackageInfo();
+        android.content.pm.PackageInfo getPackageInfo(String pkg, long flags)
+                throws NameNotFoundException {
+            if (installed == null || !OWNER_INSTAGRAM.equals(pkg)) throw new NameNotFoundException();
+            return installed;
+        }
+    }
+    static class View {
+        boolean enabled = true;
+        boolean isShown() {return true;}
+        boolean isEnabled() {return enabled;}
+    }
+    static class RestrictedLockUtils {
+        static int shows;
+        static void sendShowAdminSupportDetailsIntent(Host h, Object admin) {shows++;}
+    }
+    interface DialogInterface {
+        int BUTTON_POSITIVE = -1;
+        void dismiss();
+    }
+    static class AlertDialog implements DialogInterface {
+        interface Click {void accept(DialogInterface d, int which);}
+        interface Dismiss {void accept(DialogInterface d);}
+        Click confirm;
+        Dismiss close;
+        boolean dismissed;
+        public void dismiss() {dismissed = true; close.accept(this);}
+        void positive() {confirm.accept(this, BUTTON_POSITIVE);}
+        static class Builder {
+            AlertDialog dialog = new AlertDialog();
+            Builder(Host h) {}
+            Builder setTitle(int id) {return this;}
+            Builder setMessage(int id) {return this;}
+            Builder setNegativeButton(int id, Click c) {assert c == null; return this;}
+            Builder setPositiveButton(int id, Click c) {dialog.confirm = c; return this;}
+            Builder setOnDismissListener(Dismiss c) {dialog.close = c; return this;}
+            AlertDialog show() {return dialog;}
+        }
+    }
+    String mPackageName = OWNER_INSTAGRAM;
+    int mUserId, cleared;
+    Entry mAppEntry = new Entry();
+    PackageManager mPm = new PackageManager();
+    android.content.pm.PackageInfo mPackageInfo = new android.content.pm.PackageInfo();
+    android.os.UserManager mUserManager = new android.os.UserManager();
+    Object mAppsControlDisallowedAdmin;
+    boolean mFinishing, mAppsControlDisallowedBySystem;
+    View mChangeStorageButton, mClearUriButton = new View();
+    AlertDialog.Builder mDialogBuilder;
+    Host getActivity() {return this;}
+    boolean isFinishing() {return false;}
+    boolean isDestroyed() {return false;}
+    boolean isResumed() {return true;}
+    boolean isMoveInProgress() {return false;}
+    void clearUriPermissions() {cleared++;}
+
+    // INSERT
+
+    AlertDialog click() {
+        onClick(mClearUriButton);
+        return (AlertDialog) mOwnerAccessDialog;
+    }
+    static void stale(java.util.function.Consumer<Host> change) {
+        Host h = new Host();
+        AlertDialog dialog = h.click();
+        change.accept(h);
+        dialog.positive();
+        assert h.cleared == 0;
+    }
+    public static void main(String[] args) {
+        Host h = new Host();
+        AlertDialog old = h.click();
+        assert old != null && old == h.click() && h.cleared == 0;
+        old.dismiss();
+        AlertDialog next = h.click();
+        old.positive();
+        old.dismiss();
+        assert h.cleared == 0 && h.mOwnerAccessDialog == next && next != old;
+        h.onPause();
+        next.positive();
+        assert next.dismissed && h.mOwnerAccessDialog == null && h.cleared == 0;
+        AlertDialog yes = h.click();
+        yes.positive();
+        yes.positive();
+        assert h.cleared == 1;
+        stale(x -> x.mFinishing = true);
+        stale(x -> x.mUserId = 1);
+        stale(x -> x.mPackageName = "other");
+        stale(x -> x.mAppEntry.info.packageName = "other");
+        stale(x -> x.mAppEntry.info.uid++);
+        stale(x -> x.mPm.installed = null);
+        stale(x -> x.mPm.installed.applicationInfo.uid++);
+        stale(x -> x.mPm.installed.firstInstallTime++);
+        stale(x -> x.mPm.installed.lastUpdateTime++);
+        stale(x -> x.mUserManager.blocked = true);
+        stale(x -> x.mAppsControlDisallowedAdmin = new Object());
+        stale(x -> x.mAppsControlDisallowedBySystem = true);
+        stale(x -> x.mClearUriButton.enabled = false);
+        stale(x -> UserHandle.processUser = 1);
+        UserHandle.processUser = 0;
+        Host admin = new Host();
+        admin.mAppsControlDisallowedAdmin = new Object();
+        assert admin.click() == null && admin.cleared == 0 && RestrictedLockUtils.shows == 1;
+        Host wrong = new Host();
+        wrong.mPackageName = "other";
+        assert wrong.click() == null && wrong.cleared == 0;
+        wrong.mAppEntry.info.packageName = "other";
+        assert wrong.click() == null && wrong.cleared == 1;
+        Host secondary = new Host();
+        secondary.mUserId = 1;
+        assert secondary.click() == null && secondary.cleared == 0;
+        UserHandle.processUser = 1;
+        assert secondary.click() == null && secondary.cleared == 1;
+    }
+}
