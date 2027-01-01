@@ -18,7 +18,7 @@ import wire1011 as wire
 check = wire.check
 pinned = wire.pinned
 receiver = run_path(str(pinned(HERE / "build.py",
-    "9044f6dd8fe4e9cd51c67b145d714be9df136b3a01dfa012de09598fa595787d")))
+    "68def790a166ced8a94cec23eb5d64d5247397bcc2067218f8f7351815b1eee7")))
 PKG = wire.SIDE["caller"]
 SIDE = wire.path(PKG)
 APP = wire.path(wire.APP)
