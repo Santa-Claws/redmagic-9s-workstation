@@ -2,6 +2,8 @@
 
 **Blocked for the reviewed pair.** No compatible Core candidate survives the pinned caps on this device. The disabled preview also rejects every ordinary installer for Core and Store. This is a host assessment of a disabled preview. It establishes nothing about installed packages or current phone behavior.
 
+The [exact catalog trial](play-catalog-trial.md) verifies the signed historical selection and all 20 cached APKs together. It reproduces this refusal even with a complete matching local set.
+
 ## Reproduce offline
 
 Use the reviewed overlay4 tree and the private directory containing the two metadata inputs from [the configuration audit](play-config.md). No APKs are needed. Run from the repository root with Python 3.11+ and cryptography.
