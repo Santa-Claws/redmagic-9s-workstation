@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+package @PACKAGE@;
+
+@IMPORTS@
+
+/** Only synthetic peers. No Google keys, runtime allowlist, caller-selected pins or role grants. */
+final class Peer {
+    private Peer() {}
+
+    static final boolean INDEPENDENT = @INDEPENDENT@;
+    private static final boolean CONTROL = @CONTROL@;
+    private static final String EXPECTED = "@EXPECTED@";
+    private static final String[] SIGNERS = {@SIGNERS@};
+
+@INSTALLED@
+
+@SIGNATURES@
+
+    static void require(Context context, int uid, String name) {
+        // Preserve the same-key control which may acquire but never use a handle.
+        if (!EXPECTED.equals(name) && (!CONTROL || !(EXPECTED + ".wrong").equals(name))) {
+            throw new SecurityException("TRIAL_DENIED");
+        }
+        final PackageInfo p;
+        try {
+            p = installed(context.getPackageManager(), uid, name);
+        } catch (PackageManager.NameNotFoundException | SecurityException e) {
+            throw new SecurityException("TRIAL_DENIED");
+        }
+        try {
+            if (!name.equals(p.applicationInfo.processName)
+                    || (p.splitNames != null && p.splitNames.length != 0)) {
+                throw new SecurityException("TRIAL_DENIED");
+            }
+            if (!signed(p.signingInfo, SIGNERS)) throw new SecurityException("TRIAL_SIGNER");
+            if (p.getLongVersionCode() != 1) throw new SecurityException("TRIAL_VERSION");
+        } catch (NoSuchAlgorithmException e) {
+            throw new SecurityException("TRIAL_DENIED");
+        }
+    }
+}

@@ -44,6 +44,7 @@ public final class Run extends Activity {
 
     // One instance and one proxy across every replacement. There is no rediscovery.
     private IGms2Gca session;
+    private int serverUid = -1;
     private final Inert unused = new Inert();
     private static final String[] STEPS = {
         "BEGIN", "CHANGED", "RESTORED", "REMOVED", "FOREIGN", "UPGRADE", "RECOVERED"
@@ -93,6 +94,7 @@ public final class Run extends Activity {
         new Thread(() -> {
             try {
                 if (step == 0) session = IGms2Gca.Stub.asInterface(endpoint());
+                requireServer();
                 check(session.asBinder().isBinderAlive());
                 String result;
                 try {
@@ -109,6 +111,7 @@ public final class Run extends Activity {
                         result = "REJECTED";
                     }
                 }
+                requireServer();
                 check(!unused.touched);
                 String status = STEPS[step] + "_" + result;
                 main.post(() -> {
@@ -140,17 +143,26 @@ public final class Run extends Activity {
         if (!ok) throw new IllegalStateException();
     }
 
-    private IBinder endpoint() throws RemoteException {
+    private void requireServer() {
         PackageManager pm = getPackageManager();
         ProviderInfo p = pm.resolveContentProvider(AUTHORITY, 0);
         check(p != null && AUTHORITY.equals(p.authority) && SERVER.equals(p.packageName)
                 && (SERVER + ".StartupProvider").equals(p.name)
                 && p.enabled && p.exported && !p.grantUriPermissions
-                && PERMISSION.equals(p.readPermission) && PERMISSION.equals(p.writePermission)
-                && p.applicationInfo.uid != Process.myUid() && Process.isApplicationUid(p.applicationInfo.uid)
-                && Process.myUserHandle().equals(UserHandle.getUserHandleForUid(p.applicationInfo.uid))
-                && pm.checkSignatures(SERVER, getPackageName()) == PackageManager.SIGNATURE_MATCH);
+                && SERVER.equals(p.processName) && p.applicationInfo != null
+                && (Peer.INDEPENDENT ? p.readPermission == null && p.writePermission == null
+                : PERMISSION.equals(p.readPermission) && PERMISSION.equals(p.writePermission)
+                && pm.checkSignatures(SERVER, getPackageName()) == PackageManager.SIGNATURE_MATCH));
+        int uid = p.applicationInfo.uid;
+        check(serverUid < 0 || uid == serverUid);
+        Peer.require(this, uid, SERVER);
+        serverUid = uid;
+    }
+
+    private IBinder endpoint() throws RemoteException {
+        requireServer();
         Bundle b = getContentResolver().call(AUTHORITY, "startup", null, null);
+        requireServer();
         check(b != null && b.size() == 1 && !b.hasFileDescriptors());
         IBinder remote = b.getBinder("endpoint");
         check(remote != null && !(remote instanceof Binder) && remote.isBinderAlive()
@@ -198,7 +210,26 @@ public final class Run extends Activity {
         check((CLIENT.equals(own) || wrong) && own.equals(Application.getProcessName())
                 && Build.VERSION.SDK_INT == 36 && Process.isApplicationUid(Process.myUid())
                 && Process.myUserHandle().equals(UserHandle.getUserHandleForUid(0)));
-        IBinder remote = endpoint();
+        IBinder remote;
+        try {
+            requireServer();
+        } catch (SecurityException e) {
+            check(Peer.INDEPENDENT && !wrong);
+            if ("TRIAL_SIGNER".equals(e.getMessage())) return "RECEIVER_REFUSED";
+            if ("TRIAL_VERSION".equals(e.getMessage())) return "RECEIVER_VERSION";
+            throw e;
+        }
+        try {
+            remote = endpoint();
+        } catch (SecurityException e) {
+            check(Peer.INDEPENDENT);
+            requireServer();
+            if (wrong && "TRIAL_DENIED".equals(e.getMessage())) return "DENIED";
+            if (!wrong && "TRIAL_SIGNER".equals(e.getMessage())) return "CLIENT_REFUSED";
+            if (!wrong && "TRIAL_VERSION".equals(e.getMessage())) return "CLIENT_VERSION";
+            throw e;
+        }
+        check(!Peer.INDEPENDENT || !wrong);
         IGms2Gca api = IGms2Gca.Stub.asInterface(remote);
         Inert callback = new Inert();
         if (wrong) {
@@ -217,11 +248,14 @@ public final class Run extends Activity {
         stale(remote, callback);
         long token;
         try {
+            requireServer();
             token = api.connect(CLIENT, CLIENT, callback);
         } catch (SecurityException e) {
+            requireServer();
             check(!callback.touched && "TRIAL_MISSING".equals(e.getMessage()));
             return "MISSING";
         }
+        requireServer();
         check(!callback.touched && Verify.measurement(token));
         return "PASS";
     }
