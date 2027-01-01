@@ -54,3 +54,9 @@ The reader also opened and verified the image shortly before expiry. After the d
 These measurements concern a single image and descriptor pattern on this build. A recipient can read, cache, forward or save bytes before expiry. There is no way to retract those bytes. The real picker, chooser, JPEG orientation, maximum-size photos and Instagram import remain untested. A subsequent end-to-end test should use a generated photo and verify that the original and its siblings remain private.
 
 See the [Lineage ownership check](../../scripts/privacy/scope-enforcement/) for a separate case in which an app already created a photo.
+
+## Real picker test fixture
+
+The [offline Cuttlefish trial](../../scripts/privacy/pixel-picker-vm/) uses two different synthetic originals, a stock photo picker and a separate recipient. The recipient must open the reviewed copy and must fail to open both originals. The donor verifies its originals before removing the pair. The trial never runs on the daily phone.
+
+The five fixture tests and 21 sender tests passed on the host. Each unsigned APK matched a second build byte for byte. The Android picker, visual selection, chooser and live recipient checks remain **not tested**. The Android guest stopped before boot because the controller lacked the Cuttlefish host package. No test APK was installed in that guest.
