@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat;
+
+import android.os.*;
+import android.util.ArrayMap;
+import android.util.ArraySet;
+import java.util.ArrayList;
+import java.util.List;
+import com.android.internal.gmscompat.fileservice.IFileProxyService;
+import static org.junit.Assert.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+public class ServicesTest {
+    private final Binder token = new Binder();
+    private final GmsCompatConfig sample = Projection.fromWord(0x696e7fd320000021L);
+    private BinderDef definition;
+
+    private BinderDef lookup(String caller, int state, String iface) {
+        assertEquals("fixture", caller);
+        assertEquals(27, state);
+        assertEquals("test.IProbe", iface);
+        return definition;
+    }
+
+    private final OldIGms2GcaBase old = new OldIGms2GcaBase() {
+        @Override public GmsCompatConfig connectGmsCore(String proc, IGca2Gms back, IFileProxyService file) {
+            assertEquals("fixture:persistent", proc);
+            assertSame(token, back.asBinder());
+            assertNull(file);
+            return sample;
+        }
+        @Override public GmsCompatConfig connect(String pkg, String proc, IGca2Gms back) {
+            assertEquals("fixture", pkg);
+            assertEquals("fixture:other", proc);
+            assertSame(token, back.asBinder());
+            return sample;
+        }
+        @Override public GmsCompatConfig requestConfigUpdate(String reason) {
+            assertEquals("old", reason);
+            return sample;
+        }
+        @Override public BinderDef maybeGetBinderDef(String pkg, int state, String iface) {
+            return lookup(pkg, state, iface);
+        }
+    };
+    private int trailing = -1;
+    private int lastCode;
+    private final IGms2GcaBase modern = new IGms2GcaBase() {
+        @Override public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+                throws RemoteException {
+            lastCode = code;
+            boolean ok = super.onTransact(code, data, reply, flags);
+            trailing = data.dataAvail();
+            return ok;
+        }
+        @Override public GmsCompatConfig connect(String pkg, String proc, IBinder binder) {
+            assertEquals("fixture", pkg);
+            assertEquals("fixture:main", proc);
+            assertSame(token, binder);
+            return sample;
+        }
+        @Override public GmsCompatConfig getConfig() { return sample; }
+        @Override public BinderDef maybeGetBinderDef(String pkg, int state, String iface) {
+            return lookup(pkg, state, iface);
+        }
+    };
+
+    private void check(GmsCompatConfig c) {
+        assertNotSame(sample, c);
+        assertEquals(179L, c.version);
+        assertEquals(245099999L, c.maxGmsCoreVersion);
+        assertEquals(84459999L, c.maxPlayStoreVersion);
+        assertEquals(33, c.flags.values().stream().mapToInt(m -> m.size()).sum());
+        assertEquals(2, c.gservicesFlags.size());
+        assertEquals(sample.forceComponentEnabledSettingsMap, c.forceComponentEnabledSettingsMap);
+        assertEquals(sample.forceDefaultFlagsMap, c.forceDefaultFlagsMap);
+        assertNull(c.spoofSelfPermissionChecks);
+        assertArrayEquals(encoded(sample), encoded(c));
+    }
+
+    private static byte[] encoded(GmsCompatConfig c) {
+        Parcel p = Parcel.obtain();
+        try {
+            p.writeTypedObject(c, Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+            assertFalse(p.hasFileDescriptors());
+            return p.marshall();
+        } finally { p.recycle(); }
+    }
+
+    @Test public void matchingStartupAndRefresh() throws Exception {
+        IGca2Gms callback = IGca2Gms.Stub.asInterface(token);
+        OldIGms2Gca v1 = OldIGms2Gca.Stub.asInterface(old);
+        check(v1.connectGmsCore("fixture:persistent", callback, null));
+        check(v1.connect("fixture", "fixture:other", callback));
+        check(v1.requestConfigUpdate("old"));
+        IGms2Gca v2 = IGms2Gca.Stub.asInterface(modern);
+        check(v2.connect("fixture", "fixture:main", token));
+        assertEquals(1, lastCode);
+        assertEquals(0, trailing);
+        check(v2.getConfig());
+        assertEquals(14, lastCode);
+        assertEquals(0, trailing);
+    }
+
+    @Test public void oldRefreshIsSilentlyAccepted() throws Exception {
+        assertEquals(IGms2Gca.DESCRIPTOR, OldIGms2Gca.DESCRIPTOR);
+        check(OldIGms2Gca.Stub.asInterface(modern).requestConfigUpdate("old"));
+        assertEquals(14, lastCode);
+        assertTrue(trailing > 0);
+    }
+
+    @Test public void modernConnectRejectsTrailingData() {
+        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(IGms2Gca.DESCRIPTOR);
+            data.writeString("fixture");
+            data.writeString("fixture:main");
+            data.writeStrongBinder(token);
+            data.writeInt(91);
+            data.setDataPosition(0);
+            assertThrows(BadParcelableException.class, () -> modern.onTransact(1, data, reply, 0));
+            assertEquals(-1, trailing);
+        } finally { data.recycle(); reply.recycle(); }
+    }
+
+    @Test public void modernRefusesUnknownCodeAndWrongToken() throws Exception {
+        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(IGms2Gca.DESCRIPTOR);
+            data.setDataPosition(0);
+            assertFalse(modern.onTransact(21, data, reply, 0));
+            assertEquals(0, reply.dataSize());
+            data.setDataPosition(0);
+            data.writeInterfaceToken(IClientOfGmsCore2Gca.DESCRIPTOR);
+            data.setDataPosition(0);
+            assertThrows(SecurityException.class, () -> modern.onTransact(14, data, reply, 0));
+            assertEquals(0, reply.dataSize());
+        } finally { data.recycle(); reply.recycle(); }
+    }
+
+    @Test public void modernDefinitionRejectsTrailingData() {
+        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(IGms2Gca.DESCRIPTOR);
+            data.writeString("fixture");
+            data.writeInt(27);
+            data.writeString("test.IProbe");
+            data.writeInt(91);
+            data.setDataPosition(0);
+            assertThrows(BadParcelableException.class, () -> modern.onTransact(2, data, reply, 0));
+            assertEquals(0, reply.dataSize());
+        } finally { data.recycle(); reply.recycle(); }
+    }
+
+    @Test public void defaultConstructorIsNotSerializable() {
+        GmsCompatConfig c = new GmsCompatConfig();
+        assertThrows(NullPointerException.class, () -> encoded(c));
+        c.gservicesFlags = new ArrayMap<>();
+        assertTrue(encoded(c).length > 0);
+    }
+
+    @Test public void extraMapsRoundTrip() throws Exception {
+        StubDef stub = new StubDef();
+        stub.integerVal = 1L << 38;
+        stub.stringVal = "sentinel";
+        stub.doubleVal = -1.25;
+        sample.stubs.put("type", new ArrayMap<>());
+        sample.stubs.get("type").put("method", stub);
+        sample.gmsServiceBrokerPermissionBypasses.put(7, new ArraySet<>(List.of("fixture.one")));
+        sample.spoofSelfPermissionChecksMap.put("fixture", new ArrayList<>(List.of("fixture.two")));
+        var c = IGms2Gca.Stub.asInterface(modern).getConfig();
+        check(c);
+        assertEquals(stub.integerVal, c.stubs.get("type").get("method").integerVal);
+        assertEquals(sample.gmsServiceBrokerPermissionBypasses.get(7), c.gmsServiceBrokerPermissionBypasses.get(7));
+        assertEquals(sample.spoofSelfPermissionChecksMap, c.spoofSelfPermissionChecksMap);
+    }
+
+    private void checkDef(BinderDef got) {
+        if (definition == null) { assertNull(got); return; }
+        assertNotSame(definition, got);
+        assertEquals("test.IProbe", got.interfaceName);
+        assertEquals("unused", got.apkPath);
+        assertEquals("unloaded", got.className);
+        assertArrayEquals(definition.transactionCodes, got.transactionCodes);
+    }
+
+    @Test public void definitionBothEndpoints() throws Exception {
+        var oldClient = new OldIClientOfGmsCore2GcaBase() {
+            @Override public BinderDef maybeGetBinderDef(String pkg, int state, String iface) {
+                return lookup(pkg, state, iface);
+            }
+        };
+        var client = new IClientOfGmsCore2GcaBase() {
+            @Override public BinderDef maybeGetBinderDef(String pkg, int state, String iface) {
+                return lookup(pkg, state, iface);
+            }
+        };
+        assertEquals(OldIClientOfGmsCore2Gca.DESCRIPTOR, IClientOfGmsCore2Gca.DESCRIPTOR);
+        for (int[] codes : new int[][]{null, {}, {1, 7}}) {
+            for (boolean present : new boolean[]{false, true}) {
+                definition = present ? new BinderDef("test.IProbe", "unused", "unloaded", codes) : null;
+                checkDef(OldIGms2Gca.Stub.asInterface(old).maybeGetBinderDef("fixture", 27, "test.IProbe"));
+                checkDef(IGms2Gca.Stub.asInterface(modern).maybeGetBinderDef("fixture", 27, "test.IProbe"));
+                assertEquals(2, lastCode);
+                checkDef(OldIClientOfGmsCore2Gca.Stub.asInterface(client).maybeGetBinderDef("fixture", 27, "test.IProbe"));
+                checkDef(IClientOfGmsCore2Gca.Stub.asInterface(oldClient).maybeGetBinderDef("fixture", 27, "test.IProbe"));
+            }
+        }
+    }
+}
