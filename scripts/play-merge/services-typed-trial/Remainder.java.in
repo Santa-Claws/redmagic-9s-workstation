@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: Apache-2.0
+package TRIAL;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+// Only the fields missing from the compact projection. No locale or map iteration dependence.
+final class Remainder {
+    static String digest(GmsCompatConfig model) {
+        try {
+            var bytes = new ByteArrayOutputStream();
+            var out = new DataOutputStream(bytes);
+            out.writeInt(model.stubs.size());
+            for (var entry : new TreeMap<>(model.stubs).entrySet()) {
+                out.writeUTF(entry.getKey());
+                out.writeInt(entry.getValue().size());
+                for (var method : new TreeMap<>(entry.getValue()).entrySet()) {
+                    out.writeUTF(method.getKey());
+                    var stub = method.getValue();
+                    out.writeInt(stub.type);
+                    out.writeLong(stub.integerVal);
+                    out.writeLong(Double.doubleToRawLongBits(stub.doubleVal));
+                    out.writeBoolean(stub.stringVal != null);
+                    if (stub.stringVal != null) out.writeUTF(stub.stringVal);
+                }
+            }
+            out.writeInt(model.spoofSelfPermissionChecksMap.size());
+            for (var entry : new TreeMap<>(model.spoofSelfPermissionChecksMap).entrySet()) {
+                out.writeUTF(entry.getKey());
+                out.writeInt(entry.getValue().size());
+                for (String check : entry.getValue()) out.writeUTF(check);
+            }
+            var broker = model.gmsServiceBrokerPermissionBypasses;
+            out.writeInt(broker.size());
+            for (int i = 0; i < broker.size(); i++) {
+                out.writeInt(broker.keyAt(i));
+                out.writeInt(broker.valueAt(i).size());
+                for (String check : new TreeSet<>(broker.valueAt(i))) out.writeUTF(check);
+            }
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray()));
+        } catch (Exception e) {
+            throw new SecurityException();
+        }
+    }
+}
