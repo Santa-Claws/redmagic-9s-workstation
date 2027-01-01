@@ -51,6 +51,14 @@ The four unsupported references are the ContentProviderHolder constructor taking
 
 The loader uses createPackageContext with code inclusion in a client process. Inspect the actual class loader and ART domain using the logic in `art/runtime/hidden_api.cc` before concluding which restrictions apply. System image placement and compilation with platform APIs alone do not establish platform-domain access. Check proxy construction and linkage before testing individual calls. Prefer current-user SDK calls where semantics match, a lifecycle-managed executor for asynchronous work, and narrow framework-owned operations that preserve caller identity and permission checks. Avoid global exemptions or widening hidden API flags.
 
+## Restricted profile
+
+The [339-file preview](play-restricted.md) regenerates 13 interface sources from its own 12 AIDL inputs and uses three matching resource sources. The digest ignores just the paths in the generated AIDL invocation comment. It requires the exact rest of each file. The earlier host inputs included additional generated permission constants, a configuration resource and a different proxy generator. They remain historical controls and are ineligible for this check.
+
+The restricted host probe found 792 owners and 38,188 members. The 939 annotation records in scope matched stock with no loss of a nonblocked member. The graph check also matched the five rule and build blocks. This does not cover the full product DEX.
+
+The disconnected client library still has 12 blocked, two max-target-O and one max-target-P reference, plus four unsupported and 175 SDK links. Of 30 stock misses, 19 are exact candidate matches, two are inherited from candidate types and nine have public base-class matches. These descriptors say nothing about runtime reachability. Keep the client loader off. Do not grant an ART exemption to make this test pass.
+
 ## Remaining gates
 
 Build the actual boot classpath and APEX fragment DEXes with product resources and relocated Java inputs. Regenerate stub DEX flags, removed lists and per-fragment and monolithic annotation merges. Verify consistency and hidden API encoding, then scan the real client DEX against the resulting flags. Test package loading and Binder paths with enforcing SELinux and no exemptions on an isolated, separately approved target. Neither a host javac pass nor a clean public signature replay proves these gates.

@@ -26,6 +26,9 @@ REVISIONS = {
     "707bace429eec42e0dfede1a280bcc91b717a8bdc66e31dd96c21b65dd9d4a70": (
         5, "96816cdcf62f1b037c69815fef7b6977316fbefe6ca2ff3117d3d2e48eea54d7",
         "c9e791f56e11a0ed3b7352400de424ba3b999da14a0b58f0d6a680276a28dcd5"),
+    "c96f17f10dad0caf4024caabbcec5e2e086bb3d0007c7bb341ff5f5e9b7e1152": (
+        6, "6c4d3c9cd8aca1ddc620c724a353b6789b921fd8e0b441d207078f1ced7378d6",
+        "babbe02b5c543648b54fe96559364d7f5282068e4797a1cdc659e0723be05c68"),
 }
 RULE = b"rule m.platform-bootclasspath_android_common."
 BLOCKS = {
@@ -171,13 +174,20 @@ def veridex(frozen, out, boot, dex, dex_pin, result_pin):
     return data.decode()
 
 
-def library(frozen, out, boot, dex, members):
-    data = veridex(frozen, out, boot, dex,
-                   "8a0e72ac48281d7b83a7d6a97d4bf283148c094ae58b1711de5cde12140998db",
-                   "cdff36211c9ebbd72df1bab365a8aae112f9624d62c31e0e7dd30f69e698c86d")
+def library(frozen, out, boot, dex, members, revision):
+    if revision == 6:
+        evidence = ("7c41096232be3262e109809288f987c411f06aabe0cb37b4b86c82118bf73fec",
+                    "e360f1573affc07133838cef3f11d0c429c436baa65b0f5fb1c090bc3d0501bf")
+        direct, sdk = 19, 175
+    else:
+        check(revision in (4, 5), "unknown library")
+        direct, sdk = 20, 176
+        evidence = ("8a0e72ac48281d7b83a7d6a97d4bf283148c094ae58b1711de5cde12140998db",
+                    "cdff36211c9ebbd72df1bab365a8aae112f9624d62c31e0e7dd30f69e698c86d")
+    data = veridex(frozen, out, boot, dex, *evidence)
     refs = re.findall(r"^#\d+: Linking (\S+) (\S+) use", data, re.M)
     counts = Counter(label.split(",")[0] for label, _ in refs)
-    check(counts == dict(sdk=176, invalid=31, unsupported=4, blocked=12, **{"max-target-p": 1, "max-target-o": 2}),
+    check(counts == dict(sdk=sdk, invalid=direct + 11, unsupported=4, blocked=12, **{"max-target-p": 1, "max-target-o": 2}),
           "changed link report")
     print("Stock Veridex links", dict(counts))
     for label, name in refs:
@@ -185,7 +195,7 @@ def library(frozen, out, boot, dex, members):
             print(label, name)
     if members:
         matched = [name for label, name in refs if label == "invalid" and name in members]
-        check(len(matched) == 20, "preview descriptor coverage changed")
+        check(len(matched) == direct, "preview descriptor coverage changed")
         # Reviewed declaring types for this exact report, not general hierarchy resolution.
         parents = {
             "android/content/pm/ApplicationInfo": "android/content/pm/PackageItemInfo",
@@ -209,7 +219,7 @@ def library(frozen, out, boot, dex, members):
                       and line.partition(",")[0] in inherited}
         check(len(inherited) == 11 and sum(s in public for s in inherited) == 9
               and sum(s in members and s not in public for s in inherited) == 2, "inherited descriptor mismatch")
-        print("Stock invalid links: 20 direct candidate, 2 inherited candidate, 9 inherited public")
+        print("Stock invalid links", direct, "direct candidate, 2 inherited candidate, 9 inherited public")
 
 
 def main():
@@ -227,7 +237,7 @@ def main():
     if args.graph_out:
         candidate = args.graph_out.resolve(strict=True)
         narrow = candidate.parent / "narrow"
-        if pins[0] == 5:
+        if pins[0] in (5, 6):
             check(inventory(frozen, narrow) == pins, "wrong graph staging inventory")
         else:
             check(not narrow.exists(), "preview 4 predates graph narrowing")
@@ -235,7 +245,7 @@ def main():
     print("Verified preview", pins[0], "stock flags and static lists. Candidate graph checked:", bool(args.graph_out))
     members = compare(args.reports.resolve(strict=True), pins, out, frozen, lists) if args.reports else None
     if args.dex:
-        library(frozen, out, boot, args.dex.resolve(strict=True), members)
+        library(frozen, out, boot, args.dex.resolve(strict=True), members, pins[0])
     print("Evidence check only. No runtime clearance.")
 
 

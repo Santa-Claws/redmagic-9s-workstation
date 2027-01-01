@@ -1,5 +1,6 @@
 """Recreate evidence in disposable scratch from a trusted host compile workspace."""
 from argparse import ArgumentParser
+from hashlib import sha256
 from pathlib import Path
 from subprocess import run
 import sys
@@ -7,7 +8,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit import aggregate, check, baseline, compare, digest, inventory, library, regular
+from audit import check, baseline, compare, digest, inventory, library, regular
 
 CP = {
     "frameworks/base/framework-minus-apex/android_common/combined/framework.jar":
@@ -23,6 +24,28 @@ def pinned(root, name, pin):
     p = regular(root, name)
     check(digest(p) == pin, "input changed " + name)
     return p
+
+
+def check_generated(root, revision):
+    # Ignore only the tool invocation written into the generated block comment.
+    # Android's AIDL generator records absolute paths and temporary output names.
+    names = sorted(str(p.relative_to(root)) for p in root.rglob("*.java")
+                   if revision == 6 or p.name not in {"IPackageInstaller.java", "IPermissionManager.java", "IUsbManager.java"})
+    h, invocations = sha256(), 0
+    for name in names:
+        raw = regular(root, name).read_bytes()
+        lines = raw.splitlines(keepends=True)
+        if len(lines) > 3 and lines[2].startswith(b" * Using: "):
+            check(b"*/" not in lines[2] and b"\\" not in lines[2] and lines[2].isascii(),
+                  "unsafe generated AIDL comment")
+            invocations += 1
+            lines[2] = b" * Using: (host invocation)\n"
+            raw = b"".join(lines)
+        h.update(name.encode() + b"\x00" + sha256(raw).digest())
+    expected = ("5d9ee8f3cd39ff71e12936ddeeea1728aaf6e4dbf2968005d9654095b60e4fb3" if revision == 6 else
+                "01f1d464ea4842eceef49be7b866a7ef9be55f2cb801b0fcf85e7ca3e53fc499")
+    check(invocations == 8 and h.hexdigest() == expected, "generated source inputs changed")
+    return names
 
 
 def run_probe(frozen, out, preview, host, lib, work):
@@ -46,10 +69,7 @@ def run_probe(frozen, out, preview, host, lib, work):
     (work / "patch" / ann).parent.mkdir(parents=True)
     (work / "patch" / ann).write_bytes(lint.read_bytes())
     gen = host / "gen"
-    generated = sorted(str(p.relative_to(gen)) for p in gen.rglob("*.java")
-                       if p.name not in {"IPackageInstaller.java", "IPermissionManager.java", "IUsbManager.java"})
-    check(aggregate(gen, generated) == "1e63ca38276da818c561b6bf5fd7cf9f26b686fb488e3bd3c7e5e9ca278a07d9",
-          "generated source inputs changed")
+    generated = check_generated(gen, pins[0])
     tree = preview / "tree"
     framework = tree / "frameworks/base"
     sources = [p for group in ("core", "location")
@@ -76,7 +96,7 @@ def run_probe(frozen, out, preview, host, lib, work):
     data = compare(work, pins, out, frozen, lists)
     run([*vm, "-cp", d8, "com.android.tools.r8.D8", "--min-api", "36", "--output", "compat.zip",
          regular(lib, "relocated.jar")], **opts)
-    library(frozen, out, boot, work / "compat.zip", data)
+    library(frozen, out, boot, work / "compat.zip", data, pins[0])
     print("Host-only probe complete. No candidate graph or runtime validation.")
 
 

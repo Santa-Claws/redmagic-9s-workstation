@@ -2,11 +2,16 @@
 (
     work=$(mktemp -d "$build/library.XXXXXXXX")
     cd "$work"
-    archive=platform_packages_apps_GmsCompat.tar.gz
-    cp "$donor/inputs/$archive" .
-    grep -F "  $archive" "$here/../play/inputs.sha256" | sha256sum --check --quiet -
-    root=platform_packages_apps_GmsCompat-9ec311b87fb95a42a9c8b160b2c2a94ecbc58fb6
-    tar -xzf "$archive" --strip-components=2 "$root/lib/src" "$root/lib/jarjar-rules.txt"
+    if [[ $play_sources == restricted ]]; then
+        cp -R "$src/packages/apps/GmsCompat/lib"/{src,jarjar-rules.txt} .
+    else
+        [[ $play_sources == review ]]
+        archive=platform_packages_apps_GmsCompat.tar.gz
+        cp "$donor/inputs/$archive" .
+        grep -F "  $archive" "$here/../play/inputs.sha256" | sha256sum --check --quiet -
+        root=platform_packages_apps_GmsCompat-9ec311b87fb95a42a9c8b160b2c2a94ecbc58fb6
+        tar -xzf "$archive" --strip-components=2 "$root/lib/src" "$root/lib/jarjar-rules.txt"
+    fi
     tools="$out/host/linux-x86"
     appsearch="$base/packages/modules/AppSearch"
     processor="$appsearch/safeparcel-processor/safeparcel-annotation-processor/linux_glibc_common/withres/safeparcel-annotation-processor.jar"

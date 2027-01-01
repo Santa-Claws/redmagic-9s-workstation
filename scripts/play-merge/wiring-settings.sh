@@ -5,7 +5,11 @@
     app=$dir/app
     cp -R "$build/overlay/tree/packages/apps/Settings" "$app"
     for name in AndroidManifest.xml res/xml/private_space_settings.xml res/values/attrs.xml; do
-        cmp "$src/packages/apps/Settings/$name" "$orig/packages/apps/Settings/$name"
+        if [[ $play_sources == restricted ]]; then
+            test ! -e "$src/packages/apps/Settings/$name"
+        else
+            cmp "$src/packages/apps/Settings/$name" "$orig/packages/apps/Settings/$name"
+        fi
         cp "$orig/packages/apps/Settings/$name" "$app/$name"
     done
     root=$base/packages/apps/Settings

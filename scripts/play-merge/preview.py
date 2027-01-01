@@ -125,7 +125,7 @@ def merge(files, changes, allowed=()):
         files[name] = data
 
 
-def inventory(frozen, files):
+def inventory(frozen, files, *, restricted=False):
     result = {}
     entries = []
     for name, data in sorted(files.items()):
@@ -141,7 +141,8 @@ def inventory(frozen, files):
                         sha256(data).hexdigest()])
         result[name] = data
     protected_files(frozen, result)
-    modules.validate({p: d for p, d in result.items() if p.startswith((modules.APP, modules.SEARCH))})
+    modules.validate({p: d for p, d in result.items() if p.startswith((modules.APP, modules.SEARCH))},
+                     restricted=restricted)
     manifest = {"format": 1, "profile": "disabled", "overlay_sha256": digest(result),
                 "entries": entries}
     payload = (json.dumps(manifest, indent=2, ensure_ascii=True) + "\n").encode("ascii")

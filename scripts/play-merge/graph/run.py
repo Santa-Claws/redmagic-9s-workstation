@@ -131,15 +131,19 @@ def main():
     for arg in ("source", "overlay", "xml", "scratch"):
         parser.add_argument(arg, type=path)
     parser.add_argument("--run", action="store_true", help="explicitly execute the offline graph")
-    parser.add_argument("--internal", action="store_true", help="keep dormant APIs internal")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--restricted", action="store_true", help="also remove optional hooks and validate scope data")
+    group.add_argument("--internal", action="store_true", help="keep dormant APIs internal")
     args = parser.parse_args()
     os.umask(0o077)
     files = inputs(args.source, args.overlay, args.xml, args.scratch)
-    if args.internal:
+    if args.internal or args.restricted:
         sys.path.insert(0, str(HERE.parent / "api-replay"))
         import boundary
-        boundary.verify(args.source, args.overlay)
-        print("Verified internal API candidate", boundary.AFTER, flush=True)
+        import restricted
+        profile = restricted if args.restricted else boundary
+        profile.verify(args.source, args.overlay)
+        print("Verified internal API candidate", profile.AFTER, flush=True)
     env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
     script = (HERE / "namespace.bash").read_text()
     subprocess.run(["/usr/bin/bash", "--noprofile", "--norc", "-n", "-c", script],
@@ -152,8 +156,8 @@ def main():
     print("Private output directory under scratch:", work.name, flush=True)
     stage(work, files)
     layer = args.overlay / "tree"
-    if args.internal:
-        layer = boundary.materialize(args.source, args.overlay, work / "narrow")
+    if args.internal or args.restricted:
+        layer = profile.materialize(args.source, args.overlay, work / "narrow")
     command = [
         "/usr/bin/unshare", "--user", "--map-root-user", "--mount", "--net",
         "--propagation", "private", "/usr/bin/bash", "--noprofile", "--norc",
@@ -164,7 +168,7 @@ def main():
                                 stdout=log, stderr=subprocess.STDOUT)
     require(result.returncode == 0 and (work / "tmp/graph-completed").is_file(),
             "offline graph failed, inspect private graph.log")
-    (work / "profile").write_text((boundary.AFTER if args.internal else preview.EXPECTED) + "\n")
+    (work / "profile").write_text((profile.AFTER if args.internal or args.restricted else preview.EXPECTED) + "\n")
     print("lineage_tiro bp4a userdebug graph completed. No ROM target requested.")
 
 

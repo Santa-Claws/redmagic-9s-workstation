@@ -56,8 +56,11 @@ def digest(files):
                            for name, data in sorted(files.items()))).hexdigest()
 
 
-def validate(files):
-    """Validate exactly the generated subset before combining with other overlays."""
+RESTRICTED_RESULT = "e0ee9025779a334f4a5c78a882f3e8cb8b2d91931e2206441c55e4cefc237571"
+
+
+def validate(files, *, restricted=False):
+    """Verify the exact module set for one explicit stage, including its runtime source."""
     name = "{http://schemas.android.com/apk/res/android}name"
     for prefix, role in [("", "companion"), ("lib/", "library")]:
         bp = files[APP + prefix + "Android.bp"].decode()
@@ -75,7 +78,7 @@ def validate(files):
         check([e.get(name) for e in manifest.findall("uses-permission")] == expected, "permission drift")
     check(sha256(files[APP + "assets/gmscompat_config"]).hexdigest() == CONFIG, "asset drift")
     actual = digest(files)
-    check(actual == RESULT, "Unexpected module overlay digest " + actual)
+    check(actual == (RESTRICTED_RESULT if restricted else RESULT), "Unexpected module overlay digest " + actual)
     return actual
 
 

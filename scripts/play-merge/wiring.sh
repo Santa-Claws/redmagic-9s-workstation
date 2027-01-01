@@ -16,11 +16,21 @@
     "$build/aidl" --lang=java -I"$orig/frameworks/base/media/java" \
         -p"$out/soong/framework.aidl" -o"$dir/gen" \
         "$orig/frameworks/base/media/java/android/media/IMediaHTTPConnection.aidl"
-    mapfile -d '' extra < <(find media/java telephony telecomm apex/jobscheduler -name '*.java' -print0)
+    extra_roots=(media/java telephony apex/jobscheduler)
+    service_roots=(services/java)
+    apps=(SettingsProvider ExternalStorageProvider)
+    if [[ $play_sources == review ]]; then
+        extra_roots+=(telecomm)
+        service_roots+=(services/usb services/companion)
+        apps+=(SystemUI)
+    fi
+    mapfile -d '' extra < <(find "${extra_roots[@]}" -name '*.java' -print0)
+    if [[ $play_sources == restricted ]]; then test "${#extra[@]}" = 6; fi
     "${compiler[@]}" -cp "$build/classes:$framework" -d "$dir/framework" \
         "$dir/gen/android/media/IMediaHTTPConnection.java" "${extra[@]}"
     cp="$dir/framework:$build/classes:$framework"
-    mapfile -d '' main < <(find services/{java,usb,companion} -name '*.java' -print0)
+    mapfile -d '' main < <(find "${service_roots[@]}" -name '*.java' -print0)
+    if [[ $play_sources == restricted ]]; then test "${#main[@]}" = 1; fi
     "${compiler[@]}" -cp "$build/server:$cp:$server:$impl" -d "$dir/services" "${main[@]}"
     for cls in PackageHooksRegistry PackageExtInit GmsCompatPkgParsingHooks; do
         test -s "$build/server/com/android/server/pm/ext/$cls.class"
@@ -37,7 +47,7 @@
     check_hook pkg/parsing/ParsingPackageUtils.packageExtInitSupplier 'PackageExtInit."<init>"'
     check_hook pkg/parsing/ParsingPackageUtils.gmsCompatClientServiceSupplier GmsCompatPkgParsingHooks.maybeCreateClientService
     echo 'SystemServer package parsing, extension and Play service supplier references present'
-    for app in SettingsProvider ExternalStorageProvider SystemUI; do
+    for app in "${apps[@]}"; do
         pkg="$base/frameworks/base/packages/$app"
         jar="$pkg/$app/android_common/combined/$app.jar"
         if [[ $app == SystemUI ]]; then
@@ -49,6 +59,8 @@
     done
     test -s "$dir/SettingsProvider/com/android/providers/settings/SettingsProvider.class"
     test -s "$dir/ExternalStorageProvider/com/android/externalstorage/ExternalStorageProvider.class"
-    test -s "$dir/SystemUI/com/android/systemui/screenshot/ImageExporter.class"
+    if [[ $play_sources == review ]]; then
+        test -s "$dir/SystemUI/com/android/systemui/screenshot/ImageExporter.class"
+    fi
     echo "Compiled $(find "$dir" -name '*.class' | wc -l) additional host classes including providers and regenerated media Binder"
 )

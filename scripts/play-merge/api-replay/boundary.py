@@ -85,10 +85,13 @@ def verify(source, original):
     return files, manifest
 
 
-def materialize(source, original, dest):
-    files, manifest = verify(source, original)
+def write(dest, files, manifest):
     dest.mkdir(mode=0o700)
     reviewed.write_new(files, dest / "tree")
     with (dest / "inventory.json").open("xb") as out:
         out.write(manifest)
     return dest / "tree"
+
+
+def materialize(source, original, dest):
+    return write(dest, *verify(source, original))

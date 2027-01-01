@@ -56,3 +56,5 @@ internal framework candidate to the stock build. The
 [installer lifecycle](../../docs/development/play-installer-lifecycle.md)
 and [configuration 179 tests](../../docs/development/play-config-path.md)
 track separate blockers to running the Store.
+
+See the [restricted build and exact checks](../../docs/development/play-restricted.md) for the 339-file profile compiled at the end of compile.sh.

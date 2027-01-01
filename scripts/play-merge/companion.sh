@@ -2,17 +2,22 @@
 (
     dest=$(mktemp -d "$build/companion.XXXXXXXX")
     cd "$dest"
-    archive=platform_packages_apps_GmsCompat.tar.gz
-    cp "$donor/inputs/$archive" .
-    grep -F "  $archive" "$here/../play/inputs.sha256" | sha256sum --check --quiet -
-    root=platform_packages_apps_GmsCompat-9ec311b87fb95a42a9c8b160b2c2a94ecbc58fb6
-    tar -xzf "$archive" --strip-components=1 "$root/src" "$root/res" "$root/AndroidManifest.xml" "$root/jarjar-rules.txt" "$root/gmscompat_config" "$root/Android.bp"
     pkg=app/grapheneos/gmscompat
-    cp "$rpc"/{RpcProvider.kt,Role.kt,transactions/BinderGms2Gca.kt,transactions/BinderClientOfGmsCore2Gca.kt} "src/$pkg/"
-    python3 -I "$here/companion.py"
-    python3 -I "$here/pending.py"
-    python3 -I "$here/settings.py"
-    JAVA_HOME="$orig/prebuilts/jdk/jdk21/linux-x86" bash "$here/settings-tests/run.sh" "$orig/external/kotlinc"
+    if [[ $play_sources == restricted ]]; then
+        cp -R "$src/packages/apps/GmsCompat"/{src,res,assets,AndroidManifest.xml,jarjar-rules.txt} .
+    else
+        [[ $play_sources == review ]]
+        archive=platform_packages_apps_GmsCompat.tar.gz
+        cp "$donor/inputs/$archive" .
+        grep -F "  $archive" "$here/../play/inputs.sha256" | sha256sum --check --quiet -
+        root=platform_packages_apps_GmsCompat-9ec311b87fb95a42a9c8b160b2c2a94ecbc58fb6
+        tar -xzf "$archive" --strip-components=1 "$root/src" "$root/res" "$root/AndroidManifest.xml" "$root/jarjar-rules.txt" "$root/gmscompat_config" "$root/Android.bp"
+        cp "$rpc"/{RpcProvider.kt,Role.kt,transactions/BinderGms2Gca.kt,transactions/BinderClientOfGmsCore2Gca.kt} "src/$pkg/"
+        python3 -I "$here/companion.py"
+        python3 -I "$here/pending.py"
+        python3 -I "$here/settings.py"
+        JAVA_HOME="$orig/prebuilts/jdk/jdk21/linux-x86" bash "$here/settings-tests/run.sh" "$orig/external/kotlinc"
+    fi
     tools="$out/host/linux-x86"
     appsearch="$base/packages/modules/AppSearch"
     processor="$appsearch/safeparcel-processor/safeparcel-annotation-processor/linux_glibc_common/withres/safeparcel-annotation-processor.jar"

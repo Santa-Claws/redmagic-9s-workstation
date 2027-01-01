@@ -43,3 +43,5 @@ A run with only `--run` uses the original 363-file candidate for the negative co
 * The stock replay matched all 35 outputs. The narrowed replay matched 9 public, 9 system, 9 module-library and 8 test outputs. Respectively 357, 458, 457 and 467 diagnostic locations moved with matching source. These totals count the same locations again across surfaces.
 
 These results cover the selected Metalava rules. They cannot establish hidden API accessibility, provider enforcement, unprivileged installation, OTA safety or device behavior.
+
+The [restricted profile](play-restricted.md) further removes loader and foreground hooks and adds scope validation. All 35 comparisons were repeated for that exact profile.
