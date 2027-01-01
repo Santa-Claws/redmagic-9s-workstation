@@ -1,0 +1,208 @@
+// Surrounding fixtures model private records with no remote connections.
+// test.py inserts source blocks from the frozen Lineage tree.
+import java.util.*;
+import java.io.File;
+
+class Retire {
+    @interface NonNull {}
+    static final String TAG = "", TAG_MU = "", AUTH = "test.router", PKG = "test.app";
+    static final boolean DEBUG_PROVIDER = false, DEBUG_MU = false, DBG = false;
+    static int count;
+    static void check(boolean ok) { if (!ok) throw new AssertionError(); count++; }
+
+    static class PackageManager { @FLAG@; }
+    static class Params {
+        int installFlags;
+        @SET@
+    }
+    static class PackageManagerException extends RuntimeException {
+        PackageManagerException(int error, String reason) {}
+    }
+    static final int INSTALL_FAILED_INVALID_APK = -2;
+    static class EventLog { static void writeEvent(int tag, String msg) {} }
+    static class ArrayUtils { static boolean isEmpty(String[] a) { return a.length == 0; } }
+    static class CollectionUtils { static void addAll(Object a, Object b) {} }
+    static class Existing {
+        String getBaseCodePath() { return "base"; }
+        String[] getSplitNames() { return new String[]{"lang"}; }
+        String[] getSplitApkPaths() { return new String[]{"lang.apk"}; }
+        Object getBaseRequiredSplitTypes() { return null; }
+        Object[] getRequiredSplitTypes() { return new Object[1]; }
+        Object[] getSplitTypes() { return new Object[1]; }
+    }
+    static void inheritFileLocked(File file, Object ignored) {}
+    static boolean survives(boolean requested, boolean full, boolean base, String split, boolean remove) {
+        Params params = new Params();
+        params.setDontKillApp(requested);
+        Existing existing = new Existing(), appInfo = existing;
+        Object artManagedFilePaths = null, requiredSplitTypes = null, stagedSplitTypes = null;
+        File mResolvedBaseFile = base ? new File("base") : null;
+        var stagedSplits = new HashSet<String>();
+        if (base) stagedSplits.add(null);
+        if (split != null) stagedSplits.add(split);
+        var removeSplitList = remove ? Set.of("lang") : Set.of();
+        if (full) {
+            @FULL@
+        } else {
+            @INHERIT@
+        }
+        return (params.installFlags & PackageManager.INSTALL_DONT_KILL_APP) != 0;
+    }
+
+    static class Log { static void i(String t, String s) {} static void v(String t, String s) {} }
+    static class Slog extends Log {}
+    static class UserHandle {
+        static final int USER_SYSTEM = 0, USER_ALL = -1;
+        static int getUserId(int uid) { return uid / 100000; }
+    }
+    static class SparseArray<T> extends HashMap<Integer, T> {
+        T valueAt(int i) { return new ArrayList<>(values()).get(i); }
+    }
+    record ComponentName(String pkg, String getClassName) {}
+    static class Info {
+        final String name = "Router", authority = AUTH, packageName = PKG;
+        final int uid;
+        Info(int uid) { this.uid = uid; }
+    }
+    static class ProcessProviderRecord {
+        final Map<String, ContentProviderRecord> mPubProviders = new HashMap<>();
+        @REGISTRY@
+    }
+    static class ProcessRecord {
+        final ProcessProviderRecord mProviders = new ProcessProviderRecord();
+        boolean isPersistent() { return false; }
+    }
+    static class ContentProviderRecord {
+        final boolean singleton = false;
+        final int uid;
+        final Info info, appInfo;
+        final ComponentName name = new ComponentName(PKG, "Router");
+        ProcessRecord proc, launchingApp;
+        int mRestartCount;
+        static final int MAX_RETRY_COUNT = 3;
+        ContentProviderRecord(int uid) { this.uid = uid; info = appInfo = new Info(uid); }
+        void onProviderPublishStatusLocked(boolean status) {}
+    }
+    static class ActivityManagerService {
+        static final int WAIT_FOR_CONTENT_PROVIDER_TIMEOUT_MSG = 1;
+        final ActivityManagerService mProcessStateController = this, mHandler = this;
+        void removeMessages(int what, Object record) {}
+        @REMOVE@
+    }
+    static class ProviderMap {
+        final ActivityManagerService mAm;
+        @MAP@
+    }
+    final ActivityManagerService mService = new ActivityManagerService();
+    final ProviderMap mProviderMap = new ProviderMap(mService);
+    final Retire mCpHelper = this;
+    ProviderMap getProviderMap() { return mProviderMap; }
+    final List<ContentProviderRecord> mLaunchingProviders = new ArrayList<>();
+    @RETIRE@
+    void disable(String packageName, Set<String> disabledClasses, int userId) {
+        @DISABLE@
+    }
+    boolean publishIndex(ProcessRecord r, ContentProviderRecord src) {
+        boolean providersPublished = false;
+        do {
+            @PUBLISH@
+        } while (false);
+        return providersPublished;
+    }
+    ContentProviderRecord attach(int uid, ProcessRecord process, boolean publish) {
+        var record = new ContentProviderRecord(uid);
+        mProviderMap.putProviderByClass(record.name, record);
+        process.mProviders.installProvider(record.info.name, record);
+        if (publish) {
+            check(publishIndex(process, record));
+            record.proc = process;
+        }
+        return record;
+    }
+
+    interface IBinder { boolean isBinderAlive(); }
+    static class Binder implements IBinder {
+        static int getCallingUid() { throw new AssertionError(); }
+        @LOCAL@
+    }
+    record IContentProvider(IBinder asBinder) {}
+    record ProviderKey(String auth, int userId) {}
+    static class ProviderClientRecord {
+        IContentProvider mProvider;
+        ProviderClientRecord(IContentProvider provider) { mProvider = provider; }
+    }
+    static class ProviderRefCount {
+        Holder holder = new Holder();
+        static class Holder { Object connection; Info info = new Info(12345); }
+    }
+    static class RemoteException extends RuntimeException {}
+    static class ActivityManager {
+        static int reports;
+        static ActivityManager getService() { return new ActivityManager(); }
+        void unstableProviderDied(Object conn) { reports++; }
+    }
+    static class Context {}
+    static class Client {
+        static class Entries extends LinkedHashMap<ProviderKey, ProviderClientRecord> {
+            ProviderClientRecord valueAt(int i) { return new ArrayList<>(values()).get(i); }
+            void removeAt(int i) { remove(new ArrayList<>(keySet()).get(i)); }
+        }
+        final Entries mProviderMap = new Entries();
+        final Map<IBinder, ProviderRefCount> mProviderRefCountMap = new HashMap<>();
+        void incProviderRefLocked(ProviderRefCount entry, boolean stable) { throw new AssertionError(); }
+        @ACQUIRE@
+        @DIED@
+        IContentProvider get() { return acquireExistingProvider(null, AUTH, 0, false); }
+    }
+
+    void run() {
+        check(!survives(true, true, true, "lang", false));
+        check(!survives(true, false, true, null, false));
+        check(!survives(true, false, false, "lang", false));
+        check(!survives(true, false, false, null, true));
+        check(survives(true, false, false, "extra", false));
+        check(!survives(false, false, false, "extra", false));
+
+        var old = attach(12345, new ProcessRecord(), true);
+        var owner = new ProcessRecord();
+        var fresh = attach(12345, owner, true);
+        var other = attach(1012345, new ProcessRecord(), true);
+        check(!removeDyingProviderLocked(null, old, true));
+        check(mProviderMap.getProviderByName(AUTH, 0) == fresh);
+        check(mProviderMap.getProviderByClass(old.name, 0) == fresh);
+        disable(PKG, Set.of("Other"), 0);
+        check(mProviderMap.getProviderByName(AUTH, 0) == fresh);
+
+        var client = new Client();
+        var key = new ProviderKey(AUTH, 0);
+        var local = new IContentProvider(new Binder());
+        client.mProviderMap.put(key, new ProviderClientRecord(local));
+        check(client.get() == local);
+        disable(PKG, Set.of("Router"), 0);
+        check(mProviderMap.getProviderByName(AUTH, 0) == null);
+        check(mProviderMap.getProviderByClass(old.name, 0) == null);
+        check(owner.mProviders.getProvider("Router") == null);
+        check(!publishIndex(owner, fresh));
+        check(mProviderMap.getProviderByName(AUTH, 10) == other);
+        check(client.get() == local);
+        check(new Client().get() == null);
+
+        // Unpublished process entry retains its local registration until process cleanup.
+        var starting = new ProcessRecord();
+        var pending = attach(12345, starting, false);
+        disable(PKG, null, 0);
+        check(mProviderMap.getProviderByClass(old.name, 0) == null);
+        check(starting.mProviders.getProvider("Router") == pending);
+        check(publishIndex(starting, pending));
+        check(mProviderMap.getProviderByName(AUTH, 0) == pending);
+
+        var remote = new Client();
+        var dead = new IContentProvider(() -> false);
+        remote.mProviderMap.put(key, new ProviderClientRecord(dead));
+        remote.mProviderRefCountMap.put(dead.asBinder(), new ProviderRefCount());
+        check(remote.get() == null && remote.mProviderMap.isEmpty());
+        check(remote.mProviderRefCountMap.isEmpty() && ActivityManager.reports == 1);
+        System.out.println(count + " installer, server and client checks passed");
+    }
+    public static void main(String[] args) { new Retire().run(); }
+}

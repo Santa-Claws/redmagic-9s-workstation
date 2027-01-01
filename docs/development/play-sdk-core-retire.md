@@ -1,0 +1,30 @@
+# Core router lifetime on Android 16
+
+**Require a fresh process and current package eligibility before using a changed router decision.** The [private per-user lookup](play-sdk-core-lookup.md) relies on a generated `ProviderInfo` snapshot. A later package decision cannot retract that snapshot or invalidate a running local Binder. Keep all prior copies immutable. A stale copy with the singleton bit cleared still describes a private provider with no URI grants. The replay demonstrates a lifecycle inconsistency. It found no evidence of broader access to other apps or users.
+
+## Reproduce offline
+
+Run with Python 3.11 or newer and a private temporary directory. The script checks source hashes and the frozen Linux x86-64 Java launcher.
+
+```sh
+TMPDIR="$SCRATCH" python3 -IB scripts/play-merge/sdk-core-retire/test.py "$FROZEN"
+```
+
+**27 checks passed.** The test compiles Android 16 installer flag decisions, provider maps, the disabled-provider cleanup block, removal and publication indexing, client acquisition, local Binder liveness and dead remote cleanup. Synthetic records model two users, same-UID successive instances, a published and pending provider, and local and dead remote handles. The harness omits APK parsing, server connection iteration, real Binder calls and dispatch. It orders steps sequentially. Actual process death, scheduler interleavings and installation remain untested.
+
+## When the process can survive
+
+Paths below use the frozen Lineage source under `frameworks/base/services/core/java/com/android/server` unless indicated. The [AOSP installer](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r4/services/core/java/com/android/server/pm/PackageInstallerSession.java#4689), [broadcast controller](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r4/services/core/java/com/android/server/am/BroadcastController.java#1200), provider helper, provider maps, process provider record and ActivityThread at that tag matched the frozen files byte for byte. The two relevant ActivityManagerService cleanup blocks and local Binder liveness method also matched.
+
+- `pm/PackageInstallerSession.java` 4689–4771 clears a requested no-kill flag on full installs, base replacement, existing split replacement and split removal. An inherited installation adding a split can retain it. Version and signing checks still apply. A change to an exact split allowlist can therefore invalidate a decision while the old process survives.
+- `pm/PackageFreezer.java` 70–96, `pm/ReconcilePackageUtils.java` 115–118 and `pm/BroadcastHelper.java` 613 and 1106 trace process control and the replacement broadcast. Ordinary removal requests process termination. `pm/PackageManagerService.java` 4488–4496 distinguishes deletion with no kill. `am/BroadcastController.java` 1200–1246 force-stops on removal with kill requested, including replacement. The no-kill branch stops the app zygote. An unchanged or reused UID alone cannot establish uninterrupted eligibility.
+- Component changes with `DONT_KILL_APP` can queue a coalesced broadcast in `pm/PackageManagerService.java` 4136–4178. Even without a kill, `am/BroadcastController.java` 1247–1270 calls [disabled component cleanup](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r4/services/core/java/com/android/server/am/ActivityManagerService.java#4206). Cleanup considers current state. Rapid re-enable can leave no disabled component to collect. A compatibility decision changing on its own has no equivalent component event.
+
+## What survives retirement
+
+1. A warm lookup in `am/ContentProviderHelper.java` 255–309 checks association and permissions on the existing record. Local delivery can return before another PM lookup. A missing remote resolution can stop acquisition. Resolving a non-null provider does not compare package generations. Cold lookup rechecks singleton handling at 382–405.
+2. [Removal](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r4/services/core/java/com/android/server/am/ContentProviderHelper.java#1793) compares object identity at each class and authority index. Late removal preserved both indexes of a newer same-UID instance. Disabling the published instance removed its process registration and left the other user's record untouched. Process teardown and launch retries have separate handling in `am/ProcessProviderRecord.java` 102–130.
+3. Before publication, `am/ContentProviderHelper.java` 1295–1307 can register a class in the process while the record's host field is still null. Removal unlinks the process entry only if an index was removed and that host exists. In the ordered replay, the retained entry let the [publication indexing block](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r4/services/core/java/com/android/server/am/ContentProviderHelper.java#748) find the pending class again. This is conditional on survival and a later publish. Whether Android actually schedules that sequence remains unverified.
+4. [ActivityThread](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r4/core/java/android/app/ActivityThread.java#8632) updates package information on replacement at 7567–7678 without clearing its provider map there. Cached acquisition checks Binder liveness. A dead reference-counted remote was removed and reported once in the replay. A local Binder always reported alive and the same client kept its local handle after server removal. A fresh client had no cached handle. See also 8809–8839 and 8989–9038.
+
+For a disposable build, exercise an add-only split, disable and re-enable, and a clean reinstall. Compare process lifetime and fresh PM eligibility before accepting a new decision. Pause compatibility startup if a prior generation could still be running. Preserve stock removal, caller checks, URI checks and per-user boundaries. Never authorize compatibility from an existing record or force a global provider-map flush.
