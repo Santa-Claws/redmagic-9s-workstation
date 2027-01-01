@@ -60,3 +60,5 @@ See the [Lineage ownership check](../../scripts/privacy/scope-enforcement/) for 
 The [offline Cuttlefish trial](../../scripts/privacy/pixel-picker-vm/) uses two different synthetic originals, a stock photo picker and a separate recipient. The recipient must open the reviewed copy and must fail to open both originals. The donor verifies its originals before removing the pair. The trial never runs on the daily phone.
 
 The five fixture tests and 21 sender tests passed on the host. Each unsigned APK matched a second build byte for byte. The Android picker, visual selection, chooser and live recipient checks remain **not tested**. The Android guest stopped before boot because the controller lacked the Cuttlefish host package. No test APK was installed in that guest.
+
+The [direct Instagram destination prototype](pixel-destination.md) tests restricting a separate share to a verified recipient. The current sender still uses the system chooser.

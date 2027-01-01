@@ -1,0 +1,33 @@
+    // Null only for the ordinary chooser. Every token is new and never changes mode.
+    private static Destination direct;
+    private static int recipientUid;
+
+    static synchronized Uri publishDirect(Context ctx, byte[] png, Destination trust, int uid) {
+        if (trust == null) throw new IllegalArgumentException();
+        Uri token = publish(ctx, png);
+        direct = trust;
+        recipientUid = uid;
+        return token;
+    }
+
+    boolean allows(Uri uri) {
+        final Destination trust;
+        final int expected;
+        synchronized (CopyProvider.class) {
+            if (size(uri) <= 0) return false;
+            trust = direct;
+            expected = recipientUid;
+        }
+        if (trust == null) return true;
+        // Resolve Binder identity here, never on the delayed descriptor callback thread.
+        try {
+            int uid = Binder.getCallingUidOrThrow();
+            if (uid != expected || !Destination.PACKAGE.equals(getCallingPackage())) return false;
+            android.content.pm.PackageManager pm = getContext().getPackageManager();
+            return trust.accepts(pm.getPackageInfo(Destination.PACKAGE,
+                    android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES), uid)
+                    && size(uri) > 0;
+        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException denied) {
+            return false;
+        }
+    }
