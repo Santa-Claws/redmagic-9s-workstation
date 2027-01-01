@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat.review;
+
+import android.app.compat.gms.GmsCompat;
+import android.content.*;
+import com.android.internal.gmscompat.flags.GmsFlagOverrides;
+import java.util.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.*;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=36, manifest=Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@LooperMode(LooperMode.Mode.PAUSED)
+public class StartupTest {
+    static final String CORE = "com.google.android.gms";
+    static final String COMMITTED = CORE + ".phenotype.COMMITTED";
+    static final Caps CAPS = Caps.decode(0x696e7fd320000021L);
+    static final ReviewSession.Result MATCH = ReviewSession.Result.MATCH;
+
+    static final class Sink extends ContextWrapper {
+        String pkg = CORE;
+        int mask, reads;
+        boolean change, invalid;
+        final List<Intent> events = new ArrayList<>();
+        BroadcastReceiver receiver;
+        Sink() { super(null); }
+        @Override public String getPackageName() { return pkg; }
+        @Override public int checkSelfPermission(String name) {
+            int bit = switch (name) {
+                case "android.permission.ACCESS_COARSE_LOCATION" -> 1;
+                case "android.permission.READ_CONTACTS" -> 2;
+                default -> throw new AssertionError("unexpected permission");
+            };
+            if (++reads == 3 && change) mask ^= 1;
+            return invalid ? 1 : (mask & bit) != 0 ? 0 : -1;
+        }
+        @Override public Intent registerReceiver(BroadcastReceiver r, IntentFilter filter, int flags) {
+            assertNull(receiver);
+            assertEquals(RECEIVER_NOT_EXPORTED, flags);
+            assertEquals(2, filter.countActions());
+            assertTrue(filter.hasAction(COMMITTED));
+            assertTrue(filter.hasAction(Intent.ACTION_USER_UNLOCKED));
+            receiver = r;
+            return null;
+        }
+        @Override public void sendBroadcast(Intent intent) { events.add(intent); }
+
+        void compare() {
+            int size = events.size();
+            var plan = StartupFlags.preview(this, CORE, MATCH, CAPS);
+            assertEquals(size, events.size());
+            assertEquals(1 + plan.phenotype.size(), size);
+            for (Intent i : events) assertEquals(CORE, i.getPackage());
+            Intent first = events.remove(0);
+            assertEquals("com.google.gservices.intent.action.GSERVICES_OVERRIDE", first.getAction());
+            assertEquals(2, plan.gservices.size());
+            assertEquals(plan.gservices.keySet(), first.getExtras().keySet());
+            plan.gservices.forEach((k, v) -> assertEquals(v, first.getStringExtra(k)));
+
+            var pending = new HashMap<>(plan.phenotype);
+            int count = 0;
+            for (Intent i : events) {
+                assertEquals(CORE + ".phenotype.FLAG_OVERRIDE", i.getAction());
+                assertEquals("*", i.getStringExtra("user"));
+                assertEquals(Set.of("package","user","flags","values","types"), i.getExtras().keySet());
+                var flags = new HashMap<>(pending.remove(i.getStringExtra("package")));
+                String[] keys = i.getStringArrayExtra("flags");
+                String[] values = i.getStringArrayExtra("values");
+                String[] types = i.getStringArrayExtra("types");
+                assertEquals(flags.size(), keys.length);
+                assertEquals(keys.length, values.length);
+                assertEquals(keys.length, types.length);
+                for (int j = 0; j < keys.length; j++) {
+                    assertEquals("boolean", types[j]);
+                    assertEquals(flags.remove(keys[j]).toString(), values[j]);
+                    count++;
+                }
+                assertTrue(flags.isEmpty());
+            }
+            assertTrue(pending.isEmpty());
+            assertEquals(33 - mask, count);
+            events.clear();
+        }
+    }
+
+    @Test public void compareBootAndReplays() {
+        Sink sink = new Sink();
+        GmsCompat.sink = sink;
+        try {
+            GmsFlagOverrides.init(sink);
+            sink.compare();
+            sink.mask = 1;
+            sink.receiver.onReceive(sink, new Intent(COMMITTED));
+            sink.compare();
+            sink.receiver.onReceive(sink, new Intent(COMMITTED));
+            assertTrue(sink.events.isEmpty());
+            for (int mask : new int[]{2, 3, 0}) {
+                sink.mask = mask;
+                sink.receiver.onReceive(sink, new Intent(Intent.ACTION_USER_UNLOCKED));
+                sink.compare();
+            }
+        } finally {
+            GmsCompat.sink = null;
+        }
+    }
+
+    @Test public void rejectUnavailable() {
+        Sink sink = new Sink();
+        for (ReviewSession.Result result : ReviewSession.Result.values()) {
+            if (result != MATCH) assertThrows(SecurityException.class,
+                    () -> StartupFlags.preview(sink, CORE, result, CAPS));
+        }
+        assertThrows(SecurityException.class, () -> StartupFlags.preview(sink, CORE, MATCH, null));
+        assertThrows(SecurityException.class, () -> StartupFlags.preview(sink, CORE + ".persistent", MATCH, CAPS));
+        sink.pkg = "com.android.vending";
+        assertThrows(SecurityException.class, () -> StartupFlags.preview(sink, CORE, MATCH, CAPS));
+        assertEquals(0, sink.reads);
+        sink.pkg = CORE;
+        sink.change = true;
+        assertThrows(SecurityException.class, () -> StartupFlags.preview(sink, CORE, MATCH, CAPS));
+        sink.invalid = true;
+        assertThrows(SecurityException.class, () -> StartupFlags.preview(sink, CORE, MATCH, CAPS));
+        assertThrows(SecurityException.class, () -> Caps.decode(0x696e7fd320000020L));
+    }
+
+    @Test public void immutableAndQuiet() {
+        Sink sink = new Sink();
+        var plan = StartupFlags.preview(sink, CORE, MATCH, CAPS);
+        assertThrows(UnsupportedOperationException.class, plan.gservices::clear);
+        assertThrows(UnsupportedOperationException.class, plan.phenotype::clear);
+        plan.phenotype.values().forEach(m -> assertThrows(UnsupportedOperationException.class, m::clear));
+        assertTrue(sink.events.isEmpty());
+        assertNull(sink.receiver);
+    }
+}

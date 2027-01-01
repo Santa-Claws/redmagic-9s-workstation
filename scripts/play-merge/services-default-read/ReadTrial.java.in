@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: Apache-2.0
+package app.grapheneos.gmscompat;
+
+import android.annotation.NonNull;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.provider.Settings;
+import android.provider.Settings.Global;
+import android.provider.Settings.Secure;
+import java.lang.reflect.Proxy;
+import java.util.*;
+import java.util.function.Function;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=36, manifest=Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+public final class ReadTrial {
+    static final String KEY = "review.only";
+    static final String STOCK = "would continue in Android";
+    static final List<String> EMPTY = List.of("global", "secure", "config:review");
+
+    // Host fixture. Never forward a request or obtain a real preferences file.
+    static final class Storage extends ContextWrapper {
+        final List<String> opened = new ArrayList<>();
+        int reads;
+        String unexpected;
+        Storage() { super(null); }
+        @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+            assertTrue(EMPTY.contains(name));
+            assertEquals(MODE_PRIVATE, mode);
+            opened.add(name);
+            return (SharedPreferences) Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[]{SharedPreferences.class}, (proxy, method, args) -> {
+                        assertEquals("getString", method.getName());
+                        assertEquals(KEY, args[0]);
+                        assertNull(args[1]);
+                        reads++;
+                        return unexpected;
+                    });
+        }
+    }
+
+    // Source slices below run only inside the host fixture. The stock continuation
+    // returns an out-of-band marker before any resolver or Binder access.
+    static final class Route {
+        final Uri mUri;
+        final Set<String> mAllFields;
+        final boolean selected;
+        Route(Uri uri, boolean selected) throws Exception {
+            mUri = uri;
+            this.selected = selected;
+            Class<?> group = uri == Global.CONTENT_URI ? Global.class : Secure.class;
+            var cache = group.getDeclaredField("sNameValueCache");
+            cache.setAccessible(true);
+            var fields = cache.getType().getDeclaredField("mAllFields");
+            fields.setAccessible(true);
+            mAllFields = (Set<String>) fields.get(cache.get(null));
+        }
+
+        @NAMESPACE@
+        String inspect(String name, int userId) {
+            @ROUTE@
+            return STOCK;
+        }
+
+        String ownerOnly(String name, int userId) {
+            // Must be checked before the private call drops the requested user.
+            if (userId != 0) throw new SecurityException();
+            return inspect(name, userId);
+        }
+    }
+
+    static final class GmcPrivSettingsHooks {
+        @CONSTANT@
+        @CONFIG@
+        @GETTER@
+    }
+
+    static final class GmsCompatApp {
+        static LocalRead reader;
+        static String call(Function<LocalRead, String> function) {
+            return function.apply(reader);
+        }
+    }
+
+    static final class LocalRead {
+        final PrivateGetter donor;
+        LocalRead(Storage storage) {
+            App.ctx = storage;
+            donor = new PrivateGetter(new PrivSettings(storage));
+        }
+        String privSettingsGetString(String ns, String key) {
+            if (!EMPTY.contains(ns) || !KEY.equals(key)) throw new SecurityException();
+            String value = donor.privSettingsGetString(ns, key);
+            if (value != null) throw new SecurityException();
+            return null;
+        }
+    }
+
+    @DEVICE@
+
+    private final Storage storage = new Storage();
+    @org.junit.Before public void before() { GmsCompatApp.reader = new LocalRead(storage); }
+    @org.junit.After public void after() { GmsCompatApp.reader = null; App.ctx = null; }
+
+    @Test public void actualKeysStayWithStock() throws Exception {
+        var global = new Route(Global.CONTENT_URI, true);
+        var secure = new Route(Secure.CONTENT_URI, true);
+        assertEquals(STOCK, secure.inspect(Secure.ANDROID_ID, 0));
+        assertEquals(STOCK, global.inspect("gmscompat_play_store_fetch_all_locales", 0));
+        assertEquals(STOCK, global.inspect(Global.AIRPLANE_MODE_ON, 0));
+        assertEquals(STOCK, new Route(Settings.System.CONTENT_URI, true).inspect(KEY, 0));
+        assertEquals(STOCK, new Route(Uri.parse(Global.CONTENT_URI.toString()), true).inspect(KEY, 0));
+        assertEquals(STOCK, new Route(Global.CONTENT_URI, false).inspect(KEY, 0));
+        assertTrue(storage.opened.isEmpty());
+    }
+
+    @Test public void privateAbsentAndCachedNamespace() throws Exception {
+        for (Uri uri : List.of(Global.CONTENT_URI, Secure.CONTENT_URI)) {
+            var route = new Route(uri, true);
+            assertNull(route.ownerOnly(KEY, 0));
+            assertNull(route.ownerOnly(KEY, 0));
+        }
+        assertNull(deviceConfigGetProperty("review", KEY));
+        assertEquals(EMPTY, storage.opened);
+        assertEquals(5, storage.reads);
+    }
+
+    @Test public void denyUnreviewedAndNonempty() throws Exception {
+        var route = new Route(Global.CONTENT_URI, true);
+        for (String key : List.of("", "other", "review.only/", "review.only:")) {
+            assertThrows(SecurityException.class, () -> route.ownerOnly(key, 0));
+        }
+        assertThrows(SecurityException.class, () -> deviceConfigGetProperty("other", KEY));
+        assertThrows(SecurityException.class, () -> deviceConfigGetProperty("review/../secure", KEY));
+        assertEquals(0, storage.reads);
+        storage.unexpected = "fixture";
+        assertThrows(SecurityException.class, () -> route.ownerOnly(KEY, 0));
+        assertEquals(1, storage.reads);
+    }
+
+    @Test public void userLostBeforePrivateCall() throws Exception {
+        var route = new Route(Secure.CONTENT_URI, true);
+        for (int user : new int[]{-2, -1, 10}) {
+            assertThrows(SecurityException.class, () -> route.ownerOnly(KEY, user));
+        }
+        assertEquals(0, storage.reads);
+        // Negative control. The unguarded source takes the same path, even for user 10.
+        assertNull(route.inspect(KEY, 10));
+        assertEquals(1, storage.reads);
+    }
+
+    @Test public void sdkReaderStillRejectsPrivateOperations() {
+        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+        try {
+            int first = IBinder.FIRST_CALL_TRANSACTION;
+            Request.shape(first + 13, data, reply, 0, true);
+            for (int code : new int[]{first + 14, first + 15, first + 16}) {
+                for (boolean main : new boolean[]{false, true}) {
+                    assertThrows(SecurityException.class, () -> Request.shape(code, data, reply, 0, main));
+                }
+            }
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+}
