@@ -44,3 +44,8 @@ The compiler rebuilds the Java Binder generator and checks real generated proxy 
 ## Additional host checks
 
 The shared [permission guard](../../docs/development/play-permission-guard.md) preserves the stock permission service and narrows the scope experiment. The [API comparison](../../docs/development/play-api.md) exercises both source and declaration deltas. [Messaging sender policy](../../docs/development/play-send-policy.md) and [installer version policy](../../docs/development/play-update-policy.md) remain isolated tests. No command enables Play or changes an installed package.
+
+The [isolated build graph](../../docs/development/play-graph.md) checks that
+Soong and Make accept the disabled preview. The
+[installer request test](../../docs/development/play-installer-request.md)
+replays four Android checks and explains why the reviewed Store remains blocked.
