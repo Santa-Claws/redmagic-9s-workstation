@@ -1,28 +1,55 @@
 package org.redmagicworkstation.contactpicker;
 
-import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.database.Cursor;
-import android.net.Uri;
 import android.os.Bundle;
-import android.os.Process;
-import android.provider.BaseColumns;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.ContactsContract;
+import android.view.WindowManager;
 
 public final class PickerActivity extends Activity {
-    private static final int READ = Intent.FLAG_GRANT_READ_URI_PERMISSION;
-    private static final int WRITE = Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+    static final String INDEX = "index", START = "start";
+    private int index;
+    private boolean awaitingPick;
+    private final Handler timer = new Handler(Looper.getMainLooper());
+    private final Runnable timeout = () -> complete(RESULT_FIRST_USER);
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (state != null) {
-            finish();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        index = getIntent().getIntExtra(INDEX, -1);
+        if (state != null || (index != 0 && index != 1) || !Access.lab(this)) {
+            complete(RESULT_FIRST_USER);
             return;
         }
+        check(false);
+    }
+
+    private void check(boolean picked) {
+        timer.postDelayed(timeout, Trial.TIMEOUT_MS);
+        Access access = new Access(this);
+        new Thread(() -> {
+            try {
+                boolean ok = picked ? Trial.selected(access, index) : Trial.baseline(access);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    timer.removeCallbacks(timeout);
+                    if (!ok) complete(RESULT_FIRST_USER);
+                    else if (picked) complete(RESULT_OK);
+                    else launch();
+                });
+            } catch (RuntimeException ignored) {
+                runOnUiThread(timeout);
+            }
+        }).start();
+    }
+
+    private void launch() {
         Intent pick = new Intent(Intent.ACTION_PICK)
                 .setType(ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE)
                 .setClassName("com.android.contacts",
@@ -30,65 +57,45 @@ public final class PickerActivity extends Activity {
         try {
             ActivityInfo info = getPackageManager().getActivityInfo(pick.getComponent(), 0);
             int system = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP;
-            if (!info.exported || (info.applicationInfo.flags & system) == 0 || !limited()) {
+            if (!info.exported || (info.applicationInfo.flags & system) == 0) {
                 complete(RESULT_FIRST_USER);
                 return;
             }
+            awaitingPick = true;
             startActivityForResult(pick, 1);
         } catch (PackageManager.NameNotFoundException | RuntimeException e) {
             complete(RESULT_FIRST_USER);
         }
     }
 
-    private boolean granted(Uri uri, int mode) {
-        return checkUriPermission(uri, Process.myPid(), Process.myUid(), mode)
-                == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private boolean limited() {
-        return checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_DENIED
-                && checkSelfPermission(Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_DENIED
-                && !granted(ContactsContract.Data.CONTENT_URI, READ)
-                && !granted(ContactsContract.Contacts.CONTENT_URI, READ);
-    }
-
     @Override protected void onActivityResult(int request, int result, Intent data) {
-        if (isFinishing()) return;
-        if (request != 1 || result != RESULT_OK) {
+        if (isFinishing() || !awaitingPick) return;
+        awaitingPick = false;
+        if (request == 1 && result == RESULT_CANCELED) {
             complete(RESULT_CANCELED);
             return;
         }
         try {
-            if (data != null && Policy.accepts(data.getDataString(), data.getFlags(),
-                    data.getClipData() != null)) {
-                Uri row = data.getData();
-                new Thread(() -> {
-                    int status = count(row);
-                    runOnUiThread(() -> complete(status));
-                }).start();
+            if (request == 1 && result == RESULT_OK && data != null
+                    && Policy.accepts(data.getDataString(), data.getFlags(), data.getClipData() != null)
+                    && Access.row(index).equals(data.getData())) {
+                check(true);
                 return;
             }
         } catch (RuntimeException ignored) {
-            // Fail closed without including the returned URI in diagnostics.
+            // Never log result data.
         }
         complete(RESULT_FIRST_USER);
     }
 
-    private int count(Uri row) {
-        try {
-            if (!limited() || !granted(row, READ) || granted(row, WRITE)) return RESULT_FIRST_USER;
-            try (Cursor rows = getContentResolver().query(row, new String[]{BaseColumns._ID},
-                    null, null, null)) {
-                return rows != null && rows.getCount() == 1 ? RESULT_OK : RESULT_FIRST_USER;
-            }
-        } catch (RuntimeException ignored) {
-            return RESULT_FIRST_USER;
-        }
-    }
-
     private void complete(int status) {
         if (isFinishing() || isDestroyed()) return;
-        setResult(status);
+        timer.removeCallbacks(timeout);
+        if (status == RESULT_OK) {
+            setResult(status, new Intent().putExtra(START, SystemClock.elapsedRealtime()));
+        } else {
+            setResult(status);
+        }
         finish();
     }
 }

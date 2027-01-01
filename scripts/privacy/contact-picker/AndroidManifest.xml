@@ -1,8 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.redmagicworkstation.contactpicker">
-    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
+    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36" />
     <queries><package android:name="com.android.contacts" /></queries>
-    <application android:allowBackup="false" android:usesCleartextTraffic="false"
+    <application android:testOnly="true" android:allowBackup="false" android:usesCleartextTraffic="false"
         android:label="Tiro Picker Check" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".PickerActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">

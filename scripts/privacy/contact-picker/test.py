@@ -1,4 +1,4 @@
-"""Compile against the audited public SDK and exercise only the pure result validator."""
+"""Compile against the audited public SDK and exercise the pure validators."""
 import hashlib
 from pathlib import Path
 import subprocess
@@ -19,6 +19,8 @@ app = manifest.find("application")
 components = [(node.tag, node.get(a + "name"), node.get(a + "exported")) for node in app]
 if components != [("activity", ".PickerActivity", "false"), ("activity", ".MainActivity", "true")]:
     sys.exit("Unexpected component surface")
+if app.get(a + "testOnly") != "true" or manifest.find("uses-sdk").get(a + "minSdkVersion") != "36":
+    sys.exit("Expected an API 36 test-only client")
 if app.get(a + "allowBackup") != "false":
     sys.exit("Unexpected backup policy")
 
@@ -27,11 +29,13 @@ code = "\n".join(p.read_text() for p in sources)
 if code.count(".query(") != 1 or ".query(row, new String[]{BaseColumns._ID}" not in code:
     sys.exit("Inspect projection manually")
 if any(token in code for token in ("Log.", "System.out", "System.err", "requestPermissions(",
-        "takePersistableUriPermission(", "getSharedPreferences(", "openFileOutput(", "rows.move")):
+        "takePersistableUriPermission(", "getSharedPreferences(", "openFileOutput(", "rows.move",
+        "grantUriPermission(", ".insert(", ".update(", ".delete(", ".applyBatch(", "setClipData(")):
     sys.exit("Inspect client side effects manually")
 
 with tempfile.TemporaryDirectory() as classes:
     subprocess.run(["javac", "-proc:none", "--release", "17", "-cp", sdk,
-                    "-d", classes, *sources, here / "HostTest.java"], check=True)
+                    "-d", classes, *sources, here / "HostTest.java", here / "TrialTest.java"], check=True)
     subprocess.run(["java", "-cp", classes, "org.redmagicworkstation.contactpicker.HostTest"], check=True)
+    subprocess.run(["java", "-cp", classes, "org.redmagicworkstation.contactpicker.TrialTest"], check=True)
 print("Client javac and manifest/source checks passed. Android runtime untested.")

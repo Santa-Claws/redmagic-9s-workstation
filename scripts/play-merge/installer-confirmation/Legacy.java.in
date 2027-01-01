@@ -1,0 +1,59 @@
+package fixture;
+
+class Activity {
+    static final int RESULT_OK = -1, RESULT_CANCELED = 0;
+    void finish() {}
+    void setResult(int code) {}
+}
+class Legacy extends Activity {
+    static final int REQUEST_TRUST_EXTERNAL_SOURCE = 1;
+    static class Intent {}
+    static class DialogFragment { void dismissAllowingStateLoss() {} }
+    static class Manifest {
+        static class permission {
+            static final String REQUEST_INSTALL_PACKAGES = "android.permission.REQUEST_INSTALL_PACKAGES";
+        }
+    }
+    static class AppOpsManager {
+        static final int MODE_ALLOWED = 0, MODE_IGNORED = 1, MODE_ERRORED = 2, MODE_DEFAULT = 3;
+        int mode = MODE_DEFAULT, reads;
+        static String permissionToOp(String p) {
+            if (!p.equals(Manifest.permission.REQUEST_INSTALL_PACKAGES)) throw new AssertionError();
+            return "request";
+        }
+        int noteOpNoThrow(String op, int uid, String pkg, String tag, String why) {
+            if (!op.equals("request") || uid != 12002 || !"source".equals(pkg) ||
+                    !"tag".equals(tag)) throw new AssertionError();
+            reads++;
+            return mode;
+        }
+        void setMode(String op, int uid, String pkg, int next) {
+            if (mode != MODE_DEFAULT || next != MODE_ERRORED) throw new AssertionError();
+            mode = next;
+        }
+    }
+    final Server mInstaller;
+    final int mSessionId = Server.ID, mOriginatingUid = 12002;
+    final String mOriginatingPackage = "source", mCallingAttributionTag = "tag";
+    final AppOpsManager mAppOpsManager = new AppOpsManager();
+    final Legacy mOk = this;
+    boolean mAllowUnknownSources, prompt, enabled;
+    Legacy(Server server) { mInstaller = server; }
+    Legacy getFragmentManager() { return this; }
+    DialogFragment findFragmentByTag(String tag) { return null; }
+    void initiateInstall() { prompt = true; }
+    void startInstall() { throw new AssertionError("non-session"); }
+    boolean isEnabled() { return enabled; }
+    /* v1:106-106 */
+    /* v1:256-282 */
+    /* v1:542-557 */
+    void positive() {
+        /* v1:511-518 */
+    }
+    void negative() {
+        /* v1:522-524 */
+    }
+    void cancel() {
+        /* v1:527-529 */
+    }
+}

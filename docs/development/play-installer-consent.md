@@ -30,3 +30,7 @@ Omit both options for synthetic inputs. The optional [historical release verific
 * Actual policies can change after entry. The replay checks the restriction helper in isolation. It does not establish revalidation of changing policies, app identity or session data across UI transitions. A real product needs testing of cancellation, revocation, activity recreation, session replacement, preapproval and updates. Device status remains **Not tested**.
 
 The [version policy](play-config-path.md), [missing installer declaration](play-installer-request.md), [prompt validation](play-prompts.md) and [source storage implications](play-installer-obb.md) remain independent gates. No manifest, installer, permission or phone changes are part of this test.
+
+## After the user returns from Settings
+
+The [installer confirmation replay](../../scripts/play-merge/installer-confirmation/) follows an already eligible synthetic source through the reviewed Android 16 user interfaces. It checks the explicit confirmation, refusal, dismissal and cancellation branches and the server-side session conditions. All 16 legacy and eight newer simulated paths passed. The newer refusal path requested cleanup twice. Neither the retained-session nor immediate-removal simulation reached acceptance after refusal. Live system behavior and Play eligibility remain unverified.

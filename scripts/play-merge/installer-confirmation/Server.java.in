@@ -1,0 +1,76 @@
+package fixture;
+
+import java.util.*;
+
+final class Server {
+    static final int ID = 42;
+    final Map<Integer, PackageInstallerSession> mSessions = new HashMap<>();
+    final PackageInstallerSession session = new PackageInstallerSession();
+    final List<String> events = new ArrayList<>();
+    boolean systemResponder, removeOnDestroy;
+    int checks;
+    Server() { mSessions.put(ID, session); }
+
+    // Stand-in for the generated AIDL permission check. Never calls Android.
+    void setPermissionsResult_enforcePermission() {
+        checks++;
+        if (!systemResponder) throw new SecurityException("simulated ordinary caller");
+    }
+    /* service:1743-1752 */
+
+    final class PackageInstallerSession {
+        final Object mLock = new Object();
+        final PackageInstallerSession mMetrics = this, mHandler = this, mSessionProvider = this;
+        boolean sealed = true, committed = true, preapproval, mPermissionsManuallyAccepted;
+        PackageInstallerSession parent;
+        boolean isSealed() { return sealed; }
+        boolean isPreapprovalRequested() { return preapproval; }
+        boolean isCommitted() { return committed; }
+        boolean hasParentSessionId() { return parent != null; }
+        int getParentSessionId() { return 41; }
+        PackageInstallerSession getSession(int id) {
+            if (id != getParentSessionId()) throw new AssertionError();
+            return Objects.requireNonNull(parent);
+        }
+        void onUserResponseReceived() { events.add("response"); }
+
+        static final int INSTALL_FAILED_ABORTED = -115;
+        static final String MSG_INSTALL = "resume", MSG_PRE_APPROVAL_REQUEST = "preapproval";
+        RunnableMessage obtainMessage(String what) { return () -> events.add(what); }
+        interface RunnableMessage { void sendToTarget(); }
+        void destroy(String reason) {
+            events.add(this == session ? "destroy" : "destroy-parent");
+            if (removeOnDestroy) mSessions.remove(ID);
+        }
+        void dispatchSessionFinished(int code, String reason, Object extras) {
+            if (code != INSTALL_FAILED_ABORTED) throw new AssertionError();
+            events.add("aborted");
+        }
+        void maybeFinishChildSessions(int code, String reason) {
+            if (code != INSTALL_FAILED_ABORTED) throw new AssertionError();
+            events.add("children");
+        }
+        /* session:5463-5489 */
+    }
+
+    void negativeControls() {
+        for (boolean decision : new boolean[]{false, true}) {
+            try { setPermissionsResult(ID, decision); throw new AssertionError(); }
+            catch (SecurityException expected) {}
+        }
+        if (checks != 2 || !events.isEmpty()) throw new AssertionError();
+        systemResponder = true;
+        setPermissionsResult(ID + 1, true);
+        session.sealed = session.committed = false;
+        try { setPermissionsResult(ID, true); throw new AssertionError(); }
+        catch (SecurityException expected) {}
+        if (!events.isEmpty() || session.mPermissionsManuallyAccepted) throw new AssertionError();
+    }
+    void childRefusal() {
+        systemResponder = true;
+        session.parent = new PackageInstallerSession();
+        setPermissionsResult(ID, false);
+        if (!events.equals(List.of("response", "destroy-parent", "aborted", "children")))
+            throw new AssertionError();
+    }
+}

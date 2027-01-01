@@ -1,0 +1,172 @@
+package fixture
+
+import fixture.Legacy.AppOpsManager
+import fixture.Legacy.Manifest
+
+// Local event and stage types. No Android services or real intents.
+private class Intent
+private object Log {
+    fun d(tag: String, s: String) {}
+    fun e(tag: String, s: String) {}
+    fun i(tag: String, s: String) {}
+}
+private open class Launch {
+    val RESULT_OK = -1
+    val RESULT_CANCELED = 0
+    fun setResult(code: Int, data: Intent?) {}
+    fun finish() {}
+    open fun onPositiveResponse(reasonCode: Int) {}
+    open fun onNegativeResponse(stageCode: Int) {}
+    open fun onNegativeResponse(resultCode: Int, data: Intent?) {}
+}
+private open class InstallStage(val stageCode: Int) {
+    companion object {
+        const val STAGE_READY = 1
+        const val STAGE_ABORTED = 2
+        const val STAGE_USER_ACTION_REQUIRED = 3
+        const val STAGE_STAGING = 4
+        const val STAGE_VERIFICATION_CONFIRMATION_REQUIRED = 5
+        const val STAGE_VERIFICATION_FAILURE = 6
+    }
+}
+private class InstallUserActionRequired(val reason: Int, val appSnippet: String? = null,
+        val unknownSourcePackageName: String? = null) : InstallStage(STAGE_USER_ACTION_REQUIRED) {
+    companion object {
+        const val USER_ACTION_REASON_ANONYMOUS_SOURCE = 10
+        const val USER_ACTION_REASON_INSTALL_CONFIRMATION = 11
+        const val USER_ACTION_REASON_VERIFICATION_CONFIRMATION = 12
+    }
+}
+private class InstallAborted(val reason: Int, val activityResultCode: Int? = null) :
+    InstallStage(STAGE_ABORTED)
+private class InstallReady : InstallStage(STAGE_READY)
+private class PackageManager {
+    class NameNotFoundException : Exception()
+    fun getApplicationInfo(pkg: String, flags: Int) = pkg
+}
+private class AppOpRequestInfo(val originatingPackage: String?, val originatingUid: Int,
+                               val attributionTag: String)
+private class V2(val packageInstaller: Server) : Launch() {
+    val LOG_TAG = "test"
+    val localLogv = false
+    val installViewModel: V2? = this // Direct synchronous forwarding to repository
+    val sessionId = Server.ID
+    val stagedSessionId = 0
+    val packageManager = PackageManager()
+    class Target(val packageName: String)
+    val newPackageInfo: Target? = null
+    val context = Unit
+    val appOpRequestInfo = AppOpRequestInfo("source", 12002, "tag")
+    val ops = AppOpsManager()
+    val appOpsManager: AppOpsManager? = ops
+    val USER_ACTION_REASON_ANONYMOUS_SOURCE = 10
+    val USER_ACTION_REASON_UNKNOWN_SOURCE = 13
+    val ABORT_REASON_INTERNAL_ERROR = 14
+    val ABORT_REASON_DONE = 15
+    val appSnippet = "target"
+    val isAppUpdating = false
+    var wasUserConfirmationTriggeredByPia = false
+    class Result { var value: Any? = null }
+    val _installResult = Result()
+    fun InstallInstalling(snippet: String, updating: Boolean): Nothing = error("non-session")
+    fun getAppSnippet(context: Unit, source: String) = source
+    fun generateConfirmationSnippet() =
+        InstallUserActionRequired(InstallUserActionRequired.USER_ACTION_REASON_INSTALL_CONFIRMATION)
+    fun cleanupStagingSession(): Unit = error("staging")
+    fun abortStaging(): Unit = error("staging")
+    fun forcedSkipSourceCheck(): Unit = error("anonymous source outside scope")
+    fun onPositiveVerificationUserResponse(): Unit = error("verification outside scope")
+    fun onNegativeVerificationUserResponse(): Unit = error("verification outside scope")
+    /* ui:291-345 */
+    /* repo:951-972 */
+    /* repo:974-1021 */
+    /* repo:1169-1175 */
+    /* repo:1028-1045 */
+        error("non-session")
+    }
+}
+
+private val refusal = listOf("response", "destroy", "aborted", "children")
+private fun Server.assertResult(expected: List<String>, requests: Int) {
+    check(events == expected && checks == requests) { "unexpected $events / $checks" }
+    check(session.mPermissionsManuallyAccepted == ("resume" in expected))
+}
+
+private fun legacy(mode: Int, settingsResult: Int, decision: String) {
+    val server = Server().apply { systemResponder = true }
+    val ui = Legacy(server)
+    ui.mAppOpsManager.mode = mode
+    ui.onActivityResult(Legacy.REQUEST_TRUST_EXTERNAL_SOURCE, settingsResult, null)
+    check(ui.mAppOpsManager.reads == 1)
+    if (mode != AppOpsManager.MODE_ALLOWED) {
+        check(!ui.prompt)
+        return server.assertResult(refusal, 1)
+    }
+    check(ui.prompt)
+    server.assertResult(emptyList(), 0)
+    when (decision) {
+        "accept" -> {
+            ui.enabled = true
+            ui.positive()
+            return server.assertResult(listOf("response", "resume"), 1)
+        }
+        "disabled" -> {
+            ui.positive()
+            server.assertResult(emptyList(), 0)
+            ui.cancel()
+        }
+        "refuse" -> ui.negative()
+        "dismiss" -> ui.cancel()
+        "finish" -> ui.finish()
+        else -> error("unsupported")
+    }
+    server.assertResult(refusal, 1)
+}
+
+private fun modern(mode: Int, decision: String, remove: Boolean) {
+    val server = Server().apply { systemResponder = true; removeOnDestroy = remove }
+    val ui = V2(server)
+    ui.ops.mode = mode
+    val stage = ui.reattemptInstall()
+    check(ui.ops.reads == 1)
+    server.assertResult(emptyList(), 0)
+    if (mode != AppOpsManager.MODE_ALLOWED) {
+        check(stage is InstallAborted)
+        return // UI abort dispatch after an unsuccessful retry is not simulated
+    }
+    check(stage is InstallUserActionRequired &&
+        stage.reason == InstallUserActionRequired.USER_ACTION_REASON_INSTALL_CONFIRMATION)
+    when (decision) {
+        "accept" -> {
+            ui.onPositiveResponse(stage.reason)
+            return server.assertResult(listOf("response", "resume"), 1)
+        }
+        "refuse" -> {
+            ui.onNegativeResponse(stage.stageCode)
+            return server.assertResult(if (remove) refusal else refusal + refusal, 2)
+        }
+        "result-cancel" -> ui.onNegativeResponse(ui.RESULT_CANCELED, null)
+        "finish-ok" -> {
+            ui.setResult(ui.RESULT_OK, null, true)
+            return server.assertResult(emptyList(), 0)
+        }
+        else -> error("unsupported")
+    }
+    server.assertResult(refusal, 1)
+}
+
+fun main() {
+    Server().negativeControls()
+    Server().childRefusal()
+    for (result in listOf(Activity.RESULT_OK, Activity.RESULT_CANCELED)) {
+        for (mode in listOf(1, 2, 3)) legacy(mode, result, "blocked")
+        for (decision in listOf("accept", "disabled", "refuse", "dismiss", "finish"))
+            legacy(0, result, decision)
+    }
+    for (mode in listOf(1, 2, 3)) modern(mode, "blocked", false)
+    for (decision in listOf("accept", "refuse", "result-cancel", "finish-ok"))
+        modern(0, decision, false)
+    modern(0, "refuse", true)
+    println("PASS 16 V1 + 8 V2 simulated returns, caller, missing-session, unsealed and child controls.")
+    println("V2 explicit refusal issued 2 cleanup requests. No install or authorization result.")
+}
