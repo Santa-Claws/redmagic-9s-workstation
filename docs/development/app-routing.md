@@ -25,6 +25,8 @@ This condition requires a qualifying VPN. It does not pin a provider, exit node 
 
 ## Tailscale and Linux
 
+The [optional Tailscale shortcut](tailscale-settings.md) opens the client’s settings from App info. It leaves app membership and Android network rules unchanged.
+
 * [Android VPN](https://developer.android.com/develop/connectivity/vpn) allows one active VPN service in Owner. A second VPN-based firewall would compete with Tailscale. [Tailscale split tunneling](https://tailscale.com/docs/features/client/android-app-split-tunneling) supports either inclusion or exclusion. Its [client code](https://github.com/tailscale/tailscale-android/blob/a160125fdda6341ee68e7f37eda820282f31a538/android/src/main/java/com/tailscale/ipn/IPNService.kt) uses Android package lists. Verify the installed version, compulsory exclusions and DNS handling.
 * **Recommended initial setup** — If phone-side Tailscale is wanted, include only clients needing the tailnet, such as Termux or the desktop host. Leave Instagram outside. The laptop's Tailscale connection to USB ADB is independent. Preserve it during tests.
 * **Optional VPN internet** — Include Instagram and choose a trusted [exit node](https://tailscale.com/docs/features/exit-nodes) for internet egress. This affects other included apps too. Normal tailnet routing alone leaves public traffic direct. A home exit exposes the home's public IP to sites. Check operator trust, DNS and exit reachability. Including Instagram can expose tailnet services, so withhold this mode if those services must remain inaccessible and filtering is unverified.

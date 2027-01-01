@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tiro_ts_title">Open Tailscale settings</string>
+    <string name="tiro_ts_summary">Choose App split tunneling. Check whether you’re including or excluding apps.</string>
+    <string name="tiro_ts_missing">Tailscale settings are unavailable.</string>
+</resources>

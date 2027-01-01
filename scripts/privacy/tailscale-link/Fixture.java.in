@@ -1,0 +1,191 @@
+import com.android.settings.R;
+import java.util.HexFormat;
+import java.util.function.Consumer;
+
+class Fixture {
+    static final String PKG = "com.tailscale.ipn", MAIN = PKG + ".MainActivity";
+    static final int TARGET = 11001;
+    static int negatives;
+    static void require(boolean ok) { if (!ok) throw new AssertionError(); }
+
+    final Activity a = new Activity();
+    final Preference row = new Preference();
+    final PackageManager pm = a.pm;
+    final PackageInfo pkg = pm.pkg;
+    final ActivityInfo info = pm.resolved.activityInfo;
+    Fixture() { Process.user = 0; }
+    void bind() { TiroTailscale.bind(a, row, TARGET, true); }
+    void tap() { require(row.visible && row.listener.onPreferenceClick(row)); }
+    void hidden() { require(!row.visible && row.listener == null); }
+
+    // Every condition must prevent binding and invalidate a previously valid click.
+    static void reject(Consumer<Fixture> change) {
+        Fixture f = new Fixture();
+        f.bind();
+        change.accept(f);
+        f.tap();
+        f.hidden();
+        require(f.a.started == 0 && f.a.attempts == 0);
+        require(f.a.toasts == (f.a.finishing || f.a.destroyed ? 0 : 1));
+        f.bind();
+        f.hidden();
+        negatives++;
+    }
+    public static void main(String[] args) {
+        reject(f -> f.pm.trusted = false);
+        reject(f -> f.pm.missing = true);
+        reject(f -> f.pm.forbidden = true);
+        reject(f -> f.a.um.restricted = true);
+        reject(f -> f.a.um.unlocked = false);
+        reject(f -> f.a.um = null);
+        reject(f -> Process.user = 10);
+        reject(f -> f.a.finishing = true);
+        reject(f -> f.a.destroyed = true);
+        reject(f -> f.pm.pkg = null);
+        reject(f -> f.pkg.packageName = "other");
+        reject(f -> f.pkg.version--);
+        reject(f -> f.pkg.applicationInfo = null);
+        reject(f -> f.pkg.applicationInfo.enabled = false);
+        reject(f -> f.info.applicationInfo.uid = f.pkg.applicationInfo.uid = TARGET);
+        reject(f -> f.info.applicationInfo.uid = f.pkg.applicationInfo.uid = 1000);
+        reject(f -> f.info.applicationInfo.uid = f.pkg.applicationInfo.uid = 110002);
+        reject(f -> f.pm.resolved = null);
+        reject(f -> f.pm.resolved.activityInfo = null);
+        reject(f -> f.info.enabled = false);
+        reject(f -> f.info.exported = false);
+        reject(f -> f.info.permission = "guarded");
+        reject(f -> f.info.name = PKG + ".AutomationActivity");
+        reject(f -> f.info.packageName = "other");
+        reject(f -> f.info.applicationInfo = null);
+        reject(f -> f.info.applicationInfo.enabled = false);
+        reject(f -> f.info.applicationInfo.uid++);
+
+        Fixture f = new Fixture();
+        TiroTailscale.bind(f.a, null, TARGET, true);
+        for (int uid : new int[]{-1, 9999, 20000, 110001}) {
+            f.bind();
+            TiroTailscale.bind(f.a, f.row, uid, true);
+            f.hidden();
+        }
+        f.bind();
+        TiroTailscale.bind(null, f.row, TARGET, true);
+        f.hidden();
+        f.bind();
+        TiroTailscale.bind(f.a, f.row, TARGET, false);
+        f.hidden();
+        for (RuntimeException error : new RuntimeException[]{new ActivityNotFoundException(), new SecurityException()}) {
+            f.bind();
+            f.a.error = error;
+            f.tap();
+            f.hidden();
+        }
+        require(f.a.toasts == 2 && f.a.attempts == 2 && f.a.started == 0);
+        f.a.error = null;
+        for (int uid : new int[]{10000, 19999}) {
+            TiroTailscale.bind(f.a, f.row, uid, true);
+            f.tap();
+            f.pkg.version++;
+        }
+        require(f.a.toasts == 2 && f.a.attempts == 4 && f.a.started == 2);
+        System.out.println("PASS " + negatives + " bind/tap refusals, row reuse, two launch failures and two explicit launches");
+    }
+}
+
+// No extra, flag, chooser or fallback API in the fake Intent.
+record Uri(String data) { static Uri parse(String s) { return new Uri(s); } }
+class Intent {
+    static final String ACTION_VIEW = "android.intent.action.VIEW";
+    String component, pkg;
+    Intent(String action, Uri uri) {
+        Fixture.require(ACTION_VIEW.equals(action) && "tailscale://navigate/settings".equals(uri.data()));
+    }
+    Intent setPackage(String p) { pkg = p; return this; }
+    Intent setClassName(String p, String name) {
+        Fixture.require(Fixture.PKG.equals(p));
+        component = name;
+        return this;
+    }
+}
+class App { int uid = 11002; boolean enabled = true; }
+class PackageInfo {
+    String packageName = Fixture.PKG;
+    App applicationInfo = new App();
+    long version = 299575270L;
+    long getLongVersionCode() { return version; }
+}
+class ActivityInfo {
+    boolean enabled = true, exported = true;
+    String permission, packageName = Fixture.PKG, name = Fixture.MAIN;
+    App applicationInfo = new App();
+}
+class ResolveInfo { ActivityInfo activityInfo = new ActivityInfo(); }
+class PackageManager {
+    static final int MATCH_DEFAULT_ONLY = 65536, CERT_INPUT_SHA256 = 1;
+    static class NameNotFoundException extends Exception {}
+    PackageInfo pkg = new PackageInfo();
+    ResolveInfo resolved = new ResolveInfo();
+    boolean missing, forbidden, trusted = true;
+    PackageInfo getPackageInfo(String p, int flags) throws NameNotFoundException {
+        Fixture.require(Fixture.PKG.equals(p) && flags == 0);
+        if (missing) throw new NameNotFoundException();
+        return pkg;
+    }
+    boolean hasSigningCertificate(String p, byte[] cert, int type) {
+        Fixture.require(Fixture.PKG.equals(p) && type == CERT_INPUT_SHA256 && HexFormat.of().formatHex(cert)
+            .equals("5cdb295551bfe1a087fed6acda07141c6c929fa7c29bd273a7092813acc434bf"));
+        return trusted;
+    }
+    ResolveInfo resolveActivity(Intent i, int flags) {
+        Fixture.require(Fixture.PKG.equals(i.pkg) && i.component == null && flags == MATCH_DEFAULT_ONLY);
+        if (forbidden) throw new SecurityException();
+        return resolved;
+    }
+}
+class Process {
+    static final int FIRST_APPLICATION_UID = 10000, LAST_APPLICATION_UID = 19999;
+    static int user;
+    static Process myUserHandle() { return new Process(); }
+    int getIdentifier() { return user; }
+}
+class UserManager {
+    static final String DISALLOW_CONFIG_VPN = "no_config_vpn";
+    boolean restricted, unlocked = true;
+    boolean isUserUnlocked() { return unlocked; }
+    boolean hasUserRestriction(String key) {
+        Fixture.require(DISALLOW_CONFIG_VPN.equals(key));
+        return restricted;
+    }
+}
+class ActivityNotFoundException extends RuntimeException {}
+class Activity {
+    boolean finishing, destroyed;
+    int attempts, started, toasts;
+    RuntimeException error;
+    UserManager um = new UserManager();
+    PackageManager pm = new PackageManager();
+    boolean isFinishing() { return finishing; }
+    boolean isDestroyed() { return destroyed; }
+    UserManager getSystemService(Class<UserManager> c) { return um; }
+    PackageManager getPackageManager() { return pm; }
+    void startActivity(Intent i) {
+        Fixture.require(Fixture.PKG.equals(i.pkg) && Fixture.MAIN.equals(i.component));
+        attempts++;
+        if (error != null) throw error;
+        started++;
+    }
+}
+class Preference {
+    interface Listener { boolean onPreferenceClick(Preference p); }
+    Listener listener;
+    boolean visible = true;
+    void setVisible(boolean v) { visible = v; }
+    void setOnPreferenceClickListener(Listener l) { listener = l; }
+}
+record Toast(Activity a) {
+    static final int LENGTH_SHORT = 0;
+    static Toast makeText(Activity a, int id, int duration) {
+        Fixture.require(id == R.string.tiro_ts_missing && duration == LENGTH_SHORT);
+        return new Toast(a);
+    }
+    void show() { a.toasts++; }
+}

@@ -74,3 +74,5 @@ See the [upstream baseline](gmscompat-port.md), [merged framework and package ma
 The [restricted Android build](play-restricted.md) passed the 35 host API comparisons. A [second profile](play-standalone.md) removed the client loader and also matched all 35. Both profiles stay disabled pending runtime, install and update checks.
 
 The [offline policy comparison](play-local-policy.md) identifies the compatibility rules that could mask denied operations. All remain disabled.
+
+The [optional Tailscale shortcut](tailscale-settings.md) opens the client’s settings from App info. It leaves app membership and Android network rules unchanged.
