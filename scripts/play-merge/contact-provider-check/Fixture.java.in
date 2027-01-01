@@ -1,0 +1,118 @@
+package com.android.providers.contacts;
+
+import android.provider.ContactsContract;
+import android.provider.ContactsContract.*;
+import com.android.common.content.ProjectionMap;
+import java.io.*;
+import java.util.*;
+
+class NameNormalizer {
+    static String normalize(String name) { throw new AssertionError("No display-name fallback"); }
+}
+
+class Fixture {
+    @interface Nullable {}
+    /*PROJECTION_MAPS*/
+    /*DISTINCT*/
+    static class ContactsDatabaseHelper {
+        /*IN_PROJECTION*/
+    }
+    boolean restricted;
+    boolean isDataProjectionRestricted() { return restricted; }
+    ProjectionMap choose(String[] projection) {
+        boolean distinct = false;
+        /*DISTINCT_TEST*/
+        final ProjectionMap projectionMap;
+        /*CHOOSE_MAP*/
+        return projectionMap;
+    }
+
+    // The Python side runs the fixed raw-contact query in SQLite before each snapshot.
+    interface Views { String RAW_CONTACTS = "raw"; }
+    interface RawContactsColumns { String DISPLAY_NAME = "display_name"; }
+    /*LOOKUP_COLUMNS*/
+    final String[] mSelectionArgs1 = new String[1];
+    /*LOOKUP*/
+    record SQLiteDatabase(String[][] rows) {
+        Cursor query(String table, String[] columns, String where, String[] args,
+                String group, String having, String sort) {
+            assert table.equals("raw") && where.equals("contact_id=?") && args[0].equals("10");
+            assert group == null && having == null && sort.equals("_id");
+            assert String.join(",", columns).equals("_id,display_name,account_type_and_data_set,account_name,sourceid");
+            return new Cursor(columns, rows);
+        }
+    }
+    static class Cursor {
+        static final int FIELD_TYPE_NULL=0, FIELD_TYPE_INTEGER=1, FIELD_TYPE_FLOAT=2,
+                FIELD_TYPE_STRING=3, FIELD_TYPE_BLOB=4;
+        final String[] columns;
+        final String[][] rows;
+        int i = -1;
+        Cursor(String[] names, String[][] rows) { columns = names; this.rows = rows; }
+        String[] getColumnNames() { return columns; }
+        int getCount() { return rows.length; }
+        boolean moveToNext() { return ++i < rows.length; }
+        String getString(int j) { return rows[i][j]; }
+        long getLong(int j) { return Long.parseLong(getString(j)); }
+        int getType(int j) { return getString(j) == null ? FIELD_TYPE_NULL : FIELD_TYPE_STRING; }
+        double getDouble(int j) { throw new AssertionError(); }
+        byte[] getBlob(int j) { throw new AssertionError(); }
+        void close() {}
+    }
+    static class MatrixCursor {
+        Object[] row;
+        MatrixCursor(String[] names, int count) { assert count == 1; }
+        void addRow(Object[] values) { assert row == null; row = values.clone(); }
+    }
+    static final boolean DEBUG = false;
+    static final String TAG = "";
+    static class Log { static void w(String tag, String value) { throw new AssertionError(); } }
+    /*COPY*/
+        return mc;
+    }
+
+    void test(String[][] rows, String value, boolean merged) {
+        String lookup = computeLookupKeyForContact(new SQLiteDatabase(rows), 10L);
+        // The generated key uses only URI-safe characters in this fixture.
+        assert lookup.matches("[0-9]+iSOURCEA" + (merged ? "[.][0-9]+iSOURCEB" : ""));
+        var fields = value.split("\t");
+        assert fields.length == 10 && fields[0].equals("selected") && fields[6].equals("SOURCEA");
+        var data = new LinkedHashMap<String,String>();
+        data.put("data1", fields[0]);
+        data.put("lookup", lookup);
+        data.put("photo_uri", fields[1]);
+        for (int i=1; i<=4; i++) data.put("data_sync"+i, fields[i+1]);
+        data.put("sourceid", fields[6]);
+        data.put("data_set", fields[7]);
+        data.put("backup_id", fields[8]);
+        data.put("account_name", fields[9]);
+        for (boolean mode : new boolean[]{false, true}) {
+            restricted = mode;
+            for (int count : new int[]{1, 7, restricted ? 10 : 11}) {
+                String[] cols = data.keySet().stream().limit(count).toArray(String[]::new);
+                ProjectionMap map = choose(cols);
+                assert map == (count <= 7 ? sDistinctDataProjectionMap :
+                        restricted ? sDataProjectionMapRestricted : sDataProjectionMap);
+                if (count > 7) assert map.containsKey("account_name") != restricted;
+                for (String col : cols) assert col.equals(map.get(col));
+                String[] raw = Arrays.stream(cols).map(data::get).toArray(String[]::new);
+                Object[] result = cursorToMatrixCursor(new Cursor(cols, new String[][]{raw})).row;
+                assert result.length == count && result[0].equals("selected");
+                for (int i=1; i<count; i++) {
+                    boolean hidden = Set.of("photo_uri", "account_name", "sourceid").contains(cols[i]);
+                    assert hidden ? result[i] == null : raw[i].equals(result[i]);
+                }
+            }
+        }
+    }
+    public static void main(String[] args) throws IOException {
+        var input = new BufferedReader(new InputStreamReader(System.in));
+        for (boolean merged : new boolean[]{false,true,false}) {
+            String[][] rows = new String[Integer.parseInt(input.readLine())][];
+            for (int i=0; i<rows.length; i++) rows[i] = input.readLine().split("\t");
+            new Fixture().test(rows, input.readLine(), merged);
+        }
+        assert input.readLine() == null;
+        System.out.println("PASS 3 snapshots, 12 metadata reproductions and 6 data1-only controls");
+    }
+}

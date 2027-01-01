@@ -25,3 +25,7 @@ Only the fixture can supply a pending snapshot. It binds one Owner package and U
 Do not package this route. It has no trusted grant issuer, package installation identity, account incarnation, dataset generation or atomic revocation protocol. A delete and identical recreation, or a revoke and regrant entirely between checks, can be indistinguishable. A matching request from a wrong caller can consume the single test snapshot. The SQL uses private tables with synthetic bound values, so integration would require provider owner review, lifecycle checks and protection against private values appearing in diagnostics. The host does not test real caller identity, concurrent transactions, visibility filtering, cursor transport, observer events or alternate authorities.
 
 The next gate is an Android instrumented experiment with a trusted selection event and explicit invalidation on package, account, database and grant changes. Prefer the existing picker for one-off sharing. Keep ordinary permissions denied and all custom routing disabled until the platform can enforce those boundaries.
+
+## What linked rows can reveal
+
+The [metadata reproduction](play-contact-provider.md) found that a merged sibling's source ID remained in the aggregate lookup key. A one-number grant should expose the selected value alone. Contact permission remains unnecessary for manual entry.
