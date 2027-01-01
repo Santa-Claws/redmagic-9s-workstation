@@ -15,6 +15,12 @@ Paths here are relative to frozen `frameworks/base`.
 * `packages/PackageInstaller/src/com/android/packageinstaller/InstallStart.java` lines 158–181 and 238 and `v2/model/InstallRepository.kt` lines 183–195, 258–285 and 371–393 check the ordinary source before staging a content URI. See also `v2/model/PackageUtil.kt` lines 167–188. A URI grant supplies file access. It does not confer [installer eligibility](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls()).
 * [Requiring confirmation](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)) controls the next step for an eligible source. Transferring a session to an ordinary helper also fails. `services/core/java/com/android/server/pm/PackageInstallerSession.java` lines 2846–2858 requires the destination to hold `INSTALL_PACKAGES`. Recreating a Store session under a helper UID would change the attributed source. Do not relay Store files, commands or sessions.
 
+## Upstream behavior
+
+The reviewed [GrapheneOS package parsing hook](https://github.com/GrapheneOS/platform_frameworks_base/blob/8ab3a4edc2c7560cc90a8e86878f2424a37a58c1/services/core/java/com/android/server/pm/ext/PlayStoreHooks.java#L11-L23) adds requests for installation, deletion and updates without user action when parsing Play Store. Our preview uses the default parser. Copying the three requests would affect other Android decisions documented in the [declaration replay](play-request-declaration.md). Keep them out of this trial. Any publisher-provided request would still need [Android's ordinary source approval](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls()) and independent verification of the installer.
+
+The [parser fixture](play-installer-eligibility.md) covers SDK and feature filtering of future declarations. Run it alongside a fresh signed manifest review.
+
 ## Practical next checks
 
 1. On the next independently authenticated catalog review, check the base manifest and target first, including any SDK bounds on the permission. Stop if absent. If present, require full signer history, split integrity, companion and policy compatibility before testing an actual fresh confirmation, cancellation, source revocation and update ownership. A matching signer alone cannot establish any of these.

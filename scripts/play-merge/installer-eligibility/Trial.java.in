@@ -1,0 +1,208 @@
+package com.android.internal;
+
+import java.io.IOException;
+import java.util.*;
+
+// Synthetic indices shared by the host inputs and TypedArray. No resource resolution.
+class R {
+    static class styleable {
+        static final int AndroidManifestUsesPermission=0, AndroidManifestPurpose=0,
+            AndroidManifestRequiredFeature=0, AndroidManifestRequiredNotFeature=0,
+            AndroidManifestUsesPermission_name=1, AndroidManifestRequiredFeature_name=1,
+            AndroidManifestRequiredNotFeature_name=1, AndroidManifestPurpose_name=1,
+            AndroidManifestUsesPermission_minSdkVersion=2, AndroidManifestPurpose_minSdkVersion=2,
+            AndroidManifestUsesPermission_maxSdkVersion=3, AndroidManifestPurpose_maxSdkVersion=3,
+            AndroidManifestUsesPermission_requiredFeature=4,
+            AndroidManifestUsesPermission_requiredNotFeature=5,
+            AndroidManifestUsesPermission_usesPermissionFlags=6;
+    }
+}
+class Trial {
+    /*APPLICATION*/
+    /*TAGS*/
+    /*LIMITS*/
+    /*PARSE*/
+    /*IMPLICIT*/
+
+    // Fictional permission names only. This models provenance, not a platform rule.
+    static class PermissionManager {
+        record SplitPermissionInfo(String getSplitPermission,int getTargetSdk,
+                                   List<String> getNewPermissions) {}
+    }
+    final List<PermissionManager.SplitPermissionInfo> mSplitPermissionInfos=List.of(
+        new PermissionManager.SplitPermissionInfo("old",37,List.of("derived")));
+
+    static final int SDK_VERSION=36;
+    static final String TAG="trial", REQUEST="android.permission.REQUEST_INSTALL_PACKAGES";
+    static final boolean RIGID_PARSER=false;
+    static final Set<String> features=Set.of("present");
+    interface Callback { boolean hasFeature(String f); }
+    Callback mCallback=features::contains;
+    static class Build { static class VERSION { static int RESOURCES_SDK_INT=36; } }
+    static class android { static class permission { static class flags { static class Flags {
+        static boolean enabled=true;
+        static boolean purposeDeclarationEnabled() { return enabled; }
+    }}}}
+    static class TextUtils { static boolean isEmpty(String s) { return s==null || s.isEmpty(); } }
+    static class Slog { static void w(String tag,String msg) {} }
+    static class ArraySet<E> extends LinkedHashSet<E> {
+        E valueAt(int i) { return new ArrayList<>(this).get(i); }
+    }
+    record ParseResult<T>(boolean isSuccess, T getResult) {
+        boolean isError() { return !isSuccess; }
+    }
+    static class ParseInput {
+        <T> ParseResult<T> success(T v) { return new ParseResult<>(true,v); }
+        <T> ParseResult<T> error(Object e) { return new ParseResult<>(false,null); }
+    }
+    interface ParsedUsesPermission {
+        String getName();
+        int getUsesPermissionFlags();
+        Set<String> getPurposes();
+    }
+    record ParsedUsesPermissionImpl(String getName, int getUsesPermissionFlags,
+                                    Set<String> getPurposes) implements ParsedUsesPermission {}
+    static class ParsingPackage {
+        int target=36;
+        int getTargetSdkVersion() { return target; }
+        final Set<String> implicit=new HashSet<>();
+        void addImplicitPermission(String name) { implicit.add(name); }
+        Set<String> getRequestedPermissions() {
+            var names=new HashSet<>(declared.keySet());
+            names.addAll(implicit);
+            return names;
+        }
+        final Map<String,ParsedUsesPermission> declared=new HashMap<>();
+        Map<String,ParsedUsesPermission> getUsesPermissionMapping() { return declared; }
+        void addUsesPermission(ParsedUsesPermission p) { declared.put(p.getName(),p); }
+        String getPackageName() { return "synthetic"; }
+    }
+    static class TypedValue {
+        static final int TYPE_FIRST_INT=16, TYPE_LAST_INT=31;
+        int type,data;
+        TypedValue(Object v) { if(v instanceof Integer n) { type=16; data=n; } }
+    }
+    static class TypedArray extends HashMap<Integer,Object> {
+        TypedArray(String name) { put(1,name); }
+        TypedArray with(int k,Object v) { put(k,v); return this; }
+        String getString(int i) { return (String)get(i); }
+        String getNonResourceString(int i) { return getString(i); }
+        String getNonConfigurationString(int i,int ignored) { return getString(i); }
+        int getInt(int i,int d) { return (int)getOrDefault(i,d); }
+        TypedValue peekValue(int i) { return containsKey(i)?new TypedValue(get(i)):null; }
+        void recycle() {}
+    }
+    interface AttributeSet {}
+    static class Resources {
+        TypedArray obtainAttributes(AttributeSet a,int style) {
+            return ((XmlResourceParser)a).current.attrs;
+        }
+    }
+    static class XmlPullParserException extends Exception {}
+    interface XmlPullParser { int END_DOCUMENT=1, END_TAG=3, TEXT=4; }
+    record Tag(String name,TypedArray attrs) {}
+    static class XmlResourceParser implements AttributeSet,XmlPullParser {
+        Tag current;
+        final Iterator<Tag> children;
+        XmlResourceParser(Tag root,Tag... kids) {
+            current=root; children=List.of(kids).iterator();
+        }
+        String getName() { return current.name; }
+        String getPositionDescription() { return "fixture"; }
+        int getDepth() { return 1; }
+        int next() { if(!children.hasNext()) return END_DOCUMENT; current=children.next(); return 2; }
+    }
+    static class ParsingUtils {
+        static ParseResult<ParsingPackage> unknownTag(String tag,ParsingPackage pkg,
+                XmlResourceParser parser,ParseInput input) {
+            return input.error("unsupported in fixture");
+        }
+    }
+    static ParseResult<ParsingPackage> parseSplitApplication(Object... args) {
+        throw new AssertionError("outside fixture");
+    }
+    ParseResult<?> dispatch(ParsingPackage pkg,boolean split,XmlResourceParser parser)
+            throws Exception {
+        var input=new ParseInput();
+        var res=new Resources();
+        if(split) {
+            boolean foundApp=false;
+            int flags=0,splitIndex=0;
+            /*SPLIT*/
+            return result;
+        }
+        switch(parser.getName()) {
+            /*BASE*/
+            default: return input.error("unsupported in fixture");
+        }
+    }
+
+    // Keep a separate publisher declaration record. An implicit name in the final
+    // permission list supplies no evidence of an explicit base declaration.
+    enum Outcome { OMITTED, PRESENT, ERROR }
+    int cases;
+    static TypedArray request() { return new TypedArray(REQUEST); }
+    static Tag child(String tag,String name) { return new Tag(tag,new TypedArray(name)); }
+    void check(Outcome expected,boolean split,String name,TypedArray first,
+               TypedArray second,Tag... children) throws Exception {
+        var pkg=new ParsingPackage();
+        var parsed=dispatch(pkg,split,new XmlResourceParser(new Tag(name,first),children));
+        if(parsed.isSuccess() && second!=null)
+            parsed=dispatch(pkg,false,new XmlResourceParser(new Tag(TAG_USES_PERMISSION,second)));
+        Outcome actual=parsed.isError()?Outcome.ERROR:
+            pkg.declared.containsKey(REQUEST)?Outcome.PRESENT:Outcome.OMITTED;
+        cases++;
+        if(actual!=expected) throw new AssertionError("case "+cases+" got "+actual);
+    }
+    void base(Outcome expected,TypedArray attrs,Tag... children) throws Exception {
+        check(expected,false,TAG_USES_PERMISSION,attrs,null,children);
+    }
+    void run() throws Exception {
+        var yes=Outcome.PRESENT;
+        var no=Outcome.OMITTED;
+        var error=Outcome.ERROR;
+        for(String tag:List.of("uses-permission","uses-permission-sdk-m","uses-permission-sdk-23")) {
+            check(yes,false,tag,request(),null);
+            check(error,true,tag,request(),null);
+        }
+        check(error,false,"unknown",request(),null);
+        base(no,new TypedArray(null));
+        base(no,new TypedArray("android.permission.INSTALL_PACKAGES"));
+        base(no,new TypedArray(REQUEST+".suffix"));
+        base(yes,request().with(2,36).with(3,36));
+        base(no,request().with(2,37));
+        base(no,request().with(3,35));
+        base(yes,request().with(3,"non-integer"));
+        base(yes,request().with(4,"present").with(5,"absent"));
+        base(no,request().with(4,"absent"));
+        base(no,request().with(5,"present"));
+        base(no,request().with(4,"present"),child("required-feature","absent"));
+        base(no,request(),child("required-not-feature","present"));
+        base(yes,request(),child("required-feature","present"),child("required-not-feature","absent"));
+        base(error,request(),child("required-feature",""));
+        base(error,request(),child("required-not-feature",null));
+        base(error,request(),child("unknown","feature"));
+        check(yes,false,TAG_USES_PERMISSION,request(),request());
+        check(error,false,TAG_USES_PERMISSION,request(),request().with(6,1));
+        check(yes,false,TAG_USES_PERMISSION,request(),request().with(6,1).with(3,35));
+        check(error,false,TAG_USES_PERMISSION,request(),request(),child("purpose","example"));
+        android.permission.flags.Flags.enabled=false;
+        check(yes,false,TAG_USES_PERMISSION,request(),request(),child("purpose","example"));
+        // Observe the permissive parser default without a callback. Unknown device
+        // features must therefore remain a separate blocker in a publisher review.
+        mCallback=null;
+        base(yes,request().with(4,"absent"));
+        for(int sdk:List.of(36,37)) {
+            var pkg=new ParsingPackage();
+            pkg.target=sdk;
+            dispatch(pkg,false,new XmlResourceParser(child(TAG_USES_PERMISSION,"old")));
+            convertSplitPermissions(pkg);
+            if(pkg.getRequestedPermissions().contains("derived")!=(sdk<37)
+                    || pkg.declared.containsKey("derived"))
+                throw new AssertionError("implicit provenance");
+            cases++;
+        }
+        System.out.println("PASS "+cases+" synthetic parser cases. No signature or install eligibility result.");
+    }
+    public static void main(String[] args) throws Exception { new Trial().run(); }
+}
