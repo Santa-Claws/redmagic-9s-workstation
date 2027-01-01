@@ -2,6 +2,7 @@
 package android.app;
 
 import android.content.pm.ApplicationInfo;
+import android.content.pm.IPackageManager;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
@@ -10,12 +11,16 @@ import android.content.pm.SigningInfo;
 import android.content.pm.parsing.ApkLiteParseUtils;
 import android.content.pm.parsing.result.ParseTypeImpl;
 import android.content.res.TypedArray;
+import android.os.Binder;
+import android.os.Parcel;
+import android.os.Parcelable;
 
 import com.android.internal.pm.parsing.pkg.PackageImpl;
 import com.android.internal.pm.pkg.parsing.ParsingPackage;
 import com.android.internal.pm.pkg.parsing.ParsingPackageUtils;
 import com.android.server.pm.PackageSetting;
 import com.android.server.pm.parsing.PackageInfoUtils;
+import com.android.server.pm.pkg.PackageUserStateImpl;
 import com.android.server.pm.pkg.PackageUserStateInternal;
 
 import java.io.File;
@@ -146,6 +151,14 @@ public class BoundStateTest {
     @Test public void freshAndRetained() throws Exception {
         Fixture c = new Fixture(CORE);
         Fixture s = new Fixture(STORE);
+        assertTrue(OwnerSnapshot.signingFor(CORE, c.installed.signingInfo));
+        assertTrue(OwnerSnapshot.signingFor(CORE + ".persistent", c.installed.signingInfo));
+        assertTrue(OwnerSnapshot.signingFor(STORE, s.installed.signingInfo));
+        assertFalse(OwnerSnapshot.signingFor(CORE, s.installed.signingInfo));
+        assertFalse(OwnerSnapshot.signingFor(STORE, c.installed.signingInfo));
+        assertFalse(OwnerSnapshot.signingFor(STORE + ".persistent", s.installed.signingInfo));
+        assertFalse(OwnerSnapshot.signingFor(null, c.installed.signingInfo));
+        assertFalse(OwnerSnapshot.signingFor(CORE, null));
         assertFalse(c.matches(s.installed));
         assertFalse(s.matches(c.installed));
         assertTrue(OwnerSnapshot.matches(c.uid, CORE + ".persistent", c.peers, c.bound, c.loaded, c.installed));
@@ -351,6 +364,161 @@ public class BoundStateTest {
             assertFalse(pm.observe(3));
             pm.pkg = f.query();
             assertTrue(pm.observe(3));
+        }
+    }
+
+    // Force the generated proxy. The three-transaction server is synthetic, with
+    // responses sourced from PackageInfoUtils instead of a live package database.
+    private static final class Wire extends Binder {
+        final Fixture f;
+        final IPackageManager client;
+        String owner;
+        PackageInfo result;
+        int calls;
+        boolean denied;
+
+        Wire(Fixture f) {
+            this.f = f;
+            owner = f.name;
+            result = f.installed;
+            client = IPackageManager.Stub.asInterface(this);
+            assertSame(this, client.asBinder());
+            assertFalse(client instanceof IPackageManager.Stub);
+        }
+
+        @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags) {
+            String method = IPackageManager.Stub.getDefaultTransactionName(code);
+            assertEquals(List.of("getNameForUid", "getPackagesForUid", "getPackageInfo").get(calls++),
+                    method);
+            in.enforceInterface("android.content.pm.IPackageManager");
+            if ("getPackageInfo".equals(method)) {
+                assertEquals(f.name, in.readString());
+                assertEquals(PackageManager.GET_SIGNING_CERTIFICATES, in.readLong());
+                assertEquals(0, in.readInt());
+            } else {
+                assertEquals(f.uid, in.readInt());
+            }
+            in.enforceNoDataAvail();
+            if (denied && "getPackageInfo".equals(method)) {
+                out.writeException(new SecurityException("unavailable"));
+                return true;
+            }
+            out.writeNoException();
+            switch (method) {
+                case "getNameForUid" -> out.writeString(owner);
+                case "getPackagesForUid" -> out.writeStringArray(f.peers);
+                case "getPackageInfo" -> out.writeTypedObject(result,
+                        Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+                default -> throw new AssertionError(method);
+            }
+            return true;
+        }
+
+        boolean observe(ApplicationInfo snapshot, int expectedCalls) {
+            return observe(snapshot, Fixture.copy(snapshot), expectedCalls);
+        }
+
+        boolean observe(ApplicationInfo snapshot, ApplicationInfo loaded, int expectedCalls) {
+            calls = 0;
+            var data = launch(f, f.name);
+            data.appInfo = snapshot;
+            boolean eligible = OwnerBind.eligible(data, loaded, f.uid, 0, f.name, f.name, true);
+            assertEquals(expectedCalls > 0, eligible);
+            boolean match = OwnerBind.observed(client, data, loaded, f.uid, f.name);
+            assertEquals(expectedCalls, calls);
+            return match;
+        }
+    }
+
+    // The bind argument is an independent typed object, outside the PM reply.
+    private static ApplicationInfo bindArgument(ApplicationInfo source) {
+        Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeTypedObject(source, 0);
+            parcel.setDataPosition(0);
+            ApplicationInfo decoded = parcel.readTypedObject(ApplicationInfo.CREATOR);
+            parcel.enforceNoDataAvail();
+            assertNotSame(source, decoded);
+            assertNotSame(source.splitNames, decoded.splitNames);
+            assertArrayEquals(source.splitNames, decoded.splitNames);
+            assertEquals(source.isStopped(), decoded.isStopped());
+            assertEquals(source.isNotLaunched(), decoded.isNotLaunched());
+            return decoded;
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    @Test public void binderMetadataAndDenials() throws Exception {
+        for (String name : List.of(CORE, STORE)) {
+            Fixture f = new Fixture(name);
+            Wire wire = new Wire(f);
+            ApplicationInfo bound = bindArgument(f.bound);
+            assertTrue(wire.observe(bound, 3));
+            wire.denied = true;
+            assertFalse(wire.observe(bound, 3));
+            wire.denied = false;
+            wire.owner = "shared:" + f.uid;
+            assertFalse(wire.observe(bound, 1));
+            wire.owner = name;
+            wire.result = f.query();
+            wire.result.applicationInfo.flags |= ApplicationInfo.FLAG_SUSPENDED;
+            assertFalse(wire.observe(bound, 3));
+            wire.result = f.query();
+            wire.result.signingInfo = new SigningInfo(details(f.certs[f.certs.length - 1]));
+            assertFalse(wire.observe(bound, 3));
+            wire.result = f.query();
+            assertTrue(wire.observe(bound, 3));
+        }
+    }
+
+    @Test public void stoppedAtResolutionButRunningAtBind() throws Exception {
+        for (String name : List.of(CORE, STORE)) {
+            Fixture f = new Fixture(name);
+            Wire wire = new Wire(f);
+            for (boolean first : new boolean[]{true, false}) {
+                var user = new PackageUserStateImpl().setStopped(true).setNotLaunched(first);
+                PackageInfo before = PackageInfoUtils.generate(f.parsed, null,
+                        PackageManager.GET_SIGNING_CERTIFICATES, 1, 2, Set.of(), Set.of(),
+                        user, 0, f.state);
+                ApplicationInfo old = bindArgument(before.applicationInfo);
+                assertTrue(old.isStopped());
+                assertEquals(first, old.isNotLaunched());
+                wire.result = before;
+                ApplicationInfo running = bindArgument(f.bound);
+                // Every combination fails for a currently stopped package. Inconsistent
+                // launch snapshots must fail locally, before the first transaction.
+                assertFalse(wire.observe(running, 3));
+                assertFalse(wire.observe(old, 3));
+                assertFalse(wire.observe(old, running, 0));
+                assertFalse(wire.observe(running, old, 0));
+                user.setStopped(false).setNotLaunched(false);
+                wire.result = PackageInfoUtils.generate(f.parsed, null,
+                        PackageManager.GET_SIGNING_CERTIFICATES, 1, 2, Set.of(), Set.of(),
+                        user, 0, f.state);
+                ApplicationInfo fresh = bindArgument(wire.result.applicationInfo);
+                assertFalse(fresh.isStopped());
+                assertFalse(fresh.isNotLaunched());
+                assertTrue(wire.observe(fresh, 3));
+                assertTrue(wire.observe(old, 3));
+                assertFalse(wire.observe(old, fresh, 0));
+                assertFalse(wire.observe(fresh, old, 0));
+                assertTrue(old.isStopped()); // No mutation of supplied launch metadata.
+                ApplicationInfo suspended = Fixture.copy(old);
+                suspended.flags |= ApplicationInfo.FLAG_SUSPENDED;
+                assertFalse(wire.observe(suspended, 0));
+                wire.denied = true;
+                assertFalse(wire.observe(old, 3));
+                wire.denied = false;
+                wire.result = null;
+                assertFalse(wire.observe(old, 3));
+                wire.result = f.query();
+                wire.result.applicationInfo.flags |= ApplicationInfo.FLAG_SUSPENDED;
+                assertFalse(wire.observe(old, 3));
+                wire.result = f.query();
+                wire.result.signingInfo = null;
+                assertFalse(wire.observe(old, 3));
+            }
         }
     }
 }

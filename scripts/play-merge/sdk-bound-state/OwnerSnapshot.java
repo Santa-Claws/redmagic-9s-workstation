@@ -17,7 +17,7 @@ final class OwnerSnapshot {
     private static final int REQUIRED = ApplicationInfo.FLAG_INSTALLED | ApplicationInfo.FLAG_HAS_CODE;
     private static final int DENIED = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
             | ApplicationInfo.FLAG_PERSISTENT | ApplicationInfo.FLAG_DEBUGGABLE | ApplicationInfo.FLAG_TEST_ONLY
-            | ApplicationInfo.FLAG_SUSPENDED | ApplicationInfo.FLAG_STOPPED;
+            | ApplicationInfo.FLAG_SUSPENDED;
     private static final int PRIVATE_DENIED = ApplicationInfo.PRIVATE_FLAG_PRIVILEGED
             | ApplicationInfo.PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY | ApplicationInfo.PRIVATE_FLAG_HIDDEN
             | ApplicationInfo.PRIVATE_FLAG_INSTANT | ApplicationInfo.PRIVATE_FLAG_STATIC_SHARED_LIBRARY;
@@ -85,9 +85,17 @@ final class OwnerSnapshot {
         return null;
     }
 
+    static boolean signingFor(String process, SigningInfo signing) {
+        OwnerSnapshot candidate = candidate(process);
+        return candidate != null && candidate.sameSigning(signing);
+    }
+
+    // Both launch snapshots can predate PM clearing FLAG_STOPPED. Require agreement
+    // here and always check the current state separately in matches().
     static boolean local(int uid, String process, ApplicationInfo bound, ApplicationInfo loaded) {
         if (uid < Process.FIRST_APPLICATION_UID || uid > Process.LAST_APPLICATION_UID
-                || bound == null) return false;
+                || bound == null || loaded == null
+                || ((bound.flags ^ loaded.flags) & ApplicationInfo.FLAG_STOPPED) != 0) return false;
         OwnerSnapshot candidate = candidate(process);
         if (candidate == null) return false;
         String path = bound.sourceDir;
@@ -107,6 +115,7 @@ final class OwnerSnapshot {
                 && installed.getLongVersionCode() == candidate.version
                 && Arrays.equals(installed.splitNames, candidate.splits)
                 && candidate.ordinary(installed.applicationInfo, uid, bound.sourceDir)
+                && (installed.applicationInfo.flags & ApplicationInfo.FLAG_STOPPED) == 0
                 && candidate.sameSigning(installed.signingInfo);
     }
 }
