@@ -43,3 +43,5 @@ The resource shell is disabled and has no code, permissions or components. The D
 The [offline policy comparison](play-local-policy.md) identifies the compatibility rules that could mask denied operations. All remain disabled.
 
 The [two-UID protocol test](../../scripts/play-merge/sdk-protocol-trial/) passed on Android 16 at first launch and after stopping both processes. It exercised the restricted client's real synchronous Binder methods. The Play role stayed disabled.
+
+The [offline holder check](../../scripts/play-merge/sdk-holder/) also passed twice. It tests the signed input before the companion would parse it.

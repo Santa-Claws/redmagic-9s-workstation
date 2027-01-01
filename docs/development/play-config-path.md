@@ -34,3 +34,5 @@ On 2027-01-01, the unchanged 1009 parser accepted 170 through its embedded entry
 179 adds six false flags, disables GestureExchangeService and emulates Core’s self-check for ACCESS_MEDIA_LOCATION. This does not grant media access. Broker permissions remain unchanged. The four added method stubs cover getRoleHolders, queryEvents, HookedLocationManager.getLastKnownLocation and injectSmsPdu, bringing the total to 109 methods in 37 classes. Review these changes before considering deployment. The holder targets API 37 with minimum 32. Compatibility on this ROM remains untested.
 
 Before considering any exception, test a separately authorized updater on a disposable build. Pin the ROM, actual companion, holder, Google signers and every split hash together. Reject expired or rolled-back metadata and tuple drift. Preserve Store-origin restrictions and reject version spoofing, arbitrary archives and downgrades.
+
+The [Android 16 holder check](../../scripts/play-merge/sdk-holder/) verified the archived publisher and configuration twice on the device. The phone never installed the holder or activated a rule.
