@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: Apache-2.0
+package app.grapheneos.gmscompat;
+
+import android.content.Intent;
+import android.os.Binder;
+import com.android.internal.gmscompat.review.IGms2Gca;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+public class RetireClosedTest {
+    @Test public void evenFreshReceiverNeverAuthorizesCaller() throws Exception {
+        var controller = Robolectric.buildService(GmsCompatService.class).create();
+        var service = controller.get();
+        var intent = new Intent();
+        var endpoint = service.onBind(intent);
+        assertNotNull(endpoint);
+        var proxy = IGms2Gca.Stub.asInterface(endpoint);
+        String core = "com.google.android.gms";
+        try {
+            assertThrows(SecurityException.class, () -> proxy.connect(core, core, new Binder()));
+            assertThrows(SecurityException.class, proxy::getConfig);
+            assertFalse(service.onUnbind(intent));
+            assertThrows(SecurityException.class, proxy::getConfig);
+            var next = service.onBind(intent);
+            assertNotNull(next);
+            assertNotSame(endpoint, next);
+            assertThrows(SecurityException.class, IGms2Gca.Stub.asInterface(next)::getConfig);
+        } finally {
+            controller.destroy();
+        }
+        assertThrows(SecurityException.class, proxy::getConfig);
+    }
+}

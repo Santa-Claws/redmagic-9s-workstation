@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: Apache-2.0
+package app.grapheneos.gmscompat;
+
+import android.content.Intent;
+import android.os.Binder;
+import android.os.IBinder;
+import android.os.Parcel;
+import com.android.internal.gmscompat.review.IGms2Gca;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.concurrent.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ServiceController;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+public class RetireTest {
+    private static final String CORE = "com.google.android.gms";
+    private static final long VALUE = 0x696e7fd320000021L;
+    private final Intent intent = new Intent();
+    private final ServiceController<GmsCompatService> controller =
+            Robolectric.buildService(GmsCompatService.class).create();
+    private final GmsCompatService service = controller.get();
+    private final GmsCompatService.Receiver first =
+            (GmsCompatService.Receiver) service.onBind(intent);
+    private final IGms2Gca remote = IGms2Gca.Stub.asInterface(first);
+    private boolean destroyed;
+
+    @Before public void begin() {
+        assertNotSame(first, remote);
+        SdkIdentity.role = CORE;
+        Snapshot.reads = 0;
+        Snapshot.fail = false;
+        Snapshot.replace = null;
+        Snapshot.duringRead = null;
+    }
+
+    @After public void end() {
+        Snapshot.duringRead = null;
+        if (!destroyed) controller.destroy();
+    }
+
+    private static final class Token extends Binder {
+        volatile boolean alive = true;
+        @Override public boolean isBinderAlive() { return alive; }
+        @Override public void linkToDeath(IBinder.DeathRecipient recipient, int flags) {
+            fail("receiver must never register a callback");
+        }
+    }
+
+    private void stale() throws Exception {
+        int count = Snapshot.reads;
+        assertThrows(SecurityException.class, () -> first.connect(CORE, CORE, new Token()));
+        assertThrows(SecurityException.class, first::getConfig);
+        for (int code : new int[] {1, 14}) {
+            Parcel in = Parcel.obtain();
+            Parcel out = Parcel.obtain();
+            try {
+                // No identity or request decoding after revocation.
+                int checks = SdkIdentity.checks;
+                assertThrows(SecurityException.class, () -> first.onTransact(code, in, out, 0));
+                assertEquals(checks, SdkIdentity.checks);
+                assertEquals(0, out.dataSize());
+            } finally {
+                in.recycle();
+                out.recycle();
+            }
+        }
+        assertEquals(count, Snapshot.reads);
+        Field context = first.getClass().getDeclaredField("owner");
+        context.setAccessible(true);
+        assertNull(context.get(first));
+    }
+
+    @Test public void originalHasNoLifetimeBoundaryWithTestIdentity() throws Exception {
+        // The comparison class is the pinned source renamed only in the simulated test.
+        var baseline = Robolectric.buildService(BaselineService.class).create();
+        var prior = baseline.get();
+        IGms2Gca handle = IGms2Gca.Stub.asInterface(prior.onBind(intent));
+        assertEquals(VALUE, handle.getConfig());
+        assertFalse(prior.onUnbind(intent));
+        assertEquals(VALUE, handle.getConfig());
+        baseline.destroy();
+        assertEquals(VALUE, handle.getConfig());
+    }
+
+    @Test public void cachedHandleStaysClosedAcrossFreshBind() throws Exception {
+        assertEquals(VALUE, remote.connect(CORE, CORE, new Token()));
+        assertNull(service.onBind(new Intent("second")));
+        assertFalse(service.onUnbind(intent));
+        // AMS may redeliver its cached binder without invoking onBind at all.
+        stale();
+        assertThrows(SecurityException.class, remote::getConfig);
+        IGms2Gca fresh = IGms2Gca.Stub.asInterface(service.onBind(intent));
+        assertEquals(VALUE, fresh.getConfig());
+        stale();
+        assertFalse(service.onUnbind(intent));
+        assertThrows(SecurityException.class, fresh::getConfig);
+    }
+
+    @Test public void destructionInvalidatesWithoutUnbind() throws Exception {
+        assertEquals(VALUE, remote.getConfig());
+        controller.destroy();
+        destroyed = true;
+        stale();
+        assertNull(service.onBind(intent));
+        assertFalse(service.onUnbind(intent));
+    }
+
+    @Test public void noTokenRegistrationOrStorage() throws Exception {
+        Token token = new Token();
+        token.alive = false;
+        assertThrows(SecurityException.class, () -> first.connect(CORE, CORE, token));
+        assertEquals(0, Snapshot.reads);
+        token.alive = true;
+        Snapshot.duringRead = () -> token.alive = false;
+        assertThrows(SecurityException.class, () -> first.connect(CORE, CORE, token));
+        assertEquals(1, Snapshot.reads);
+        for (Field f : first.getClass().getDeclaredFields()) {
+            if (!Modifier.isStatic(f.getModifiers())) assertEquals(android.content.Context.class, f.getType());
+        }
+    }
+
+    @Test public void unbindWhileConnectIsReading() throws Exception { race(false); }
+    @Test public void destroyWhileConfigIsReading() throws Exception { race(true); }
+
+    private void race(boolean destroy) throws Exception {
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        Snapshot.duringRead = () -> {
+            reading.countDown();
+            try {
+                assertTrue(resume.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException error) {
+                throw new AssertionError(error);
+            }
+        };
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        try {
+            Future<Long> result = worker.submit(() -> destroy ? first.getConfig()
+                    : first.connect(CORE, CORE, new Token()));
+            assertTrue(reading.await(5, TimeUnit.SECONDS));
+            if (destroy) {
+                controller.destroy();
+                destroyed = true;
+            } else {
+                assertFalse(service.onUnbind(intent));
+            }
+            resume.countDown();
+            ExecutionException e = assertThrows(ExecutionException.class,
+                    () -> result.get(5, TimeUnit.SECONDS));
+            assertTrue(e.getCause() instanceof SecurityException);
+            stale();
+        } finally {
+            resume.countDown();
+            worker.shutdownNow();
+            assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS));
+        }
+    }
+}
