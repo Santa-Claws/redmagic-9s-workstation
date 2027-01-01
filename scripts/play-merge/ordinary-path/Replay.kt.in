@@ -1,0 +1,28 @@
+package fixture
+import fixture.Oracle.*
+
+object Replay {
+    const val LOG_TAG = "fixture"
+    /* V2 */
+
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val oracle = Oracle()
+        oracle.checkTransfer()
+        var cases = 0
+        for (source in listOf(STORE, INDEPENDENT, OTHER, 12004)) {
+            for (session in listOf(1, 2, 3)) {
+                val owner = isCallerSessionOwner(oracle.mPackageInstaller, source, session)
+                val requests = isInstallPermissionGrantedOrRequested(oracle.mContext, source, false)
+                check(owner == ((source == STORE && session == 1) ||
+                        (source == INDEPENDENT && session == 2)))
+                check(requests == (source == INDEPENDENT))
+                val expected = source == INDEPENDENT && session == 2
+                check((owner && requests) == expected)
+                check(oracle.v1(source,session) == expected)
+                cases++
+            }
+        }
+        println("$cases V1/V2 caller and session combinations passed")
+    }
+}

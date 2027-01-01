@@ -1,0 +1,148 @@
+package fixture;
+import java.util.Arrays;
+
+public class Oracle {
+    // No Android components. All UIDs, sessions and query results are local doubles.
+    public static final int STORE = 12001, INDEPENDENT = 12002, OTHER = 12003;
+    static final String STORE_NAME = "com.android.vending";
+    static final String SOURCE_NAME = "example.independent";
+    static final String OTHER_NAME = "example.other";
+    static final String TAG = "fixture";
+    public @interface NonNull {}
+    public static class Manifest {
+        public static class permission {
+            public static final String INSTALL_PACKAGES = "android.permission.INSTALL_PACKAGES";
+            public static final String REQUEST_INSTALL_PACKAGES = "android.permission.REQUEST_INSTALL_PACKAGES";
+        }
+    }
+    public static class Build { public static class VERSION_CODES { public static final int O = 26; } }
+    public static class Process { public static final int ROOT_UID = 0, INVALID_UID = -1; }
+    public static class Log { public static void e(String tag, String msg) {} }
+    public static class ApplicationInfo {
+        public final int uid, targetSdkVersion;
+        ApplicationInfo(int id) { uid = id; targetSdkVersion = id == STORE ? 37 : 36; }
+    }
+    public static class PackageInfo {
+        public String[] requestedPermissions;
+        PackageInfo(String[] permissions) { requestedPermissions = permissions; }
+    }
+    public static class PackageManager {
+        public static final int GET_PERMISSIONS = 1, PERMISSION_GRANTED = 0, INSTALL_FAILED_PACKAGE_CHANGED = -23;
+        public static class NameNotFoundException extends RuntimeException {
+            NameNotFoundException(String msg) { super(msg); }
+        }
+        public String[] getPackagesForUid(int uid) {
+            return switch (uid) {
+                case STORE -> new String[]{STORE_NAME};
+                case INDEPENDENT -> new String[]{SOURCE_NAME};
+                case OTHER -> new String[]{OTHER_NAME};
+                default -> null;
+            };
+        }
+        public ApplicationInfo getApplicationInfo(String pkg, int flags) {
+            return switch (pkg) {
+                case STORE_NAME -> new ApplicationInfo(STORE);
+                case SOURCE_NAME -> new ApplicationInfo(INDEPENDENT);
+                case OTHER_NAME -> new ApplicationInfo(OTHER);
+                default -> throw new NameNotFoundException(pkg);
+            };
+        }
+        public PackageInfo getPackageInfo(String pkg, int flags) {
+            return new PackageInfo(switch (pkg) {
+                case STORE_NAME -> new String[]{Manifest.permission.INSTALL_PACKAGES};
+                case SOURCE_NAME -> new String[]{Manifest.permission.REQUEST_INSTALL_PACKAGES};
+                case OTHER_NAME -> null;
+                default -> throw new NameNotFoundException(pkg);
+            });
+        }
+    }
+    public static class Context {
+        public PackageManager getPackageManager() { return new PackageManager(); }
+        public void enforceCallingOrSelfPermission(String perm, String msg) {
+            verifyPrivilegedCheck(perm);
+            throw new SecurityException("denied");
+        }
+    }
+    public static class PackageInstaller {
+        public static class SessionInfo {
+            final int owner;
+            SessionInfo(int id) { owner = id; }
+            public int getInstallerUid() { return owner; }
+        }
+        public SessionInfo getSessionInfo(int id) {
+            return switch(id) {
+                case 1 -> new SessionInfo(STORE);
+                case 2 -> new SessionInfo(INDEPENDENT);
+                default -> null;
+            };
+        }
+    }
+    public final Context mContext = new Context();
+    final PackageManager mPackageManager = mContext.getPackageManager();
+    public final PackageInstaller mPackageInstaller = new PackageInstaller();
+    boolean mAbortInstall;
+    static int getMaxTargetSdkVersionForUid(Oracle activity, int uid) {
+        return getMaxTargetSdkVersionForUid(activity.mContext, uid);
+    }
+    /* LEGACY */
+    public boolean v1(int callingUid, int sessionId) {
+        int originatingUid = callingUid;
+        boolean isTrustedSource = false;
+        mAbortInstall = false;
+        /* ENTRY */
+        return !mAbortInstall;
+    }
+
+    static class TextUtils { static boolean isEmpty(String s) { return s == null || s.isEmpty(); } }
+    static class PackageManagerException extends RuntimeException {
+        final int code;
+        PackageManagerException(int code, String msg) { super(msg); this.code = code; }
+    }
+    static class ParcelableException extends RuntimeException {
+        ParcelableException(Exception cause) { super(cause); }
+    }
+    static void verifyPrivilegedCheck(String permission) {
+        if (!Manifest.permission.INSTALL_PACKAGES.equals(permission)) throw new AssertionError();
+    }
+    static class Computer extends PackageManager {
+        ApplicationInfo getApplicationInfo(String name, int flags, int user) {
+            return getApplicationInfo(name, flags);
+        }
+        int checkUidPermission(String permission, int uid) {
+            verifyPrivilegedCheck(permission);
+            if (uid != INDEPENDENT) throw new AssertionError();
+            return -1;
+        }
+    }
+    final Oracle mPm = this;
+    final int userId = 0;
+    Computer snapshotComputer() { return new Computer(); }
+    void destinationGuard(String packageName) {
+        /* DESTINATION */
+    }
+    void commitGuard(int mInstallerUid, int mOriginalInstallerUid, boolean forTransfer) {
+        /* COMMIT */
+    }
+    void targetGuard(int mInstallerUid, int mOriginalInstallerUid, String mPackageName) {
+        String mOriginalInstallerPackageName = STORE_NAME;
+        /* TARGET */
+    }
+    public void checkTransfer() {
+        try { destinationGuard(SOURCE_NAME); throw new AssertionError(); }
+        catch (SecurityException expected) {}
+        try { commitGuard(INDEPENDENT, STORE, true); throw new AssertionError(); }
+        catch (SecurityException expected) {}
+        try { commitGuard(INDEPENDENT, STORE, false); throw new AssertionError(); }
+        catch (IllegalArgumentException expected) {}
+        for (String name : new String[]{null, "", OTHER_NAME}) {
+            try { targetGuard(INDEPENDENT, STORE, name); throw new AssertionError(); }
+            catch (PackageManagerException expected) {
+                if (expected.code != PackageManager.INSTALL_FAILED_PACKAGE_CHANGED) throw expected;
+            }
+        }
+        // Negative controls exercise only guard predicates. No session is committed.
+        commitGuard(INDEPENDENT, INDEPENDENT, false);
+        targetGuard(INDEPENDENT, INDEPENDENT, OTHER_NAME);
+        System.out.println("8 isolated transfer checks passed");
+    }
+}
