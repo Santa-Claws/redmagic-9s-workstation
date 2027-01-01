@@ -1,0 +1,227 @@
+    // SPDX-License-Identifier: Apache-2.0
+    // Injected into BoundStateTest on the host. Only the unfiltered map boundary
+    // is simulated. Real parsed packages and PackageSetting supply their contents.
+    private static final class ServerView
+            implements com.android.server.pm.PackageManagerLocal.UnfilteredSnapshot {
+        final Fixture f;
+        boolean unavailable;
+        final java.util.Map<String, com.android.server.pm.pkg.PackageState> packages =
+                new java.util.HashMap<>();
+        final java.util.Map<String, com.android.server.pm.pkg.PackageState> disabled =
+                new java.util.HashMap<>();
+        final java.util.Map<String, com.android.server.pm.pkg.SharedUserApi> shared =
+                new java.util.HashMap<>();
+
+        ServerView(String name) throws Exception {
+            f = new Fixture(name);
+            f.state.setLongVersionCode(f.parsed.getLongVersionCode())
+                    .setLeavingSharedUser(f.parsed.isLeavingSharedUser());
+            packages.put(name, f.state);
+        }
+
+        PackageUserStateImpl owner() {
+            var state = f.state.getOrCreateUserState(0);
+            state.setInstalled(true).setNotLaunched(false).setStopped(false);
+            assertSame(state, f.state.getUserStates().get(0));
+            return state;
+        }
+
+        public java.util.Map<String, com.android.server.pm.pkg.PackageState> getPackageStates() {
+            return java.util.Collections.unmodifiableMap(packages);
+        }
+
+        public java.util.Map<String, com.android.server.pm.pkg.PackageState> getDisabledSystemPackageStates() {
+            if (unavailable) throw new IllegalStateException("closed snapshot");
+            return java.util.Collections.unmodifiableMap(disabled);
+        }
+
+        public java.util.Map<String, com.android.server.pm.pkg.SharedUserApi> getSharedUsers() {
+            return java.util.Collections.unmodifiableMap(shared);
+        }
+
+        public com.android.server.pm.PackageManagerLocal.FilteredSnapshot filtered(
+                int uid, android.os.UserHandle user) {
+            throw new AssertionError("filtered lookup");
+        }
+
+        public void close() {}
+
+        boolean review(String process, ApplicationInfo bound) {
+            return com.android.server.am.ServerTestBridge.review(this, f.uid, process, bound);
+        }
+
+        boolean review() {
+            return review(f.name, f.bound);
+        }
+
+        void reject(Consumer<ApplicationInfo> change) {
+            var copy = Fixture.copy(f.bound);
+            change.accept(copy);
+            assertFalse(review(f.name, copy));
+        }
+    }
+
+    @Test public void serverProcessAndBoundMetadata() throws Exception {
+        for (String name : List.of(CORE, STORE)) {
+            var view = new ServerView(name);
+            var f = view.f;
+            view.owner();
+            assertTrue(name, view.review());
+            assertEquals(name.equals(CORE), view.review(name + ".persistent", f.bound));
+            assertFalse(view.review(name + ".unstable", f.bound));
+            assertFalse(view.review(name + ":other", f.bound));
+            assertFalse(view.review(name, null));
+            assertFalse(com.android.server.am.ServerTestBridge.review(view, f.uid + 1, name, f.bound));
+            view.reject(a -> a.uid++);
+            view.reject(a -> a.longVersionCode += 1L << 32);
+            view.reject(a -> a.primaryCpuAbi = "armeabi-v7a");
+            view.reject(a -> a.splitSourceDirs[0] = a.splitPublicSourceDirs[0] = a.splitSourceDirs[1]);
+            view.reject(a -> {
+                a.sourceDir = a.publicSourceDir = "/moved/base.apk";
+                for (int i = 0; i < a.splitNames.length; i++) {
+                    a.splitSourceDirs[i] = a.splitPublicSourceDirs[i] =
+                            "/moved/split_" + a.splitNames[i] + ".apk";
+                }
+            });
+            var historical = Fixture.copy(f.bound);
+            historical.flags |= ApplicationInfo.FLAG_STOPPED;
+            assertTrue(view.review(name, historical));
+            assertTrue((historical.flags & ApplicationInfo.FLAG_STOPPED) != 0);
+            historical.flags |= ApplicationInfo.FLAG_SUSPENDED;
+            assertFalse(view.review(name, historical));
+            assertTrue(view.review());
+        }
+    }
+
+    @Test public void serverRequiresExclusiveIdentity() throws Exception {
+        var view = new ServerView(CORE);
+        var f = view.f;
+        view.owner();
+        view.packages.clear();
+        assertFalse(view.review());
+        view.packages.put(f.name, f.state);
+        var sibling = new ServerView(STORE);
+        sibling.owner().setHidden(true);
+        view.packages.put(STORE, sibling.f.state);
+        assertTrue(view.review());
+        sibling.f.state.setAppId(f.uid);
+        assertFalse(view.review());
+        view.packages.remove(STORE);
+        view.disabled.put(CORE, f.state);
+        assertFalse(view.review());
+        view.disabled.clear();
+
+        // A leftover shared-user record can exist independently of the package flag.
+        var type = com.android.server.pm.SharedUserSetting.class;
+        var ctor = type.getDeclaredConstructor(String.class, int.class, int.class);
+        ctor.setAccessible(true);
+        var shared = ctor.newInstance("legacy", 0, 0);
+        var appId = type.getDeclaredField("mAppId");
+        appId.setAccessible(true);
+        appId.setInt(shared, f.uid);
+        assertEquals(f.uid, shared.getAppId());
+        view.shared.put(shared.getName(), shared);
+        assertFalse(view.review());
+        view.shared.clear();
+        assertTrue(view.review());
+        f.state.setSharedUserAppId(f.uid);
+        assertFalse(view.review());
+    }
+
+    @Test public void serverCommittedMetadata() throws Exception {
+        var view = new ServerView(STORE);
+        var f = view.f;
+        view.owner();
+        assertTrue(view.review());
+        f.state.setPkg(null);
+        assertFalse(view.review());
+        f.state.setPkg(new Fixture(CORE).parsed);
+        assertFalse(view.review());
+        f.state.setPkg(f.parsed);
+        f.state.setLongVersionCode(f.parsed.getLongVersionCode() + (1L << 32));
+        assertFalse(view.review());
+        f.state.setLongVersionCode(f.parsed.getLongVersionCode());
+        f.state.setPrimaryCpuAbi("armeabi-v7a");
+        assertFalse(view.review());
+        f.state.setPrimaryCpuAbi("arm64-v8a");
+        assertTrue(view.review());
+        f.state.setSigningDetails(details(f.certs[f.certs.length - 1]));
+        assertFalse(view.review());
+    }
+
+    @Test public void serverRequiresExplicitLiveOwner() throws Exception {
+        var view = new ServerView(CORE);
+        var f = view.f;
+        f.state.getOrCreateUserState(10).setInstalled(true);
+        assertNull(f.state.getUserStates().get(0));
+        assertFalse(view.review());
+        var state = view.owner();
+        assertTrue(view.review());
+        state.setInstalled(false);
+        assertFalse(view.review());
+        state.setInstalled(true).setHidden(true);
+        assertFalse(view.review());
+        state.setHidden(false).setInstantApp(true);
+        assertFalse(view.review());
+        state.setInstantApp(false).setStopped(true);
+        assertFalse(view.review());
+        var historical = Fixture.copy(f.bound);
+        historical.flags |= ApplicationInfo.FLAG_STOPPED;
+        assertFalse(view.review(CORE, historical));
+        state.setStopped(false).setNotLaunched(true);
+        assertFalse(view.review());
+        state.setNotLaunched(false).setEnabledState(PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER);
+        assertFalse(view.review());
+        state.setEnabledState(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT);
+        assertTrue(view.review());
+        state.putSuspendParams(android.content.pm.UserPackage.of(0, "test.suspender"), null);
+        assertTrue(state.isSuspended());
+        assertFalse(view.review());
+    }
+
+    @Test public void serverRefusesInconsistentViews() throws Exception {
+        for (String name : List.of(CORE, STORE)) {
+            var view = new ServerView(name);
+            view.owner();
+            var f = view.f;
+            assertTrue(view.review());
+            assertFalse(com.android.server.am.ServerTestBridge.review(null, f.uid, name, f.bound));
+            view.unavailable = true;
+            assertFalse(view.review());
+            view.unavailable = false;
+            view.packages.put("unrelated", f.state);
+            assertFalse(view.review());
+            view.packages.put("unrelated", null);
+            assertFalse(view.review());
+            view.packages.remove("unrelated");
+            view.disabled.put(name, f.state);
+            assertFalse(view.review());
+            view.disabled.clear();
+            f.state.setPendingRestore(true);
+            assertFalse(view.review());
+            f.state.setPendingRestore(false);
+            f.state.setLeavingSharedUser(!f.parsed.isLeavingSharedUser());
+            assertFalse(view.review());
+            f.state.setLeavingSharedUser(f.parsed.isLeavingSharedUser());
+            assertTrue(view.review());
+            // The package setting still holds the correct history. The parsed object must agree.
+            f.parsed.setSigningDetails(details(f.certs[f.certs.length - 1]));
+            assertFalse(view.review());
+        }
+    }
+
+    @Test public void serverRechecksQueuedProcessMetadata() throws Exception {
+        var f = new Fixture(CORE);
+        var app = Fixture.copy(f.bound);
+        assertTrue(com.android.server.am.ServerTestBridge.unchanged(
+                f.uid, f.name, app, () -> app.flags |= ApplicationInfo.FLAG_STOPPED));
+        assertFalse(com.android.server.am.ServerTestBridge.unchanged(f.uid, f.name, app, () -> {
+            app.sourceDir = app.publicSourceDir = "/moved/base.apk";
+            for (int i = 0; i < app.splitNames.length; i++) {
+                app.splitSourceDirs[i] = app.splitPublicSourceDirs[i] =
+                        "/moved/split_" + app.splitNames[i] + ".apk";
+            }
+        }));
+        assertFalse(com.android.server.am.ServerTestBridge.unchanged(
+                f.uid, f.name, app, () -> app.splitSourceDirs[0] = null));
+    }

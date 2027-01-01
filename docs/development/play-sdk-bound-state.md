@@ -49,6 +49,6 @@ The local comparison now requires the bound and loaded stopped bits to agree. Bo
 
 ## Integration boundary
 
-For a future framework experiment obtain the process, UID, package set and user state independently from the system. A client can fabricate local objects. These checks cannot establish remote Binder caller trust, verify files on its own or protect against replacements between checks. Reject restricted backup, sandbox and instrumentation launches before consuming any metadata. Require separate program and policy review before adding process roles or split sets. This English fixture intentionally accepts only the recorded filenames.
+The [server-side test](play-sdk-bound-server.md) now compares the process, UID, package set and explicit user state independently in a disposable build. A client can fabricate local objects. These checks cannot establish remote Binder caller trust, verify files on its own or protect against replacements between checks. Reject restricted backup, sandbox and instrumentation launches before consuming any metadata. Require separate program and policy review before adding process roles or split sets. This English fixture intentionally accepts only the recorded filenames.
 
 The [disabled startup comparison](play-sdk-entry.md) still uses its disposable test identity. No real package name was enabled in it. Sign-in, the Store installer, upgrade compatibility and Android boot remain outside these tests.

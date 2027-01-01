@@ -128,7 +128,7 @@ def compile_platform(frozen, stock, out, env):
     compile_site(frozen, base, out, javac, system, env)
 
 
-def trial(frozen, stock, overlay, source, deps, scratch):
+def trial(frozen, stock, overlay, source, deps, scratch, *, server=None):
     tmp = host.private(scratch)
     require(not any(tmp.is_relative_to(root) for root in (frozen, stock, overlay, source, deps)),
             "scratch overlaps an input")
@@ -147,6 +147,10 @@ def trial(frozen, stock, overlay, source, deps, scratch):
             key = '"@' + name + '@"'
             require(template.count(key) == 1, "fixture drift")
             template = template.replace(key, der)
+
+        # An optional sibling trial adds a package-private system-server probe.
+        if server is not None:
+            template = server(frozen, stock, root, env, template)
 
         def stage(dest):
             (dest / "BoundStateTest.java").write_text(template)
