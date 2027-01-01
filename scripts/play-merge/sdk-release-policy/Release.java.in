@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Source markers are replaced only in private host scratch.
+package org.redmagicworkstation.holderparser;
+
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.pm.PackageInfo;
@@ -84,10 +86,12 @@ final class Release {
     static class GmsCompatApp {
         static int calls;
         static GmsCompatConfig reply;
+        static java.util.function.UnaryOperator<GmsCompatConfig> filter;
         static GmsCompatApp iGms2Gca() { return new GmsCompatApp(); }
         static RuntimeException callFailed(RemoteException e) { return new IllegalStateException(e); }
         GmsCompatConfig requestConfigUpdate(String s) throws RemoteException {
             calls++;
+            if (filter != null) return filter.apply(reply);
             if (reply == null) throw new RemoteException();
             return reply;
         }

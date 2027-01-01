@@ -70,7 +70,6 @@ def test(frozen, stock, inputs, preview, upstream, catalog, cache, tmp):
     tools = stock / "host/linux-x86/bin"
     sdk_tools = frozen / "prebuilts/sdk/tools/linux"
     jdk = frozen / "prebuilts/jdk/jdk21/linux-x86/bin"
-    jdk25 = frozen / "prebuilts/jdk/jdk25/linux-x86/bin"
     jar = pin(stock / "soong/.intermediates/frameworks/base/framework-minus-apex/android_common/combined/framework.jar",
               "91ae1932bcec845c8d2548c41a7ff56282acb1560b5406dcc81d50e551fdc1f4")
     sig = pin(tools.parent / "framework/apksigner.jar",
@@ -85,10 +84,20 @@ def test(frozen, stock, inputs, preview, upstream, catalog, cache, tmp):
     pin(BASE / "update-policy/audit.py", "88aeec716c68a1d9b9666a0f10ecd6bef385106b73976b8d6a5c694cff260acb")
     pin(BASE / "catalog-plan/Origins.java.in", "72b4380a2b1100425c3ca4241fd53a0b1e3a975ffa8501adeb8dbc4cee047372")
     origins = pin(BASE / "catalog-plan/origins.py", "ef674cde84e501d824ae5b02de19734bab52108986f06e627deed883ad9ca9c1")
-    holder = pin(BASE / "config-candidate/check.py",
-                 "b6263f5236b35b619f77b67f6d68ed1fd707bb803f137a52ec9ee56fe1a896c8")
+    pin(BASE / "config-candidate/check.py",
+        "b6263f5236b35b619f77b67f6d68ed1fd707bb803f137a52ec9ee56fe1a896c8")
     opts = dict(cwd=tmp, check=True, timeout=120)
-    run([sys.executable, "-IB", holder, catalog, cache, sdk_tools, jdk25], **opts)
+    # dictionary.build runs the same pinned holder verifier before the installed
+    # selection and parser tests. Keep PM fixtures off the signing replay classpath.
+    source = pin(BASE / "sdk-foundation/dictionary.py",
+                 "7796c950ff99267cd2d4b0eb5f1c7ea18ef1095ec719799fd3e8b427f31e290a")
+    sys.path.insert(0, str(source.parent))
+    import dictionary
+    delivery = tmp / "delivery"
+    delivery.mkdir()
+    if preview.parent.name != "overlay" or preview.name != "tree":
+        raise ValueError("Need joint host overlay/tree")
+    dictionary.build(frozen, stock, preview.parents[1], catalog, cache, delivery)
     idx = apks["index"]
     data = idx["read"](catalog / "metadata.1.0.sjson", 4 * 1024**2)
     idx["require"](sha256(data).hexdigest() == idx["FIRST_SHA256"], "Snapshot mismatch")
@@ -99,12 +108,21 @@ def test(frozen, stock, inputs, preview, upstream, catalog, cache, tmp):
         versions.append(version)
         args.extend([str(version), catalog / name / str(version) / "base.apk"])
     policy = runpy.run_path(str(BASE / "update-policy/audit.py"))
-    row = (tmp / "179").read_text().split("[[versionMap]]", 1)[1].split("[[", 1)[0]
+    row = (delivery / "179").read_text().split("[[versionMap]]", 1)[1].split("[[", 1)[0]
     caps = tuple(map(int, row.split("[1008]")[1].split()))
     idx["require"](caps == policy["CAPS"] and tuple(versions) == policy["REVIEWED"], "Policy inputs drift")
     cp = f"{tmp}:{jar}:{sig}:{sdk}"
     run([jdk / "javac", "-proc:none", "-cp", cp, "-d", tmp, *generate(inputs, preview, tmp)], **opts)
-    run([jdk / "java", "-cp", cp, "Release", *args, *map(str, caps)], **opts)
+    pkg = dictionary.PKG + "."
+    run([jdk / "java", "-cp", cp, pkg + "Release", *args, *map(str, caps)], **opts)
+    # Compile trusted code against API 36 before bringing host Android fixtures in.
+    javac = [jdk / "javac", "--release", "17", "-proc:none", "-sourcepath", "", "-d", tmp]
+    run([*javac, "-cp", f"{delivery}/app:{sdk}", delivery / "Snapshot.java",
+         delivery / "Caps.java", HERE / "StoreLimits.java"], **opts)
+    cp = f"{delivery}/test:{delivery}/app:{tmp}:{sdk_tools}/lib/apksigner.jar:{jar}:{sdk}"
+    run([*javac, "-cp", cp, HERE / "RefreshTest.java"], **opts)
+    (tmp / "holder.apk").write_bytes((delivery / "holder.apk").read_bytes())
+    run([jdk / "java", "-cp", cp, pkg + "RefreshTest", *map(str, caps)], **opts)
     run([sys.executable, "-IB", origins, frozen, preview, upstream], **opts)
 
 

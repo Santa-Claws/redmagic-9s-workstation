@@ -21,7 +21,7 @@ TMPDIR="$SCRATCH" python3 -IB scripts/play-merge/sdk-release-policy/run.py \
   "$FROZEN" "$STOCK_OUT" "$INPUTS" "$PREVIEW_TREE" "$UPSTREAM" "$CATALOG" "$CACHE" "$SCRATCH"
 ```
 
-The recorded run verified all 19 APKs, the exact signed catalog and the holder APK and payload. It passed 84 new assertions and repeated the existing 752 installer-origin checks. The timestamp is historical. No APK code, Android process, actual install session, update request or network access runs. Nothing here authorizes deployment.
+The recorded run verified all 19 APKs, the exact signed catalog and the holder APK and payload. It passed 84 baseline assertions, 96 recheck assertions over 48 session attempts and the existing 752 installer-origin checks. The timestamp is historical. No APK code, Android process, actual install session, update request or network access runs. Nothing here authorizes deployment.
 
 ## What this distinguishes
 
@@ -31,3 +31,11 @@ The recorded run verified all 19 APKs, the exact signed catalog and the holder A
 * **Local denial.** [SdkIdentity](../sdk-identity/SdkIdentity.java.in) requires exact snapshot identity and the stricter caps together. Their version sets are disjoint. Even a matching pair would still meet an unconditional refusal and an inert framework entry. The host executes these predicates directly against frozen PackageInfo and SigningInfo, including boundary and long-version controls. It does not test actual caller authorization.
 
 Keep the current gates closed. A future release needs independently reviewed evidence for a fresh, jointly signed-off Core, Store, holder and companion combination on this ROM, plus trusted distribution, runtime and account tests. Store installation of other apps also needs [ordinary source consent](../../../docs/development/play-installer-options.md). Changing only a ceiling would solve none of those requirements.
+
+## Recheck after a Store refresh
+
+[StoreLimits](StoreLimits.java) is an offline comparison for the **three session fields only**. The trusted worker takes immutable copies of the current and returned version, Core limit and Store limit after the remote call. It refuses missing data or any disagreement. On agreement it always calls the [installed holder reader](../sdk-delivery/Installed.java.in) through the [v179 snapshot](../sdk-foundation/dictionary.py), including for a repeat request. This rechecks the fixed APK and payload, signature, installed identity and selection stability and runs the adapted parser. The exact local dictionary supplies the result. A wire token, client-chosen context or pair of matching values alone cannot establish freshness.
+
+The second replay inserts this comparison at the simulated response boundary before the unchanged donor session code checks versions. The unfiltered replay remains the control. Both session targets cover valid equality, older and newer releases, 64-bit version mismatch, changed ceilings, missing values, holder removal after success, a mid-read replacement and a changed APK. Rejection must abort the hook and discard the session. Its untouched default limit is unbounded. The new code compiles against API 36 before using host PackageManager fixtures and actual APK verification. The joint host directory must contain the supplied `overlay/tree` and its companion parser inputs.
+
+This compares one pinned historical release. It cannot detect different fields of a remote full config, which must never be published on this evidence. [Transport tests](../sdk-transport-state/) cover representation and permission checks. The [catalog checkpoint](../catalog-checkpoint/) addresses signed catalog order and age separately. Neither authenticates mutable in-process state. The fixed release admits no transition, even to a higher version. A real updater needs separately approved release history and age policy. It must use trusted local values atomically at enforcement, account for concurrent writers and holder removal, and avoid any Binder call under a shared config lock. This harness runs sequentially and changes no live session, framework hook or installer authorization.
