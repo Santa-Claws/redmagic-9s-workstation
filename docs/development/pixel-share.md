@@ -1,6 +1,6 @@
 # Share one photo without sending its original file
 
-**Host-tested candidate only.** The [Pixel Share app](../../scripts/privacy/pixel-share/) is unsigned and marked test-only. No phone or Instagram test has run. The aim is to keep Instagram's Photos and videos, All files access and Contacts permissions denied while offering one reviewed picture to a recipient that accepts PNG shares.
+**Experimental.** The [Pixel Share app](../../scripts/privacy/pixel-share/) is unsigned and marked test-only. Its image and temporary grant path passed a synthetic Android 16 device trial. The full picker UI and Instagram remain untested. The aim is to keep Instagram's Photos and videos, All files access and Contacts permissions denied while offering one reviewed picture to a recipient that accepts PNG shares.
 
 ## Why an extra step helps
 
@@ -34,4 +34,14 @@ Add `KEEP_UNSIGNED` only to retain the test APK as `pixel-share-unsigned.apk` in
 
 Two public SDK 36 builds produced identical unsigned APK SHA-256 `6ebee6b743e469c5c0042544b7bcbac39255a58cc8247125fedd9e4368ea222a`. D8, TraceReferences and compiled manifest checks passed. Twelve API 36 Robolectric tests passed. They cover picker launch and cancellation, unsolicited delivery, local selection and grant checks, Android chooser Parcel contents, alpha handling, independent PNG parsing and ImageIO decoding, removal of an embedded synthetic comment, bounds, provider metadata, write refusal, proxy callback reads, token replacement and expiry. The comment test supplies the encoder a bitmap decoded by the host's simulated BitmapFactory. Native ImageDecoder orientation, colors and memory use remain untested.
 
-A future isolated Android 16 trial should use only synthetic photos with known EXIF, alpha and dummy metadata and a separate offline receiver. Verify actual grants, AppFuse seek and expiry behavior, chooser cancellation, decoded pixels and denial of the original and sibling items. Test any recipient separately, without real media or posting. Do not infer Binder, kernel, upload or third-party behavior from the host checks.
+## Android 16 device result
+
+On the December 25 tiro build, the [disposable trial](../../scripts/privacy/pixel-share-live/) reached `PIXEL_LIVE PASS` using three distinct Owner application UIDs, the same one-use test signer and no requested permissions. All three unsigned builds reproduced, six host tests passed and installed hashes matched the signed copies. The trial used a generated image and explicit offline recipient. No gallery, accounts or real sharing targets were opened.
+
+* The donor ran Android ImageDecoder and the production encoder. An independent check confirmed the exact RGB pixels, including transparent and partially transparent cases, and removal of the sample comment.
+* The reader opened the copy, the witness could not open the same URI without a grant, and the reader opened it again. Only the reader had a temporary read grant.
+* After explicit revocation, Android denied a new open by the same reader before the activity finished. All three packages were removed and their absence checked. SELinux remained enforcing.
+
+This does not establish how a recipient handles data already read, retained file descriptors, automatic expiry, chooser cancellation, JPEG orientation, maximum-size photos or Instagram imports. A later test should use a known synthetic photo and check that the original and sibling items remain private. Never post the trial image or substitute private media.
+
+See the [Lineage ownership check](../../scripts/privacy/scope-enforcement/) for a separate case in which an app already created a photo.
