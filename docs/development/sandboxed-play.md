@@ -59,3 +59,8 @@ The baseline showed SELinux enforcing and no Play services, Store or Google Serv
 The [disabled integration preview](play-preview.md) compiles on the host. It does not provide a working Store on the phone.
 
 See the [upstream baseline](gmscompat-port.md), [merged framework and package manager tests](../../scripts/play-merge/README.md), [Instagram review](../../scripts/privacy/README.md) and [tested Settings navigation](app-routing.md#settings-validation-on-tiro). The companion and scopes remain host prototypes. A test-only [Binder fixture](../../scripts/play-merge/fixture/README.md) passed on API 36. No Google package, scope enforcement or new privileged service has been deployed.
+
+### Single Owner decisions after testing
+
+* **Contact sharing.** Keep broad Contacts access off for Instagram. Where an app supports the [stock picker](owner-contact-picker.md), selection can expose additional information from the selected data row. Manual entry gives better control. The [provider experiment](play-contacts-provider.md) checks a selected number against a specific record. A row ID by itself cannot authorize future reads. No selection issuer or live filter is installed.
+* **Google Play.** The tested [signed Store split set](play-installer-identity.md) lacks the ordinary install request declaration. Stock Lineage cannot offer a normal install confirmation from that package. Play activation stays blocked. Require verified committed package identity, Owner-only opt-in, an Android-controlled prompt and independent checks of every session before considering an installer. Preserve existing PackageInstaller and system security decisions.

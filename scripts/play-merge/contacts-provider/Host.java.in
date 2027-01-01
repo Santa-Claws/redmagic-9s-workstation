@@ -1,0 +1,205 @@
+import java.io.*;
+import java.util.*;
+import java.nio.charset.StandardCharsets;
+
+// Android boundary doubles only. The provider entry points are inserted from pinned sources.
+class Host {
+    static final int TYPE_NUMBER = 2, DATA_ID = 3001, PROFILE_DATA_ID = 19003;
+    static final int UID = 10421;
+    static final long ROW = 4294967301L;
+    static final String PKG = "test.fixture", VALUE = "synthetic-one";
+    static final String PATH = "content://com.android.contacts/data/" + ROW;
+    static String scenario;
+    static int queries, checks, ordinaryChecks;
+    static boolean during;
+    static final BufferedReader reply = new BufferedReader(new InputStreamReader(System.in));
+    static boolean mode(String s) { return scenario.equals(s); }
+    static void require(boolean ok) {
+        if (!ok) throw new AssertionError(scenario);
+    }
+
+    static String sql(String query, String[] args) {
+        var row = new StringJoiner(" ");
+        for (String field : new String[]{scenario, query}) row.add(encode(field));
+        for (String value : args) row.add(encode(value));
+        System.out.println(row);
+        try { return Objects.requireNonNull(reply.readLine()); }
+        catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+    static String encode(String s) {
+        return Base64.getEncoder().encodeToString(s.getBytes(StandardCharsets.UTF_8));
+    }
+
+    record Uri(String path) {
+        public String toString() { return path; }
+        String getLastPathSegment() { return path.substring(path.lastIndexOf('/') + 1); }
+    }
+    static class Data { static final String _ID = "_id"; }
+    static class Builder {
+        String where = "";
+        void appendWhere(String value) { where += value; }
+    }
+    static void setTablesAndProjectionMapForData(Builder qb, Uri u, String[] p, boolean distinct) {
+        require(!distinct && Arrays.equals(p, new String[]{"data1"}));
+    }
+    static String[] insertSelectionArg(String[] args, String v) {
+        require(args == null);
+        return new String[]{v};
+    }
+    static String ordinary(Uri uri) {
+        String[] projection = {"data1"}, selectionArgs = null;
+        Builder qb = new Builder();
+        switch (ContactsProvider2.sUriMatcher.match(uri)) {
+            // STOCK_CASE
+            default: throw new AssertionError();
+        }
+        ++ordinaryChecks;
+        return sql("SELECT data1 FROM data WHERE 1" + qb.where, selectionArgs);
+    }
+    static class Cursor implements AutoCloseable {
+        int rows;
+        boolean moveToNext() { return rows-- > 0; }
+        public void close() {}
+    }
+    static class MatrixCursor extends Cursor {
+        MatrixCursor(String[] names, int capacity) {
+            require(Arrays.equals(names, new String[]{"data1"}) && capacity == 1);
+        }
+        void addRow(Object[] fields) {
+            require(Arrays.equals(fields, new Object[]{VALUE}));
+            ++rows;
+        }
+    }
+    static class Binder {
+        static int getCallingUid() {
+            return mode("otherUid") ? UID+1 : mode("otherUser") ? UID+100000 : UID;
+        }
+    }
+    static class UserHandle {
+        static int getUserId(int uid) { return uid / 100000; }
+        static boolean isApp(int uid) { return uid >= 10000 && uid < 20000; }
+    }
+    static class SystemClock {
+        static long elapsedRealtime() { return mode("expired") || during && mode("expireDuring") ? 50 : 49; }
+    }
+    static class PackageManager {
+        static class NameNotFoundException extends Exception {}
+        static class PackageInfo {
+            String sharedUserId = mode("shared") || during && mode("joinDuring") ? "shared" : null;
+            String packageName = PKG;
+            PackageInfo applicationInfo = this;
+            int uid = mode("remapped") ? UID+1 : UID;
+        }
+        PackageInfo getPackageInfo(String pkg, int flags) throws NameNotFoundException {
+            if (mode("uninstalled")) throw new NameNotFoundException();
+            return new PackageInfo();
+        }
+        String[] getPackagesForUid(int uid) {
+            return mode("sibling") ? new String[]{PKG, "test.sibling"} : new String[]{PKG};
+        }
+    }
+    static class Context {
+        int getUserId() { return mode("wrongProviderUser") ? 10 : 0; }
+        PackageManager getPackageManager() { return new PackageManager(); }
+    }
+    static class GosPackageStateFlag { static final int CONTACT_SCOPES_ENABLED = 5; }
+    static class GosPackageState {
+        boolean hasFlag(int flag) {
+            return flag == 5 && !(mode("off") || during && mode("offDuring"));
+        }
+        byte[] contactScopes = mode("empty") ? null :
+            java.nio.ByteBuffer.allocate(mode("trailing") ? 15 : 14)
+                .put((byte)0).put((byte)(mode("email") ? 3 : 2)).putInt(1)
+                .putLong(mode("differentRow") || during && mode("editDuring") ? ROW + 1 : ROW).array();
+    }
+    static class RemoteException extends Exception {}
+    static class AppGlobals {
+        static AppGlobals getPackageManager() { return new AppGlobals(); }
+        GosPackageState getGosPackageState(String pkg, int user) throws RemoteException {
+            require(user == 0);
+            if (mode("ipc")) throw new RemoteException();
+            return mode("missing") ? null : new GosPackageState();
+        }
+    }
+    static class ContactsProvider2 {
+        static final ContactsProvider2 sUriMatcher = new ContactsProvider2();
+        int match(Uri uri) { return mode("profile") ? PROFILE_DATA_ID : DATA_ID; }
+        ContactsProvider2 getDatabaseHelper() { return this; }
+        ContactsProvider2 getReadableDatabase() { return this; }
+        Cursor rawQuery(String query, String[] args) {
+            ++queries;
+            Cursor c = new Cursor();
+            c.rows = Integer.parseInt(sql(query, args));
+            during = true;
+            if (mode("revokeDuring")) provider.pending.set(null);
+            return c;
+        }
+    }
+    static class RedirectedContentProvider {
+        Context requireContext() { return new Context(); }
+        String getCallingPackage() { return mode("missingPackage") ? null : mode("wrongPackage") ? "test.other" : PKG; }
+        ContactsProvider2 provider() { return new ContactsProvider2(); }
+        // REDIRECT_QUERY
+    }
+    static class ScopedContactsProvider extends RedirectedContentProvider {
+        // SCOPED_ENTRY
+    static ScopedContactsProvider provider;
+    static int attempt() {
+        String input = switch (scenario) {
+            case "queryParam" -> PATH + "?directory=1";
+            case "foreign" -> PATH.replace("com.android", "10@com.android");
+            case "otherId" -> PATH + "1";
+            case "alias" -> PATH.replace("data/", "data/0");
+            default -> PATH;
+        };
+        String[] projection = mode("accountColumn") ? new String[]{"account_name"}
+                : mode("all") ? null : new String[]{"data1"};
+        try {
+            MatrixCursor c = (MatrixCursor) provider.query(new Uri(input), projection,
+                    mode("selection") ? "account_name IS NULL" : null,
+                    mode("args") ? new String[]{"abc"} : null, mode("sort") ? "_id" : null);
+            return c.rows;
+        } catch (SecurityException expected) {
+            return -1;
+        }
+    }
+    static void test(String name, int result, int count) {
+        scenario = name;
+        queries = 0;
+        during = false;
+        provider = new ScopedContactsProvider();
+        if (!mode("unbound")) provider.pending.set(new ScopedContactsProvider.Snapshot(
+                PKG, UID, ROW, 2, 3, 4, 5, 6, mode("local") ? null : "fixture",
+                mode("local") ? null : "type", null, VALUE, 50));
+        require(attempt() == result && queries == count);
+        if (result >= 0 || count != 0 || name.equals("off") || name.equals("empty")) {
+            scenario = "current";
+            during = false;
+            require(attempt() == -1 && queries == count);
+        }
+        ++checks;
+    }
+    public static void main(String[] args) {
+        for (String name : List.of("current", "replacement", "otherAccount", "changed", "gone")) {
+            scenario = name;
+            require(ordinary(new Uri(PATH)).equals(switch (name) {
+                case "gone" -> "-";
+                case "replacement", "changed" -> "synthetic-two";
+                default -> VALUE;
+            }));
+        }
+        for (String name : List.of("current", "local", "unrelated")) test(name, 1, 1);
+        for (String name : List.of("replacement", "gone", "changed", "retyped", "moved", "merged",
+                "otherAccount", "renamed", "otherType", "dataset", "emptyDataset", "deleted",
+                "rawVersion", "dataVersion", "missingContact", "missingRaw", "missingAccount",
+                "nullValue", "blob")) test(name, 0, 1);
+        for (String name : List.of("unbound", "otherUid", "otherUser", "wrongProviderUser",
+                "missingPackage", "wrongPackage", "remapped", "uninstalled", "shared", "sibling", "expired",
+                "off", "empty", "email", "trailing", "differentRow", "ipc", "missing",
+                "queryParam", "foreign", "otherId", "alias", "profile", "accountColumn",
+                "all", "selection", "args", "sort")) test(name, -1, 0);
+        for (String name : List.of("revokeDuring", "joinDuring", "editDuring", "expireDuring",
+                "offDuring")) test(name, -1, 1);
+        System.out.println("PASS " + ordinaryChecks + " stock DATA_ID controls, " + checks + " scoped cases");
+    }
+}

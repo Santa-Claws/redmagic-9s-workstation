@@ -38,3 +38,7 @@ Implement provider enforcement before any compatibility UI. Neither scope port i
 ## Offline tests
 
 `python3 scripts/privacy/test_instagram.py` runs simulated shell responses without ADB. Tests cover Owner filtering, redaction, launch gating, device checks, malformed data and missing packages.
+
+## Choosing a contact
+
+Keep Instagram's Contacts permission denied. Apps that support selecting a phone number can use Android's picker. Read the [permission-free picker test and privacy limits](../../docs/development/owner-contact-picker.md) before sharing a row. The recipient may also receive metadata. Manual entry avoids that exposure.

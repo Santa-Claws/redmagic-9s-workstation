@@ -1,0 +1,83 @@
+        // The provider has no grant issuer. Bare IDs never authorize a query.
+        final Snapshot grant = pending.get();
+        if (grant == null || uri == null || selection != null || selectionArgs != null
+                || sortOrder != null || !Arrays.equals(projection, new String[]{"data1"})
+                || !uri.toString().equals("content://com.android.contacts/data/" + grant.dataId)
+                || ContactsProvider2.sUriMatcher.match(uri) != DATA_ID) {
+            throw new SecurityException();
+        }
+        try {
+            checkCaller(grant);
+            final MatrixCursor answer = new MatrixCursor(new String[]{"data1"}, 1);
+            // Never accept a caller-supplied SQL fragment or read values into the result.
+            try (Cursor match = provider().getDatabaseHelper().getReadableDatabase().rawQuery(
+                    MATCH_ONE, new String[]{Long.toString(grant.dataId), Long.toString(grant.rawId),
+                            Long.toString(grant.contactId), Long.toString(grant.accountId),
+                            Long.toString(grant.dataVersion), Long.toString(grant.rawVersion),
+                            tag(grant.accountName), tag(grant.accountType), tag(grant.dataSet), grant.value})) {
+                boolean unchanged = match.moveToNext() && !match.moveToNext();
+                checkCaller(grant);
+                if (!pending.compareAndSet(grant, null)) throw new SecurityException();
+                if (unchanged) answer.addRow(new Object[]{grant.value});
+            }
+            return answer;
+        } finally {
+            // Observing a stale grant must not allow reuse on a later request.
+            // Never consume a replacement snapshot belonging to a different grant.
+            pending.compareAndSet(grant, null);
+        }
+    }
+
+    private static final String MATCH_ONE =
+            "SELECT 1 FROM data d JOIN raw_contacts r ON d.raw_contact_id=r._id"
+            + " JOIN contacts c ON r.contact_id=c._id JOIN accounts a ON a._id=r.account_id"
+            + " JOIN mimetypes m ON m._id=d.mimetype_id"
+            + " WHERE d._id=? AND r._id=? AND c._id=? AND a._id=?"
+            + " AND d.data_version=? AND r.version=? AND r.deleted=0"
+            + " AND COALESCE('V'||a.account_name,'N')=? AND COALESCE('V'||a.account_type,'N')=?"
+            + " AND COALESCE('V'||a.data_set,'N')=?"
+            + " AND m.mimetype='vnd.android.cursor.item/phone_v2'"
+            + " AND typeof(d.data1)='text' AND d.data1=? LIMIT 2";
+
+    // SQLiteDatabase.rawQuery binds strings. Keep null distinct from an empty value.
+    private static String tag(String value) {
+        return value == null ? "N" : "V" + value;
+    }
+
+    // Disabled. No Android component constructs these. Tests supply a synthetic snapshot.
+    private record Snapshot(String pkg, int uid, long dataId, long rawId, long contactId,
+            long accountId, long dataVersion, long rawVersion, String accountName,
+            String accountType, String dataSet, String value, long expiresAt) {}
+    private final java.util.concurrent.atomic.AtomicReference<Snapshot> pending =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    private void checkCaller(Snapshot grant) {
+        final int uid = Binder.getCallingUid();
+        String pkg = getCallingPackage();
+        if (uid != grant.uid || !UserHandle.isApp(uid) || UserHandle.getUserId(uid) != 0
+                || requireContext().getUserId() != 0 || pkg == null || !pkg.equals(grant.pkg)
+                || grant.dataId <= 0 || grant.rawId <= 0 || grant.contactId <= 0
+                || grant.accountId <= 0 || grant.value == null || grant.value.isEmpty()
+                || SystemClock.elapsedRealtime() >= grant.expiresAt) {
+            throw new SecurityException();
+        }
+        var pm = requireContext().getPackageManager();
+        try {
+            var info = pm.getPackageInfo(pkg, 0);
+            if (info.sharedUserId != null || info.applicationInfo == null
+                    || info.applicationInfo.uid != uid || !info.packageName.equals(pkg)
+                    || !Arrays.equals(pm.getPackagesForUid(uid), new String[]{pkg})) {
+                throw new SecurityException();
+            }
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new SecurityException();
+        }
+
+        // Require exactly the canonical v0 single-number selection. Never resolve
+        // a numeric ID to construct the grant from the current contents of the DB.
+        // CHECK_STATE
+        byte[] expected = java.nio.ByteBuffer.allocate(14).put((byte) 0).put((byte) TYPE_NUMBER)
+                .putInt(1).putLong(grant.dataId).array();
+        if (!Arrays.equals(callerPackageState.contactScopes, expected)) throw new SecurityException();
+    }
+}

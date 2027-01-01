@@ -1,0 +1,169 @@
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
+
+// Host doubles only. No Android access, sessions or positive approval result.
+class Identity {
+    static final String STORE = "com.android.vending";
+    static final String REQUEST = "android.permission.REQUEST_INSTALL_PACKAGES";
+    static final String INSTALL = "android.permission.INSTALL_PACKAGES";
+    static final long VERSION = 85312740L;
+    static final int UID = 12345;
+    static final AtomicLong sStateChangeSequence = new AtomicLong();
+    @interface Nullable {}
+    record PackageInfo(String[] requestedPermissions) {}
+    static class PackageManager {
+        static class NameNotFoundException extends Exception {}
+        static final int GET_PERMISSIONS = 4096;
+        Map<String, PackageInfo> packages = Map.of();
+        String[] getPackagesForUid(int uid) {
+            return uid == UID ? packages.keySet().toArray(String[]::new) : null;
+        }
+        PackageInfo getPackageInfo(String name, int flags) throws NameNotFoundException {
+            if (flags != GET_PERMISSIONS || !packages.containsKey(name)) throw new NameNotFoundException();
+            return packages.get(name);
+        }
+    }
+    final PackageManager mPackageManager = new PackageManager();
+    /* SOURCE */
+
+    // All installed state and events below are synthetic. Compare an immutable split map by
+    // manifest identity and byte digest. Empty key denotes the base, never an installed filename.
+    record Snapshot(String name, long version, int uid, List<Integer> users, boolean shared,
+                    boolean ordinary, boolean committed, boolean unlocked, List<String> history,
+                    List<String> current, Map<String, String> splits) {
+        Snapshot {
+            users = List.copyOf(users);
+            history = List.copyOf(history);
+            current = List.copyOf(current);
+            splits = Map.copyOf(splits);
+        }
+    }
+    record Observation(Object boundary, InitialState generation, Snapshot observed) {}
+    enum Verdict { INVALID, BLOCKED_MISSING_REQUEST, BLOCKED_NEW_REVIEW }
+    final Snapshot reviewed;
+    final PackageInfo installed;
+    Object boundary;
+    int packageSequence;
+    Observation active;
+
+    Identity(Map<String, String> splits, String[] permissions, String prior, String current) {
+        installed = new PackageInfo(permissions);
+        mPackageManager.packages = Map.of(STORE, installed);
+        reviewed = new Snapshot(STORE, VERSION, UID, List.of(0), false, true, true, true,
+                                List.of(prior, current), List.of(current), splits);
+    }
+
+    void invalidate() {
+        active = null;
+        boundary = null;
+    }
+
+    Observation begin(String event, Snapshot published) {
+        invalidate();
+        if (!Set.of("install", "replace", "boot").contains(event) || !reviewed.equals(published)) {
+            return null;
+        }
+        boundary = new Object();
+        return active = new Observation(boundary, initialState(packageSequence), published);
+    }
+
+    Verdict finish(Observation check, Snapshot after, int caller, boolean optedIn) {
+        // Consume even a rejected result. Android's raw generateResult(null, ...) is permissive.
+        Observation expected = active;
+        Object epoch = boundary;
+        invalidate();
+        if (check == null || check != expected || epoch == null || epoch != check.boundary()
+                || check.generation() == null || !optedIn || caller != reviewed.uid()
+                || !reviewed.equals(after) || !check.observed().equals(after)
+                || !Arrays.equals(mPackageManager.getPackagesForUid(caller), new String[]{STORE})
+                || generateResult(check.generation(), packageSequence) != Result.SUCCESS) {
+            return Verdict.INVALID;
+        }
+        // An unexpected ordinary request is release drift. Neither result offers consent.
+        return isUidRequestingPermission(caller, REQUEST)
+                ? Verdict.BLOCKED_NEW_REVIEW : Verdict.BLOCKED_MISSING_REQUEST;
+    }
+
+    static int checks;
+    static void expect(boolean value) {
+        if (!value) throw new AssertionError("failed check " + (checks + 1));
+        checks++;
+    }
+
+    void test() throws Exception {
+        expect(generateResult(null, packageSequence) == Result.SUCCESS);
+        expect(finish(null, reviewed, UID, true) == Verdict.INVALID);
+        expect(isUidRequestingPermission(UID, INSTALL) && !isUidRequestingPermission(UID, REQUEST));
+        for (String event : List.of("install", "replace", "boot")) {
+            Observation check = begin(event, reviewed);
+            expect(finish(check, reviewed, UID, true) == Verdict.BLOCKED_MISSING_REQUEST);
+            expect(finish(check, reviewed, UID, true) == Verdict.INVALID);
+            check = begin(event, reviewed);
+            begin("replace", reviewed);
+            expect(finish(check, reviewed, UID, true) == Verdict.INVALID);
+            check = begin(event, reviewed);
+            packageSequence++;
+            expect(finish(check, reviewed, UID, true) == Verdict.INVALID);
+            check = begin(event, reviewed);
+            onPackageStateChanged();
+            expect(finish(check, reviewed, UID, true) == Verdict.INVALID);
+            check = begin(event, reviewed);
+            onPackageStateChanged();
+            packageSequence++;
+            expect(finish(check, reviewed, UID, true) == Verdict.INVALID);
+            expect(finish(begin(event, reviewed), reviewed, UID, false) == Verdict.INVALID);
+            expect(finish(begin(event, reviewed), reviewed, UID + 1, true) == Verdict.INVALID);
+        }
+        for (String event : List.of("revoke", "unlock-change", "uninstall", "clear-data", "archive",
+                                    "install-existing", "user-added", "cancel", "restore", "unknown")) {
+            Observation check = begin("boot", reviewed);
+            expect(begin(event, reviewed) == null);
+            expect(finish(check, reviewed, UID, true) == Verdict.INVALID);
+        }
+        Map<String,String> missing = new HashMap<>(reviewed.splits());
+        missing.remove("");
+        Map<String,String> swapped = new HashMap<>(reviewed.splits());
+        String key = missing.keySet().iterator().next();
+        swapped.put(key, swapped.put("", missing.get(key)));
+        Object[] changes = {"other", VERSION+1, UID+1, List.of(0, 10), true, false, false,
+                            false, reviewed.current(), List.of(reviewed.history().get(0)), missing, swapped};
+        var components = Snapshot.class.getRecordComponents();
+        var constructor = Snapshot.class.getDeclaredConstructors()[0];
+        for (int i = 0; i < changes.length; i++) {
+            Object[] args = new Object[components.length];
+            for (int j = 0; j < components.length; j++) args[j] = components[j].getAccessor().invoke(reviewed);
+            args[Math.min(i, args.length - 1)] = changes[i];
+            Snapshot changed = (Snapshot) constructor.newInstance(args);
+            expect(begin("install", changed) == null);
+            expect(finish(begin("install", reviewed), changed, UID, true) == Verdict.INVALID);
+        }
+        // The extracted InstallStart query examines every package under a UID. Reject ambiguity.
+        PackageInfo requester = new PackageInfo(new String[]{REQUEST});
+        mPackageManager.packages = Map.of(STORE, installed, "other", requester);
+        expect(isUidRequestingPermission(UID, REQUEST));
+        expect(finish(begin("boot", reviewed), reviewed, UID, true) == Verdict.INVALID);
+        mPackageManager.packages = Map.of(STORE, requester);
+        expect(finish(begin("boot", reviewed), reviewed, UID, true) == Verdict.BLOCKED_NEW_REVIEW);
+        System.out.println(checks + " host checks passed. Simulated Owner state. Store blocked.");
+    }
+
+    public static void main(String[] args) throws Exception {
+        var input = new BufferedReader(new InputStreamReader(System.in));
+        if (!STORE.equals(input.readLine()) || VERSION != Long.parseLong(input.readLine()))
+            throw new IllegalArgumentException();
+        String prior = input.readLine(), current = input.readLine();
+        if (!prior.matches("[a-f0-9]{64}") || !current.matches("[a-f0-9]{64}") || prior.equals(current))
+            throw new IllegalArgumentException();
+        String[] permissions = input.readLine().split(",");
+        Map<String, String> splits = new HashMap<>();
+        for (String line : input.lines().toList()) {
+            String[] pair = line.split("=", -1);
+            if (pair.length != 2 || !pair[0].matches("[a-zA-Z0-9_.]*") || !pair[1].matches("[a-f0-9]{64}")
+                    || splits.put(pair[0], pair[1]) != null) throw new IllegalArgumentException();
+        }
+        if (splits.size() != 7 || !splits.containsKey("") || new HashSet<>(splits.values()).size() != 7)
+            throw new IllegalArgumentException();
+        new Identity(splits, permissions, prior, current).test();
+    }
+}
