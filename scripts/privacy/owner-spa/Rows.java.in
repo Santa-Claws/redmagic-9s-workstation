@@ -1,0 +1,42 @@
+
+    /** One immutable result for one package in the current Owner session. */
+    public static final class Rows {
+        public final String contacts;
+        public final String media;
+        public final String allFiles;
+        public final boolean showSavedAccess;
+
+        private Rows(String contacts, String media, String allFiles, boolean showSavedAccess) {
+            this.contacts = contacts;
+            this.media = media;
+            this.allFiles = allFiles;
+            this.showSavedAccess = showSavedAccess;
+        }
+    }
+
+    public static boolean candidate(ApplicationInfo app) {
+        int mask = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+                | ApplicationInfo.FLAG_INSTALLED;
+        return app != null && UserHandle.SYSTEM.equals(Process.myUserHandle())
+                && app.uid >= Process.FIRST_APPLICATION_UID && app.uid <= Process.LAST_APPLICATION_UID
+                && (app.flags & mask) == ApplicationInfo.FLAG_INSTALLED && !app.isInstantApp()
+                && app.packageName != null && !app.packageName.isEmpty()
+                && app.sourceDir != null && !app.sourceDir.isEmpty();
+    }
+
+    public static Rows read(Context context, ApplicationInfo entry) {
+        if (!candidate(entry)) return null;
+        try {
+            OwnerGrantSummary grants = snapshot(context.getPackageManager(), entry);
+            if (grants == OwnerGrantSummary.NONE) return null;
+            OwnerGrantSummary.State warning = allFiles(context, entry, grants);
+            String files = warning == OwnerGrantSummary.State.HIDDEN ? null
+                    : context.getString(warning == OwnerGrantSummary.State.ALL_FILES
+                            ? R.string.tiro_owner_all_files_allowed
+                            : R.string.tiro_owner_all_files_unknown);
+            return new Rows(summaryText(context, true, grants), summaryText(context, false, grants),
+                    files, "com.instagram.android".equals(entry.packageName));
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }

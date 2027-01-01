@@ -1,5 +1,7 @@
 # Owner privacy shortcuts in App info
 
+The later [Compose update and phone trial](owner-spa.md) cover the active App info screen on LineageOS 23.2. The results below apply to this intermediate build.
+
 **Optional source overlay for Android 16 LineageOS 23.2. Host tested only.** Stock App info has one Permissions line summarizing granted groups. The overlay keeps that line and adds up to two shortcuts plus a read-only All files access warning below it. Tap a permission shortcut to open the system PermissionController for that app and permission group. Opening the row makes no grant or policy change.
 
 For Instagram, keep contact permissions denied and turn off contact uploading inside the app. Prefer sharing through a picker. If library access is needed, review **Photos and videos** in PermissionController and choose selected items when offered. Check [All files access and other exceptions](../../scripts/privacy/README.md) separately. The [network policy summary](../../modules/nubia-settings/README.md) stays independent.

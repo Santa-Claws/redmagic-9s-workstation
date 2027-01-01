@@ -1,0 +1,55 @@
+
+/** Only observe the displayed app while the user is actually looking at App info. */
+@Composable
+private fun ownerRows(app: ApplicationInfo): OwnerPrivacy.Rows? {
+    if (!OwnerPrivacy.candidate(app)) return null
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    return key(context, lifecycle, app, app.uid, app.packageName, app.sourceDir, app.longVersionCode) {
+        produceState<OwnerPrivacy.Rows?>(initialValue = null) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                try {
+                    val changes = context.permissionsChangedFlow(app)
+                    val ops = context.getSystemService(AppOpsManager::class.java)
+                    val modes = ops?.opModeFlow(AppOpsManager.OP_MANAGE_EXTERNAL_STORAGE, app)
+                        ?.map { Unit } ?: flowOf(Unit)
+                    combine(changes, modes) { _, _ -> Unit }.collect {
+                        value = withContext(Dispatchers.IO) { OwnerPrivacy.read(context, app) }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: RuntimeException) {
+                    // Notification service unavailable. Keep Android's own Permissions row.
+                } finally {
+                    value = null
+                }
+            }
+        }.value
+    }
+}
+
+@Composable
+private fun OwnerPermissionRows(app: ApplicationInfo, rows: OwnerPrivacy.Rows?) {
+    if (rows == null) return
+    val context = LocalContext.current
+    rows.contacts?.let {
+        OwnerPermissionRow(R.string.tiro_owner_contacts, it) { OwnerPrivacy.open(context, app, true) }
+    }
+    rows.media?.let {
+        OwnerPermissionRow(R.string.tiro_owner_media, it) { OwnerPrivacy.open(context, app, false) }
+    }
+    rows.allFiles?.let { OwnerPermissionRow(R.string.tiro_owner_all_files, it) }
+}
+
+@Composable
+private fun OwnerPermissionRow(label: Int, detail: String, action: (() -> Unit)? = null) {
+    val name = stringResource(label)
+    Preference(
+        model = object : PreferenceModel {
+            override val title = name
+            override val summary = { detail }
+            override val onClick = action
+        },
+        singleLineSummary = false,
+    )
+}

@@ -1,0 +1,165 @@
+    // Inserted after the shared OwnerPrivacy body, inside the FilesFixture doubles.
+    static final class Intent {
+        static final String ACTION_MANAGE_APP_PERMISSION = android.content.Intent.ACTION_MANAGE_APP_PERMISSION;
+        static final String EXTRA_USER = android.content.Intent.EXTRA_USER;
+        static final String EXTRA_PACKAGE_NAME = android.content.Intent.EXTRA_PACKAGE_NAME;
+        static final String EXTRA_PERMISSION_GROUP_NAME = android.content.Intent.EXTRA_PERMISSION_GROUP_NAME;
+        final String action;
+        String controller;
+        final java.util.Map<String, Object> extras = new java.util.HashMap<>();
+        Intent(String action) { this.action = action; }
+        Intent setPackage(String pkg) { controller = pkg; return this; }
+        Intent putExtra(String name, Object value) {
+            assert extras.put(name, value) == null;
+            return this;
+        }
+    }
+
+    static final class Toast {
+        static final int LENGTH_SHORT = 0;
+        Context context;
+        static Toast makeText(Context context, int message, int length) {
+            assert message == R.string.tiro_owner_unavailable && length == LENGTH_SHORT;
+            Toast toast = new Toast();
+            toast.context = context;
+            return toast;
+        }
+        void show() { context.warnings++; }
+    }
+
+    final Activity activity = new Activity();
+    final PreferenceScreen screen = new PreferenceScreen();
+    final ApplicationInfo entry = new ApplicationInfo();
+    final PackageInfo info = activity.pm.info;
+    final ApplicationInfo current = info.applicationInfo;
+    final int granted = REQUESTED_PERMISSION_GRANTED;
+
+    SpaFixture() {
+        Process.user = UserHandle.SYSTEM;
+        NAME = INSTAGRAM;
+        info.requestedPermissions = new String[]{READ_CONTACTS, WRITE_CONTACTS, READ_MEDIA_IMAGES,
+                READ_MEDIA_VISUAL_USER_SELECTED, ACCESS_MEDIA_LOCATION};
+        info.requestedPermissionsFlags = new int[]{granted, 0, 0, granted, granted};
+        activity.ops.mode = MODE_ALLOWED;
+    }
+
+    void render(String contacts, String media, Integer files) {
+        OwnerPrivacy.refresh(activity, screen, entry);
+        OwnerPrivacy.Rows rows = OwnerPrivacy.read(activity, entry);
+        assert rows != null && rows.showSavedAccess == INSTAGRAM.equals(NAME);
+        assert java.util.Objects.equals(rows.contacts, contacts);
+        assert java.util.Objects.equals(rows.media, media);
+        assert java.util.Objects.equals(rows.allFiles, files == null ? null : activity.getString(files));
+        compare(screen.contacts, contacts, true);
+        compare(screen.media, media, true);
+        compare(screen.files, files, false);
+        assert !screen.files.selectable;
+    }
+
+    void compare(Preference p, Object summary, boolean clickable) {
+        assert p.visible == (summary != null);
+        assert java.util.Objects.equals(p.summary, summary);
+        assert (p.action != null) == (clickable && summary != null);
+    }
+
+    void renderCases() {
+        String read = activity.getString(R.string.tiro_owner_contact_accounts,
+                activity.getString(R.string.tiro_owner_contact_write, activity.getString(R.string.tiro_owner_read)));
+        String selected = activity.getString(R.string.tiro_owner_review_selection,
+                activity.getString(R.string.tiro_owner_media_location, activity.getString(R.string.tiro_owner_selected)));
+        render(read, selected, R.string.tiro_owner_all_files_allowed);
+        activity.ops.unavailable = true;
+        render(read, selected, R.string.tiro_owner_all_files_unknown);
+        activity.ops.unavailable = false;
+        activity.ops.mode = MODE_IGNORED;
+        NAME = entry.packageName = current.packageName = info.packageName = "example.other";
+        render(read, selected, null);
+        info.requestedPermissions = new String[]{READ_MEDIA_VIDEO};
+        info.requestedPermissionsFlags = new int[]{0};
+        render(null, activity.getString(R.string.tiro_owner_media_denied), null);
+        info.requestedPermissions = new String[]{WRITE_CONTACTS};
+        info.requestedPermissionsFlags[0] = granted;
+        render(activity.getString(R.string.tiro_owner_write), null, null);
+        NAME = INSTAGRAM;
+    }
+
+    void click(boolean legacy, boolean contacts, boolean success) {
+        Preference row = contacts ? screen.contacts : screen.media;
+        int warnings = activity.warnings;
+        if (legacy) {
+            assert row.visible && row.action.click(row);
+            if (!success) compare(row, null, true);
+        } else {
+            assert OwnerPrivacy.open(activity, entry, contacts) == success;
+        }
+        Intent sent = activity.sent;
+        assert (sent != null) == success;
+        assert activity.warnings == warnings + (success ? 0 : 1);
+        if (!success) return;
+        assert Intent.ACTION_MANAGE_APP_PERMISSION.equals(sent.action);
+        assert "fixture.controller".equals(sent.controller);
+        assert sent.extras.equals(java.util.Map.of(
+                Intent.EXTRA_USER, UserHandle.SYSTEM,
+                Intent.EXTRA_PACKAGE_NAME, INSTAGRAM,
+                Intent.EXTRA_PERMISSION_GROUP_NAME, contacts ? Manifest.permission_group.CONTACTS
+                        : Manifest.permission_group.READ_MEDIA_VISUAL));
+    }
+
+    enum Change {
+        NONE, OWNER, UID, PROFILE, OTHER_APP, OTHER_RECORD, PATH, NO_PATH, VERSION_HIGH,
+        SYSTEM, UNINSTALLED, SHARED, GONE, NO_PERMISSION_GROUP, NO_CONTROLLER, EMPTY_CONTROLLER, FAILED
+    }
+
+    void exercise(Change change, boolean legacy, boolean contacts) {
+        OwnerPrivacy.refresh(activity, screen, entry);
+        assert OwnerPrivacy.read(activity, entry) != null;
+        int before = activity.pm.lookups;
+        int ops = activity.ops.calls;
+        switch (change) {
+            case OWNER -> Process.user = new Object();
+            case UID -> current.uid++;
+            case PROFILE -> current.uid = entry.uid = 100000 + UID;
+            case OTHER_APP -> current.packageName = "example.other";
+            case OTHER_RECORD -> info.packageName = "example.other";
+            case PATH -> current.sourceDir = "/replacement/base.apk";
+            case NO_PATH -> current.sourceDir = null;
+            case VERSION_HIGH -> current.longVersionCode += 1L << 32;
+            case SYSTEM -> current.flags |= ApplicationInfo.FLAG_SYSTEM;
+            case UNINSTALLED -> current.flags = 0;
+            case SHARED -> info.sharedUserId = "fixture.shared";
+            case GONE -> activity.pm.gone = true;
+            case NO_PERMISSION_GROUP -> {
+                info.requestedPermissions = new String[]{contacts ? READ_MEDIA_IMAGES : READ_CONTACTS};
+                info.requestedPermissionsFlags = new int[]{granted};
+            }
+            case NO_CONTROLLER -> activity.pm.controller = null;
+            case EMPTY_CONTROLLER -> activity.pm.controller = "";
+            case FAILED -> activity.fail = true;
+            case NONE -> {}
+        }
+        click(legacy, contacts, change == Change.NONE);
+        if (change == Change.NONE) assert activity.pm.lookups == before + 1;
+        if (change == Change.NONE || change == Change.NO_PERMISSION_GROUP
+                || change == Change.NO_CONTROLLER || change == Change.EMPTY_CONTROLLER
+                || change == Change.FAILED) return;
+        assert OwnerPrivacy.read(activity, entry) == null;
+        OwnerPrivacy.refresh(activity, screen, entry);
+        compare(screen.contacts, null, true);
+        compare(screen.media, null, true);
+        compare(screen.files, null, false);
+        assert activity.ops.calls == ops;
+        if (change == Change.OWNER || change == Change.PROFILE) assert activity.pm.lookups == before;
+    }
+
+    public static void main(String[] args) {
+        if (!SpaFixture.class.desiredAssertionStatus()) throw new AssertionError("run with -ea");
+        new SpaFixture().renderCases();
+        for (boolean legacy : new boolean[]{false, true}) {
+            for (boolean contacts : new boolean[]{false, true}) {
+                for (Change change : Change.values()) new SpaFixture().exercise(change, legacy, contacts);
+            }
+        }
+        System.out.println("5 paired render cases and " + Change.values().length * 4
+                + " legacy/SPA launch and recheck cases passed");
+    }
+}

@@ -1,5 +1,7 @@
 # Finding Instagram’s saved file access
 
+The later [Compose update and phone trial](owner-spa.md) cover the active App info screen on LineageOS 23.2. The results below apply to this intermediate build.
+
 Open **Settings → Apps → Instagram → Storage & cache**. The proposed App info hint keeps the storage size and adds one line of guidance.
 
 > Check for saved file access even if photo access is off.

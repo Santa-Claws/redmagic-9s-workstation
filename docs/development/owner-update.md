@@ -1,5 +1,7 @@
 # Cumulative Settings update review
 
+The later [Compose update and phone trial](owner-spa.md) cover the active App info screen on LineageOS 23.2. The results below apply to this intermediate build.
+
 The offline comparison passed from the saved routing update to the aligned [Owner summary build](owner-summary.md) with SHA-256 `c7e667e48858a771782755b307027bea550e0cf2bf8389a14c86021046bad119`. The candidate was unsigned. No new component, manifest permission or policy writer appeared. Settings still runs under the highly privileged `android.uid.system` identity.
 
 ## Before changing access
