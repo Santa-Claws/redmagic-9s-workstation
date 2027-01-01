@@ -1,0 +1,38 @@
+// Host-only dependencies for the three frozen Lineage expressions inserted by run.py.
+package org.redmagicworkstation.discovery;
+import java.util.*;
+
+final class Visibility {
+    record AndroidPackage(String getPackageName, Set<String> getQueriesPackages,
+                          List<ParsedProvider> getProviders, boolean isForceQueryable) {}
+    record ParsedProvider(boolean isExported, String getAuthority) {}
+    record Setting(int getAppId, boolean isForceQueryableOverride, boolean isSystem) {}
+    static final class ArrayUtils {
+        static int size(List<?> l) { return l.size(); }
+        static boolean contains(String[] a, String s) { return Arrays.asList(a).contains(s); }
+    }
+    static final Set<Integer> mForceQueryable = Set.of();
+    static boolean isMicrogSigned(AndroidPackage p) { return false; }
+    static final boolean mSystemAppsQueryable = false;
+    static final String[] mForceQueryableByDevicePackageNames = {};
+
+    @METHODS@
+    static boolean force(AndroidPackage newPkg, Setting newPkgSetting) {
+        return @EXPRESSION@;
+    }
+
+    static void verify() {
+        String name = OrdinaryDiscovery.PACKAGE;
+        String authority = OrdinaryDiscovery.AUTHORITY;
+        var target = new AndroidPackage(name, Set.of(), List.of(new ParsedProvider(true, authority)), true);
+        var hidden = new AndroidPackage(name, Set.of(), List.of(new ParsedProvider(false, authority)), true);
+        var client = new AndroidPackage("test.client", Set.of(name), List.of(), false);
+        if (force(target, new Setting(10123, false, false))
+                || !force(target, new Setting(10123, false, true))
+                || !canQueryViaPackage(client, target) || canQueryViaPackage(client, client)
+                || canQueryViaPackage(target, client) || matchesProviders(Set.of(authority), hidden)
+                || !matchesProviders(Set.of(authority), target) || matchesProviders(Set.of(name), target)) {
+            throw new AssertionError("package visibility");
+        }
+    }
+}
