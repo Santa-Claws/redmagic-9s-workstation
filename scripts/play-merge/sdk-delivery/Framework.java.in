@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: Apache-2.0
+// JVM fixtures only. The reader is compiled separately against API 36, never these types.
+// FILE Context.java
+package android.content;
+public final class Context {
+    public final android.content.pm.PackageManager pm = new android.content.pm.PackageManager();
+    public android.content.pm.PackageManager getPackageManager() { return pm; }
+    public java.io.File getCacheDir() { return new java.io.File("cache"); }
+}
+// FILE Process.java
+package android.os;
+public final class Process {
+    public static int owner = 0;
+    public static int myUid() { return 10005; }
+    public static UserHandle myUserHandle() { return new UserHandle(owner); }
+    public static boolean isApplicationUid(int uid) {
+        return uid % 100000 >= 10000 && uid % 100000 < 20000;
+    }
+}
+// FILE UserHandle.java
+package android.os;
+public record UserHandle(int id) {
+    public static UserHandle getUserHandleForUid(int uid) { return new UserHandle(uid / 100000); }
+}
+// FILE ApplicationInfo.java
+package android.content.pm;
+public class ApplicationInfo {
+    public String packageName = PackageManager.NAME;
+    public int minSdkVersion = 32, targetSdkVersion = 37, uid = 10006, flags = 0x800000;
+    public boolean enabled = true;
+    public String sourceDir = new java.io.File("base.apk").getAbsolutePath(), publicSourceDir = sourceDir;
+    public String[] splitSourceDirs, splitPublicSourceDirs;
+}
+// FILE PackageInfo.java
+package android.content.pm;
+public class PackageInfo {
+    public String packageName = PackageManager.NAME, versionName = "179", sharedUserId;
+    public long version = 179, firstInstallTime = 10, lastUpdateTime = 20;
+    public long getLongVersionCode() { return version; }
+    public SigningInfo signingInfo;
+    public ApplicationInfo applicationInfo = new ApplicationInfo();
+    public String[] splitNames, requestedPermissions;
+    public PermissionInfo[] permissions;
+    public ActivityInfo[] activities, receivers;
+    public ServiceInfo[] services;
+    public ProviderInfo[] providers;
+    public InstrumentationInfo[] instrumentation;
+}
+// FILE Signature.java
+package android.content.pm;
+public record Signature(byte[] cert) {
+    public byte[] toByteArray() { return cert.clone(); }
+}
+// FILE SigningInfo.java
+package android.content.pm;
+import java.util.Arrays;
+public class SigningInfo {
+    public int scheme = 2;
+    public boolean past, multi;
+    public Signature[] certs;
+    public SigningInfo(byte[] signer) { certs = new Signature[]{new Signature(signer)}; }
+    public int getSchemeVersion() { return scheme; }
+    public boolean hasPastSigningCertificates() { return past; }
+    public boolean hasMultipleSigners() { return multi; }
+    public Signature[] getApkContentsSigners() { return certs; }
+    public boolean signersMatchExactly(SigningInfo other) {
+        return Arrays.equals(certs[0].cert(), other.certs[0].cert());
+    }
+}
+// FILE PackageManager.java
+package android.content.pm;
+import com.android.apksig.ApkVerifier;
+import java.util.function.Consumer;
+public class PackageManager {
+    public static final String NAME = "app.grapheneos.gmscompat.config";
+    public static final class PackageInfoFlags {
+        public static PackageInfoFlags of(long flags) {
+            if ((flags & 0x0800101fL) != 0x0800101fL) throw new AssertionError("missing checks");
+            return new PackageInfoFlags();
+        }
+    }
+    public static SigningInfo getVerifiedSigningInfo(String path, int scheme) throws Exception {
+        var result = new ApkVerifier.Builder(new java.io.File(path)).setMinCheckedPlatformVersion(36)
+                .setMaxCheckedPlatformVersion(36).build().verify();
+        if (scheme != 2 || !result.isVerified() || !result.isVerifiedUsingV2Scheme()
+                || result.getSignerCertificates().size() != 1) throw new SecurityException();
+        return new SigningInfo(result.getSignerCertificates().get(0).getEncoded());
+    }
+    public PackageInfo info = new PackageInfo();
+    public Consumer<PackageInfo> change = p -> {}, archive = p -> {};
+    public int reads, archives, uid = 10006;
+    public boolean instant, removed;
+    public String[] names = { NAME };
+    public PackageInfo getPackageInfo(String name, PackageInfoFlags flags) {
+        if (!NAME.equals(name)) throw new AssertionError("broad query");
+        if (++reads == 2) {
+            if (removed) return null;
+            change.accept(info);
+        }
+        return info;
+    }
+    public int getPackageUid(String name, int flags) { return uid; }
+    public String[] getPackagesForUid(int id) { return names; }
+    public boolean isInstantApp(String name) { return instant; }
+    public PackageInfo getPackageArchiveInfo(String path, PackageInfoFlags flags) throws Exception {
+        archives++;
+        var result = new PackageInfo();
+        result.signingInfo = getVerifiedSigningInfo(path, 2);
+        archive.accept(result);
+        return result;
+    }
+}
+// FILE SparseArray.java
+package android.util;
+public class SparseArray<V> {
+    private final java.util.Map<Integer,V> values = new java.util.HashMap<>();
+    public V get(int id) { return values.get(id); }
+    public void put(int id, V value) { values.put(id, value); }
+    public void clear() { values.clear(); }
+    public int size() { return values.size(); }
+}

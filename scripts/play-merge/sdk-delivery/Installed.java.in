@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0
+// Appended inside the existing pinned archive verifier in place of its bundled input.
+    private static final class Selection {
+        final String path;
+        final int uid;
+        final long installed, updated;
+
+        Selection(PackageManager pm) throws Exception {
+            var info = pm.getPackageInfo(NAME, PackageManager.PackageInfoFlags.of(FLAGS));
+            metadata(info);
+            var app = info.applicationInfo;
+            uid = app.uid;
+            path = app.sourceDir;
+            installed = info.firstInstallTime;
+            updated = info.lastUpdateTime;
+            int excluded = ApplicationInfo.FLAG_SUSPENDED | ApplicationInfo.FLAG_SYSTEM
+                    | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP;
+            require(app.enabled && (app.flags & ApplicationInfo.FLAG_INSTALLED) != 0
+                    && (app.flags & excluded) == 0 && !pm.isInstantApp(NAME)
+                    && installed > 0 && updated > 0
+                    && android.os.Process.isApplicationUid(uid) && uid != android.os.Process.myUid()
+                    && android.os.UserHandle.getUserHandleForUid(uid).equals(android.os.Process.myUserHandle())
+                    && pm.getPackageUid(NAME, 0) == uid);
+            String[] packages = pm.getPackagesForUid(uid);
+            require(packages != null && packages.length == 1 && NAME.equals(packages[0]));
+            require(app.splitSourceDirs == null && app.splitPublicSourceDirs == null
+                    && path != null && path.equals(app.publicSourceDir)
+                    && path.equals(new File(path).getCanonicalPath())
+                    && "base.apk".equals(new File(path).getName()));
+        }
+
+        void recheck(PackageManager pm) throws Exception {
+            Selection current = new Selection(pm);
+            require(uid == current.uid && path.equals(current.path)
+                    && installed == current.installed && updated == current.updated);
+        }
+    }
+
+    // Worker thread only. A caller gets one authenticated diagnostic snapshot or an error.
+    static byte[] readSnapshot(Context ctx) {
+        try {
+            require(android.os.Build.VERSION.SDK_INT == 36
+                    && android.os.Process.myUserHandle().equals(android.os.UserHandle.getUserHandleForUid(0)));
+            PackageManager pm = ctx.getPackageManager();
+            Selection initial = new Selection(pm);
+            byte[] bytes = read(Files.newInputStream(new File(initial.path).toPath(),
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS), APK_SIZE, APK);
+            byte[] config = verifySnapshot(ctx, bytes);
+            require(GmsCompatConfigParser.inspect(new String(config,
+                    java.nio.charset.StandardCharsets.UTF_8)) != null);
+            initial.recheck(pm);
+            return config;
+        } catch (Exception unavailable) {
+            // No fallback to an embedded policy, permission prompt, or previous successful read.
+            throw new SecurityException("No authenticated installed configuration");
+        }
+    }
+}
