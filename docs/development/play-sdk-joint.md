@@ -4,6 +4,19 @@
 
 The [SDK experiment](play-sdk-core.md) used a reference framework while testing a restricted companion. That could hide dependencies on classes supplied by the earlier port. This check creates a new source tree from two pinned inputs. It compiles framework and server against the frozen platform, without the reference classes or generated bridge stubs. The [unsigned companion](play-sdk-inert.md) is built separately and has no registered components.
 
+## Isolating the interface build
+
+After generating the private joint directory below, extract the platform IPC contracts into a new directory. The last input is the directory containing both `build` and `work`.
+
+```sh
+python3 -IB scripts/play-merge/sdk-foundation/run.py \
+    "$FROZEN" "$STOCK_OUT" "$SCRATCH/joint" --out "$SCRATCH/interfaces"
+```
+
+This build extracted just five AIDL files from the verified joint tree, regenerated their Java sources against the stock declarations and compiled against the stock framework alone. All 32 transactions matched the companion. Eight mutations were rejected. The 20 output class files matched the larger build byte for byte. The standalone artifacts exclude all changes to existing stock classes, parcel layouts, settings and boot paths. No package, server, provider or registration is installed.
+
+These files describe the historical startup protocol with policy 170. Its descriptor and data do not authorize an installed policy 179 or any live Play request. Keep both profiles separate. Use the standalone result as a comparison point for new development. The larger experimental layer below is retained for reproducing regressions.
+
 ## Compatibility fixes
 
 - Restore the three stock `Settings.*.getPublicSettings` entry points and their private helper. The first import removed code that SettingsProvider uses during startup. Apply the guarded additions to the exact stock source.
