@@ -1,0 +1,50 @@
+package org.redmagicworkstation.accountcheck;
+
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+
+/** Compare visible PM descriptions only. Never open APKs or retain mutable PM objects. */
+final class Install {
+    private static final String CORE = "com.google.android.gms";
+    private static final String[] SPLITS = {
+            @SPLITS@
+    };
+    private static final int REQUIRED = ApplicationInfo.FLAG_INSTALLED | ApplicationInfo.FLAG_HAS_CODE;
+    private static final int DENIED = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+            | ApplicationInfo.FLAG_SUSPENDED | ApplicationInfo.FLAG_PERSISTENT | ApplicationInfo.FLAG_STOPPED
+            | ApplicationInfo.FLAG_TEST_ONLY | ApplicationInfo.FLAG_DEBUGGABLE;
+    private final String path;
+    private final long installed;
+    private final long updated;
+
+    Install(PackageInfo first) {
+        path = first.applicationInfo.sourceDir;
+        installed = first.firstInstallTime;
+        updated = first.lastUpdateTime;
+    }
+
+    boolean matches(PackageInfo p) throws NoSuchAlgorithmException {
+        return installed > 0 && updated > 0 && installed == p.firstInstallTime && updated == p.lastUpdateTime
+                && Snapshot.reviewedSnapshot(p) && Arrays.equals(SPLITS, p.splitNames)
+                && matches(p.applicationInfo);
+    }
+
+    // Each caller separately checks the UID against the initial getPackageUid result.
+    boolean matches(ApplicationInfo a) {
+        if (path == null || path.length() <= "/base.apk".length() || !path.startsWith("/")
+                || !path.endsWith("/base.apk") || path.contains("//") || path.contains("/../")
+                || path.contains("/./") || path.indexOf('\0') >= 0 || a == null || !a.enabled || a.isArchived
+                || !CORE.equals(a.packageName) || !CORE.equals(a.processName) || a.targetSdkVersion != 37
+                || (a.flags & (REQUIRED | DENIED)) != REQUIRED || !path.equals(a.sourceDir)
+                || !path.equals(a.publicSourceDir) || !Arrays.equals(SPLITS, a.splitNames)
+                || a.splitSourceDirs == null || a.splitSourceDirs.length != SPLITS.length
+                || !Arrays.equals(a.splitSourceDirs, a.splitPublicSourceDirs)) return false;
+        String dir = path.substring(0, path.length() - "base.apk".length());
+        for (int i = 0; i < SPLITS.length; i++) {
+            if (!(dir + "split_" + SPLITS[i] + ".apk").equals(a.splitSourceDirs[i])) return false;
+        }
+        return true;
+    }
+}

@@ -1,0 +1,242 @@
+package com.android.internal.gmscompat;
+
+import java.util.*;
+
+public final class PlayStoreHooks {
+    static final String STORE = "com.android.vending";
+    static final int UID = 11234;
+    static PackageManager packageManager;
+    static class PackageManager { static final int PERMISSION_GRANTED = 0, PERMISSION_DENIED = -1; }
+    static class Log { static void i(String tag, String message) {} }
+    static class GmsCompat {
+        static Context ctx;
+        static boolean store, callbacks;
+        static boolean isEnabled() { return callbacks; }
+        static Context appContext() { return ctx; }
+        static boolean isPlayStore() { return store; }
+        static boolean isGmsCore() { return false; }
+    }
+    static void entry(boolean store, Context ctx) {
+        GmsCompat.store = store;
+        GmsCompat.ctx = ctx;
+        @ENTRY@
+    }
+    @INIT@
+    @INTERNAL@
+        public void onReceive(Context c, Intent i) { throw new AssertionError(); }
+    }
+    @PENDING@
+    @interface Nullable {}
+    @interface NonNull {}
+    static class AppBase { AppBase(Object base) {} }
+    static class Application extends AppBase {
+        final List<ActivityLifecycleCallbacks> mActivityLifecycleCallbacks = new ArrayList<>();
+        @APPLICATION@
+    }
+    interface ActivityLifecycleCallbacks { void onActivityResumed(Activity a); void onActivityPaused(Activity a); }
+    static class Activity {
+        void startActivity(Intent i) { throw new AssertionError(); }
+    }
+    static class GmcActivityUtils implements ActivityLifecycleCallbacks {
+        static void handleNearbyShareActivityResume(Activity a, boolean b) { throw new AssertionError(); }
+        @UTIL@
+    }
+
+    // Ordinary same-user identity only. No exceptions for a system or isolated sender.
+    static boolean canAccessUnexportedComponents(int uid) { return false; }
+    static class UserHandle {
+        static boolean isSameApp(int a, int b) { return a == b; }
+        static boolean isIsolated(int uid) { return false; }
+    }
+    static class AppGlobals {
+        static AppGlobals getPermissionManager() { throw new AssertionError(); }
+        int checkUidPermission(int uid, String permission, int deviceId) throws RemoteException {
+            throw new AssertionError();
+        }
+    }
+    @PERMISSION@
+    static class CompatChanges {
+        static boolean isChangeEnabled(long change, int uid) { return true; }
+    }
+    static boolean exported(int flags, BroadcastReceiver receiver) {
+        final long DYNAMIC_RECEIVER_EXPLICIT_EXPORT_REQUIRED = 161145287L;
+        boolean onlyProtectedBroadcasts = false;
+        String callerPackage = STORE;
+        int callingUid = UID;
+        @EXPORT@
+        return exported;
+    }
+    record IntentFilter(List<String> actions) {
+        IntentFilter(String action) { this(new ArrayList<>()); addAction(action); }
+        void addAction(String action) { actions.add(action); }
+    }
+    static class Intent {
+        final String action;
+        String target;
+        Intent(String a) { action = a; }
+        void setPackage(String p) { target = p; }
+    }
+    abstract static class BroadcastReceiver {
+        abstract void onReceive(Context c, Intent i);
+    }
+    static class Handler {}
+    static class Instrumentation {}
+    static class ArrayMap<K,V> extends HashMap<K,V> {}
+    interface IIntentReceiver {}
+    static class LoadedApk {
+        final LoadedApk mActivityThread = this;
+        Object getApplicationThread() { return this; }
+        final ArrayMap<Context,ArrayMap<BroadcastReceiver,ReceiverDispatcher>> mReceivers = new ArrayMap<>();
+        static class ReceiverDispatcher implements IIntentReceiver {
+            boolean mForgotten;
+            ReceiverDispatcher(Object app, BroadcastReceiver r, Context c, Handler h, Instrumentation i, boolean reg) {}
+            void validate(Context c, Handler h) { throw new AssertionError(); }
+            IIntentReceiver getIIntentReceiver() { return this; }
+        }
+        @DISPATCH@
+    }
+    record Registration(BroadcastReceiver receiver, IntentFilter filter, boolean exported) {}
+    static class Receivers extends ArrayList<IIntentReceiver> {
+        IIntentReceiver valueAt(int i) { return get(i); }
+    }
+    static class Context {
+        static final int RECEIVER_VISIBLE_TO_INSTANT_APPS = 1, RECEIVER_EXPORTED = 2, RECEIVER_NOT_EXPORTED = 4;
+        final Context mService = this;
+        final LoadedApk app = new LoadedApk();
+        final Receivers mReceivers = new Receivers();
+        final Map<IIntentReceiver,Registration> active = new LinkedHashMap<>();
+        final PackageManager pm = new PackageManager();
+        int failAt, deliveries;
+        PackageManager getPackageManager() { return pm; }
+        String getPackageName() { return STORE; }
+        void registerReceiver(BroadcastReceiver r, IntentFilter filter, int flags) {
+            IIntentReceiver token = app.getReceiverDispatcher(r, this, null, null, true);
+            boolean visible = exported(flags, r);
+            if (failAt == active.size() + 1) throw new SecurityException();
+            check(!visible && flags == RECEIVER_NOT_EXPORTED);
+            check(active.put(token, new Registration(r, filter, visible)) == null);
+            mReceivers.add(token);
+        }
+        void removeReceiverLocked(IIntentReceiver token) { check(active.remove(token) != null); }
+        @CLEAN@
+        void sendBroadcast(Intent i) {
+            check(STORE.equals(i.target));
+            for (Registration r : active.values()) {
+                check(checkComponentPermission(null, UID + 1, 0, UID, r.exported) == -1);
+                check(checkComponentPermission(null, UID, 0, UID, r.exported) == 0);
+                if (r.filter.actions.contains(i.action)) {
+                    deliveries++;
+                    r.receiver.onReceive(this, i);
+                }
+            }
+        }
+        void counts(int local, int remote) {
+            check(app.mReceivers.getOrDefault(this, new ArrayMap<>()).size() == local);
+            check(mReceivers.size() == remote && active.size() == remote);
+        }
+    }
+
+    // Exercise real call, release and shape decisions across a synthetic synchronous RPC.
+    static class RemoteException extends Exception {
+        RuntimeException rethrowFromSystemServer() { throw new AssertionError(); }
+    }
+    static class IBinder { static final int FIRST_CALL_TRANSACTION = 1; }
+    static class Parcel {
+        int dataSize() { return 128; }
+        int dataPosition() { return 0; }
+        boolean hasFileDescriptors() { return false; }
+    }
+    @SHAPE@
+    static class IGms2Gca {
+        static int calls;
+        static boolean nullControl;
+        Intent maybeGetPlayStorePendingUserActionIntent() {
+            calls++;
+            if (nullControl) return null;
+            shape(4, new Parcel(), new Parcel(), 0x12, true);
+            throw new AssertionError();
+        }
+    }
+    static class RefCountedService<T> {
+        final T service;
+        static int releases;
+        RefCountedService(T svc) { service = svc; }
+        void release() { releases++; }
+    }
+    static class SynchronousServiceBinding<T> {
+        interface BinderCall<T,R> { R call(T svc) throws RemoteException; }
+        final T peer;
+        SynchronousServiceBinding(T peer) { this.peer = peer; }
+        RefCountedService<T> acquireService() { return new RefCountedService<>(peer); }
+        RuntimeException exit(RemoteException e) { throw new AssertionError(); }
+        @SYNC@
+    }
+    static class GmsCompatApp {
+        static final SynchronousServiceBinding<IGms2Gca> gms2GcaServiceBinding =
+                new SynchronousServiceBinding<>(new IGms2Gca());
+        @CALL@
+    }
+    static void check(boolean condition) { if (!condition) throw new AssertionError(); }
+    static void denied(Runnable op) {
+        try { op.run(); throw new AssertionError(); } catch (SecurityException expected) {}
+    }
+    public static void main(String[] args) {
+        Context c = new Context();
+        entry(false, c);
+        c.counts(0, 0);
+        entry(true, c);
+        c.counts(2, 2);
+        check(packageManager == c.pm);
+        var regs = List.copyOf(c.active.values());
+        check(regs.getFirst().receiver instanceof InternalBroadcastReceiver);
+        check(regs.getFirst().filter.actions.size() == 2);
+        check(regs.getLast().receiver instanceof PendingUserActionListener);
+        check(regs.getLast().filter.actions.equals(List.of(PendingUserActionListener.class.getName())));
+        denied(() -> exported(0, regs.getFirst().receiver));
+        check(exported(2, regs.getFirst().receiver));
+        check(checkComponentPermission(null, UID + 1, 0, UID, true) == 0);
+        PendingUserActionListener.onNewPendingUserAction(c);
+        check(c.deliveries == 1 && IGms2Gca.calls == 0);
+
+        shape(1, new Parcel(), new Parcel(), 0x12, true);
+        shape(14, new Parcel(), new Parcel(), 0x12, true);
+        denied(() -> shape(3, new Parcel(), new Parcel(), 0x12, true));
+        Activity a = new Activity();
+        new Application().dispatchActivityResumed(a);
+        check(IGms2Gca.calls == 0);
+        GmsCompat.callbacks = true;
+        Application life = new Application();
+        denied(() -> life.dispatchActivityResumed(a));
+        check(IGms2Gca.calls == 1 && RefCountedService.releases == 1);
+        denied(() -> PendingUserActionListener.onNewPendingUserAction(c));
+        check(IGms2Gca.calls == 2 && RefCountedService.releases == 2);
+        life.dispatchActivityPaused(a);
+        PendingUserActionListener.onNewPendingUserAction(c);
+        check(IGms2Gca.calls == 2 && c.deliveries == 3);
+        // A separate null result models a compatible peer with nothing pending.
+        IGms2Gca.nullControl = true;
+        life.dispatchActivityResumed(a);
+        life.dispatchActivityPaused(a);
+        check(IGms2Gca.calls == 3 && RefCountedService.releases == 3);
+
+        entry(true, c);
+        c.counts(4, 4);
+        PendingUserActionListener.onNewPendingUserAction(c);
+        check(c.deliveries == 5);
+        c.onCleanupApplicationRecordLocked();
+        c.counts(4, 0);
+        for (int n : new int[] {1, 2}) {
+            Context fresh = new Context();
+            fresh.failAt = n;
+            denied(() -> entry(true, fresh));
+            fresh.counts(n, n - 1);
+            fresh.failAt = 0;
+            entry(true, fresh);
+            fresh.counts(n + 2, n + 1);
+            fresh.onCleanupApplicationRecordLocked();
+            fresh.counts(n + 2, 0);
+        }
+        System.out.println("PASS Store registration, private sender gate, retries, partial failure, server cleanup");
+        System.out.println("PASS first resume and visible notification reject transaction 4, paused and null controls");
+    }
+}
