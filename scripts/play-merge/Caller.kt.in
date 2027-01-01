@@ -1,0 +1,30 @@
+// Exercise the caller branch with synthetic package visibility and identity results.
+data class Info(val uid: Int, val eligible: Boolean)
+object Binder { fun getCallingUid() = 10001 }
+object GmsCompat {
+    fun isEnabledFor(app: Info, matchDisabled: Boolean) = !matchDisabled && app.eligible
+}
+class PackageManager(val info: Info?) {
+    class NameNotFoundException : Exception()
+    fun getApplicationInfo(name: String, flags: Int): Info {
+        check(name == "fixture" && flags == 0)
+        return info ?: throw NameNotFoundException()
+    }
+}
+class Context(val packageManager: PackageManager)
+fun authorize(ctx: Context, callingPackage: String?) {
+    // CALLER_CHECK
+}
+fun main() {
+    val trusted = Info(10001, true)
+    authorize(Context(PackageManager(trusted)), "fixture")
+    fun denied(app: Info?, caller: String? = "fixture") {
+        val failure = runCatching { authorize(Context(PackageManager(app)), caller) }.exceptionOrNull()
+        check(failure is SecurityException)
+    }
+    denied(trusted, null)
+    denied(null)
+    denied(Info(10002, true))
+    denied(Info(10001, false))
+    println("Companion caller branch passed five simulated cases")
+}

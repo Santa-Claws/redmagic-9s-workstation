@@ -32,6 +32,11 @@ if len(sys.argv) == 2:
     assert 'isMicrogSigned' in content('AppsFilterImpl') and '|| isGmsApp' in content('AppsFilterImpl')
     assert 'GRANT_RUNTIME_PERMISSIONS' in content('ExternalStorageProvider')
     assert not list(review.rglob('DownloadProvider.java'))
+    loader = content('GmsCompatLib')
+    assert loader.index('candidate.isUpdatedSystemApp()') < loader.index('createPackageContext(')
+    assert loader.index('info.isUpdatedSystemApp()') < loader.index('getClassLoader()')
+    for name in ('info', 'candidate'):
+        assert f'!{name}.isSystemApp()' in loader and f'!{name}.enabled' in loader
     assert 'persist.gmscompat_test_pkgs' not in content('GmsCompat')
     assert 'sys.gmscore_grant' not in content('GmsCoreHooks')
     for item in ('registerDevModeReceiver', 'SHELL_UID', 'ROOT_UID'):

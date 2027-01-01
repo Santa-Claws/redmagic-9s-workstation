@@ -2,8 +2,9 @@
 # Compile only. Never install the resulting classes or resources.
 set -euo pipefail
 umask 077
-[[ $# == 4 ]] || { echo "Usage: $0 FROZEN OUT STAGE SCOPES" >&2; exit 2; }
+[[ $# == 5 ]] || { echo "Usage: $0 FROZEN OUT STAGE SCOPES DONOR_STAGE" >&2; exit 2; }
 here=$(dirname "$(realpath "$0")")
+donor=$(realpath "$5")
 scopes=$(realpath "$4")
 (cd "$scopes" && sha256sum -c "$here/scopes.sha256")
 orig=$(realpath "$1")
@@ -13,7 +14,7 @@ src=$(realpath "$3/review")
     cd "$src"
     test -z "$(find . ! -type d ! -type f -print -quit)"
     digest=$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
-    [[ $digest == '0f5f78cc3f8e9996f2c7e71ffef156622b8e039d529edf7f22ccc28273c61901  -' ]] ||
+    [[ $digest == 'bc79ab16a4ad0ba0d69662081f38331a77beb5eb206d234ba6c1a19c6e50c7a0  -' ]] ||
         { echo 'Unexpected merge output. Recheck inputs and adaptations.' >&2; exit 1; }
 )
 base=$out/soong/.intermediates
@@ -77,3 +78,4 @@ test -s "$build/server/com/android/server/pm/ext/PackageExtInit.class"
 test -s "$build/server/com/android/server/pm/PackageManagerService.class"
 echo "Compiled $(find "$build/server" -name '*.class' | wc -l) system server and generated proto classes"
 python3 -I "$here/identity.py" "$build"
+source "$here/rpc.sh"

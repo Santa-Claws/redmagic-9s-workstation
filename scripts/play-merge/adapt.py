@@ -2,6 +2,7 @@
 import hashlib
 
 PINS = {
+    'GmsCompatLib.java': '8ae8ce30d82ef43362dc45f6cb0ab57e58a9472b48e27764a9d200b2af8d078e',
     'ExternalStorageProvider.java': 'c2b547f1004e93833d0de7b4fbf63ac3e04ad795565a637e0242ed06c62fa22c',
     'AppsFilterImpl.java': '2a946a6fd40e02e68e2856e372f2f1f32d081047519241157cbf2efe2a376223',
     'DownloadProvider.java': '72caf2ef3c1f3b4a47d36199d39332f103e2e542ca11ff4f2f6a907eaa376de4',
@@ -19,6 +20,25 @@ def replace_range(data, start, stop, replacement=b''):
 def adapt(name, data):
     if hashlib.sha256(data).hexdigest() != PINS[name]:
         raise ValueError('Review changed merge input for ' + name)
+    if name == 'GmsCompatLib.java':
+        anchor = b'        IGmsCompatLib lib;'
+        guard = b"""        // Only load code from the factory library on the verified ROM image.
+        android.content.pm.ApplicationInfo info = libCtx.getApplicationInfo();
+        if (!"app.grapheneos.gmscompat.lib".equals(info.packageName)
+                || !info.isSystemApp() || info.isUpdatedSystemApp() || !info.enabled) {
+            throw new SecurityException("Expected factory GmsCompatLib");
+        }
+
+"""
+        before = b'            int flags = Context.CONTEXT_INCLUDE_CODE'
+        preflight = b"""            android.content.pm.ApplicationInfo candidate = appContext.getPackageManager()
+                    .getApplicationInfo("app.grapheneos.gmscompat.lib", 0);
+            if (!candidate.isSystemApp() || candidate.isUpdatedSystemApp() || !candidate.enabled) {
+                throw new SecurityException("Expected factory GmsCompatLib");
+            }
+"""
+        data = data.replace(before, preflight + before)
+        return 'restricted', data.replace(anchor, guard + anchor)
     if name == 'DownloadProvider.java':
         # Preserve the local ContentValues checks in their entirety.
         return 'local-kept', None
