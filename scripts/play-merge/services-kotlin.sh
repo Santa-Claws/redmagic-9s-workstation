@@ -30,6 +30,9 @@
     done < <(find "$orig/$dir" -name '*.kt' -print0)
     mapfile -d '' staged < <(find "$src/$dir" -name '*.kt' -print0)
     test "${#staged[@]}" = 2
+    for file in "${staged[@]}"; do
+        cmp "$file" "$orig/${file#"$src/"}"
+    done
     service_cp=$(classpath "$permission")
     "$kotlinc" "${flags[@]}" -Xno-call-assertions -Xno-param-assertions -Xno-receiver-assertions \
         -cp "$build/server:$build/classes:$framework:$server$service_cp" \
@@ -53,6 +56,8 @@
     app="$src/packages/modules/Permission/PermissionController/src"
     mapfile -d '' kt < <(find "$app" -name '*.kt' -print0)
     mapfile -d '' java < <(find "$app" -name '*.java' -print0)
+    cmp "$app/com/android/permissioncontroller/permission/utils/KotlinUtils.kt" \
+        "$orig/packages/modules/Permission/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt"
     test "${#kt[@]}" = 3
     test "${#java[@]}" = 2
     "$kotlinc" "${flags[@]}" -Werror -Xsuppress-version-warnings -opt-in=kotlinx.coroutines.DelicateCoroutinesApi \
@@ -63,5 +68,5 @@
                 ext/BaseSettingsActivity ext/PreferenceFragementUtilsKt; do
         test -s "controller/com/android/permissioncontroller/$name.class"
     done
-    echo "Compiled $(find controller -name '*.class' | wc -l) changed PermissionController classes against system API stubs"
+    echo "Compiled $(find controller -name '*.class' | wc -l) PermissionController classes against system API stubs"
 )

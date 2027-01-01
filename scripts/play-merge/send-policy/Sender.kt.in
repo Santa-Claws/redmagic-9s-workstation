@@ -1,0 +1,57 @@
+// Experimental rejection checks only. The platform still makes the grant decision.
+internal object TiroSender {
+    const val SEND = "com.google.android.c2dm.permission.SEND"
+    private const val CORE = "com.google.android.gms"
+    private const val VERSION = 263234035L
+    private const val SIGNER = "5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402"
+
+    private val HISTORY = listOf(
+        "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
+        "7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053",
+        SIGNER,
+    )
+
+    private fun verified(pkg: PackageState, appId: Int, userId: Int): Boolean {
+        if (pkg.appId != appId || pkg.packageName != CORE || pkg.isSystem ||
+            pkg.isPrivileged || pkg.hasSharedUser()) return false
+        val user = pkg.userStates.get(userId) ?: return false
+        if (!user.isInstalled || user.isInstantApp || user.isHidden) return false
+        val app = pkg.androidPackage ?: return false
+        if (app.packageName != CORE || app.longVersionCode != VERSION ||
+            SEND !in app.requestedPermissions) return false
+        val signer = app.signingDetails.signatures?.singleOrNull() ?: return false
+        val digest = android.util.PackageUtils.computeSha256Digest(signer.toByteArray())
+        if (!SIGNER.equals(digest, ignoreCase = true)) return false
+        val history = app.signingDetails.pastSigningCertificates ?: return false
+        return history.size == HISTORY.size && history.indices.all { index ->
+            HISTORY[index].equals(
+                android.util.PackageUtils.computeSha256Digest(history[index].toByteArray()),
+                ignoreCase = true,
+            )
+        }
+    }
+
+    fun eligible(scope: GetStateScope, appId: Int, userId: Int,
+                 observed: PackageState? = null): Boolean {
+        if (userId != 0 || appId !in android.os.Process.FIRST_APPLICATION_UID..
+                android.os.Process.LAST_APPLICATION_UID) return false
+        val state = scope.state
+        val names = state.externalState.appIdPackageNames[appId] ?: return false
+        if (names.size != 1 || CORE !in names) return false
+        fun hasOwner(name: String, level: Int): Boolean {
+            val owner = state.systemState.permissions[name] ?: return false
+            return owner.isReconciled && owner.type == Permission.TYPE_MANIFEST &&
+                owner.name == name && owner.packageName == CORE && owner.appId == appId &&
+                owner.protectionLevel == level
+        }
+        val level = android.content.pm.PermissionInfo.PROTECTION_SIGNATURE or
+            android.content.pm.PermissionInfo.PROTECTION_FLAG_PRIVILEGED
+        val normal = android.content.pm.PermissionInfo.PROTECTION_NORMAL
+        if (!hasOwner(SEND, level) ||
+            !hasOwner("com.google.android.c2dm.permission.RECEIVE", normal) ||
+            !hasOwner("com.google.android.providers.gsf.permission.READ_GSERVICES", normal)) return false
+        val core = state.externalState.packageStates[CORE] ?: return false
+        if (!verified(core, appId, userId)) return false
+        return observed == null || observed === core || verified(observed, appId, userId)
+    }
+}

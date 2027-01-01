@@ -30,10 +30,10 @@ SETTINGS = [
 ]
 CONTACTS = {"ContactScope", "ContactScopes", "ContactScopesApi", "ContactScopesStorage",
             "ContentProviderRedirector"}
-EXPECTED = "766162d4a2089a5dfa4906daf612250358695120a353bedf863f4a797adfca0e"
+EXPECTED = "c6b35643955bee97144701af9eed992e5e5a66d100fc84d7f205d9ea54f75d8c"
 
 
-PROTECTED = "b91f29f0e64c1a67eb4db2af82885e5281dfaa76ba34b3f2a9ab931bebcd4e79"
+PROTECTED = "e34aaee5555efd4fcbf835c76f8c743dba35aba4b58b79c3c582002074d4d2b6"
 
 
 def protected_files(frozen, files):

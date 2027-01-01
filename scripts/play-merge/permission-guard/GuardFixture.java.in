@@ -1,0 +1,130 @@
+// Host-only fixture. Inserted methods come from hash-checked review files.
+import java.util.*;
+
+class GuardFixture {
+    static class GosPackageState {
+        static final GosPackageState DEFAULT = new GosPackageState(0, 0);
+        int flags, derivedFlags;
+        GosPackageState(int flags, int derived) { this.flags = flags; derivedFlags = derived; }
+        boolean hasFlag(int f) { return (flags & f) != 0; }
+        boolean hasDerivedFlag(int f) { return (derivedFlags & f) != 0; }
+    }
+    static final GosPackageState NONE = GosPackageState.DEFAULT;
+    static class PackageUserStateInternal {
+        GosPackageState value = NONE;
+        GosPackageState getGosPackageState() { return value; }
+        void setGosPackageState(GosPackageState s) { value = s; }
+    }
+    static class States extends LinkedHashMap<Integer, PackageUserStateInternal> {
+        PackageUserStateInternal valueAt(int i) { return new ArrayList<>(values()).get(i); }
+    }
+    static class PackageStateInternal {
+        int mSharedUserAppId, appId = 10123;
+        States mUserStates = new States();
+        int getAppId() { return appId; }
+        boolean hasSharedUser() { return mSharedUserAppId > 0; }
+        PackageUserStateInternal getUserStateOrDefault(int user) { return mUserStates.get(user); }
+    }
+    static class PackageSetting extends PackageStateInternal {
+        void onChanged() {}
+        States getUserStates() { return mUserStates; }
+        PackageUserStateInternal modifyUserState(int user) {
+            return mUserStates.computeIfAbsent(user, k -> new PackageUserStateInternal());
+        }
+        // INSERT SETTING
+    }
+    static class Computer {
+        Map<String, PackageStateInternal> states = new HashMap<>();
+        Map<String, PackageStateInternal> getPackageStates() { return states; }
+    }
+    static class Settings {
+        PackageSetting p = new PackageSetting();
+        PackageSetting getPackageLPr(String name) { return "app".equals(name) ? p : null; }
+    }
+    static class PackageManagerService {
+        final Object mLock = new Object();
+        Settings mSettings = new Settings();
+        int writes;
+        void scheduleWritePackageRestrictions(int user) { writes++; }
+    }
+    static class GosPackageStatePermission {
+        GosPackageState filterRead(GosPackageState s) { return s; }
+        GosPackageState filterWrite(GosPackageState old, GosPackageState s) { return s; }
+    }
+    static class GosPackageStatePermissions {
+        static int lookups;
+        static GosPackageStatePermission get(int uid, int pid, int app, int user, boolean write) {
+            lookups++;
+            return uid == 42 ? new GosPackageStatePermission() : null;
+        }
+    }
+    static void maybeDeriveFlags(Computer c, GosPackageState s, PackageStateInternal p) {}
+    static class Process { static final int SYSTEM_UID = 1000; }
+    static final String TAG = "fixture";
+    static class Slog { static void d(String tag, String msg, Object... args) {} }
+    static class Slogf extends Slog {}
+    // INSERT HOOKS
+
+    static final String MEDIA = "android.permission.READ_MEDIA_IMAGES";
+    static final String MIC = "android.permission.RECORD_AUDIO";
+    static class GosPackageStateFlag { static final int STORAGE_SCOPES_ENABLED = 1; }
+    static class StorageScopesAppHooks {
+        static int getSpoofablePermissionDflag(String p) { return MEDIA.equals(p) ? 2 : 0; }
+        static boolean shouldSkipPermissionCheckSpoof(int flags, int flag) { return false; }
+    }
+    static class AppPermissionUtils {
+        // INSERT UTILS
+    }
+    // INSERT PROMPT
+
+    public static void main(String[] args) {
+        if (!GuardFixture.class.desiredAssertionStatus()) throw new IllegalStateException();
+        var pm = new PackageManagerService();
+        var p = pm.mSettings.p;
+        var c = new Computer();
+        c.states.put("app", p);
+        var scoped = new GosPackageState(1, 2);
+        p.modifyUserState(0);
+        assert !set(pm, 42, 0, "missing", 0, scoped, 0);
+        assert !set(pm, 42, 0, "app", 3, scoped, 0);
+        assert !set(pm, 77, 0, "app", 0, scoped, 0);
+        p.appId = Process.SYSTEM_UID;
+        assert !set(pm, 42, 0, "app", 0, scoped, 0);
+        p.appId = 10123;
+        assert set(pm, 42, 0, "app", 0, scoped, 0);
+        assert pm.writes == 1;
+        assert getUnfiltered(c, "app", 0) == scoped;
+        assert getFiltered(c, p, scoped, 42, 0, 0) == scoped;
+        assert getFiltered(c, p, scoped, 77, 0, 0) == NONE;
+        p.setGosPackageState(10, scoped);
+        p.setSharedUserAppId(-1);
+        assert getUnfiltered(c, "app", 10) == scoped;
+        p.setSharedUserAppId(10567);
+        int lookups = GosPackageStatePermissions.lookups;
+        for (int user : new int[]{0, 10}) {
+            var u = p.getUserStates().get(user);
+            assert u.value == NONE;
+            p.setGosPackageState(user, scoped);
+            assert u.value == NONE;
+            u.value = scoped; // Simulate old state restored beneath the writer gate.
+            assert getFiltered(c, p, u.value, 42, 0, user) == NONE;
+            assert getUnfiltered(c, "app", user) == NONE;
+            assert !set(pm, 42, 0, "app", user, scoped, 0);
+        }
+        assert pm.writes == 1 && GosPackageStatePermissions.lookups == lookups;
+        p.setSharedUserAppId(-1);
+        assert getUnfiltered(c, "app", 0) == NONE && getUnfiltered(c, "app", 10) == NONE;
+
+        var requested = List.of(MEDIA, MIC);
+        assert filterForDialog(NONE, requested).equals(requested);
+        var merged = filterForDialog(scoped, requested);
+        assert merged.equals(List.of(MIC));
+        merged.add(MEDIA);
+        assert filterForDialog(scoped, merged).equals(List.of(MIC));
+        assert filterForDialog(scoped, List.of(MEDIA)).isEmpty();
+        assert AppPermissionUtils.shouldSpoofPermissionRequestResult(scoped, MEDIA);
+        assert !AppPermissionUtils.shouldSpoofPermissionRequestResult(scoped, MIC);
+        assert !AppPermissionUtils.shouldSpoofPermissionRequestResult(new GosPackageState(1, 0), MEDIA);
+        assert !AppPermissionUtils.shouldSpoofPermissionRequestResult(NONE, MEDIA);
+    }
+}

@@ -4,7 +4,7 @@ Run `ordinary.transform(frozen, before)` after `installer_safety` in a private h
 For a read-only check with the already transformed input, use
 `python3 -IB scripts/play-merge/ordinary.py "$FROZEN" "$STAGE" --dry-run`.
 The reviewed input digest was `ebaece6082d48f8d6f52083cc7c5301dc30daf983a60c47fee0db5e59dd65075`.
-The isolated result was `c7ef30cf0e351541e2216a4a1330eb78d0b15edb67d13871f9c4fe2e4a003780`.
+The result entering the [permission guard](play-permission-guard.md) was `c7ef30cf0e351541e2216a4a1330eb78d0b15edb67d13871f9c4fe2e4a003780`.
 The transform checks individual SHA-256 pins, including disabled entry points and parser
 defaults. The enclosing pipeline checks the full tree.
 

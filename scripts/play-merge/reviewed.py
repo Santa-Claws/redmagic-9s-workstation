@@ -9,12 +9,14 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from trim import PIN, check, digest, read_tree
+from hide_tags import repair
 
 BEFORE_TRUST = "6fdf9447df3995e497557442817938ac91047f423e704e59bb0d8d80d09082a7"
 REVIEWED = "1b1cafc6cb264abd4049edf890df0e7dbd04c3ed3fed271be9002f6099dea868"
 
 PRE_ORDINARY = "ebaece6082d48f8d6f52083cc7c5301dc30daf983a60c47fee0db5e59dd65075"
-RESULT = "c7ef30cf0e351541e2216a4a1330eb78d0b15edb67d13871f9c4fe2e4a003780"
+PRE_PERMISSION = "c7ef30cf0e351541e2216a4a1330eb78d0b15edb67d13871f9c4fe2e4a003780"
+RESULT = "30f244f0d41a23617ea635c7206ea5da053881e2e98b2afe100b315897b30ae8"
 
 
 def write_new(files, dest):
@@ -55,8 +57,12 @@ def generate(frozen, review, scratch, *, test_out=None):
             run([sys.executable, "-IB", HERE / (name + ".py"), frozen, root], check=True)
         check(digest(read_tree(root)) == PRE_ORDINARY, "Unexpected pre-isolation result")
         run([sys.executable, "-IB", HERE / "ordinary.py", frozen, root], check=True)
-        result = read_tree(root)
-        check(digest(result) == RESULT, "Unexpected reviewed tree")
+        check(digest(read_tree(root)) == PRE_PERMISSION, "Unexpected pre-permission result")
+        if test_out is not None:
+            run([sys.executable, "-IB", HERE / "permission-guard/test.py", frozen, root], check=True)
+        run([sys.executable, "-IB", HERE / "permission-guard/guard.py", frozen, root], check=True)
+        result = repair(read_tree(root))
+        check(digest(result) == RESULT, "Unexpected reviewed tree " + digest(result))
         return result
 
 
