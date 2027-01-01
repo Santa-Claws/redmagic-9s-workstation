@@ -1,0 +1,140 @@
+package fixture;
+
+import java.util.*;
+
+// Entry after identity, user restrictions and caller checks. Synthetic ordinary UID only.
+public class AppOpsService {
+    public interface AppOpsCheckingServiceInterface {
+        interface AppOpsModeChangedListener {
+            void onUidModeChanged(int uid, int code, int mode, String device);
+            void onPackageModeChanged(String pkg, int user, int code, int mode);
+        }
+        void addAppOpsModeChangedListener(AppOpsModeChangedListener listener);
+        int getUidMode(int uid, String device, int code);
+        int getPackageMode(String pkg, int op, int user);
+        boolean setUidMode(int uid, String device, int code, int mode);
+        void setPackageMode(String pkg, int op, int mode, int user);
+        void removeUid(int uid);
+        boolean removePackage(String pkg, int user);
+    }
+    static final int OP_REQUEST_INSTALL_PACKAGES = 66;
+    static final String PERSISTENT_DEVICE_ID_DEFAULT = "default";
+    public static class AppOpsManager {
+        /* manager:428-428 */
+        /* manager:435-435 */
+        /* manager:442-442 */
+        /* manager:449-449 */
+        /* manager:2153-2153 */
+        static final int OP_REQUEST_INSTALL_PACKAGES = AppOpsService.OP_REQUEST_INSTALL_PACKAGES;
+        static int opToSwitch(int code) {
+            if (code != OP_REQUEST_INSTALL_PACKAGES) throw new AssertionError();
+            return code;
+        }
+        static int opToDefaultMode(int code) { opToSwitch(code); return MODE_DEFAULT; }
+        static int invalidations;
+        static void invalidateAppOpModeCache() { invalidations++; }
+    }
+    static final int MODE_ALLOWED = AppOpsManager.MODE_ALLOWED, MODE_DEFAULT = AppOpsManager.MODE_DEFAULT,
+            MODE_IGNORED = AppOpsManager.MODE_IGNORED, MODE_ERRORED = AppOpsManager.MODE_ERRORED;
+    static class PackageManagerInternal {
+        static class ExternalSourcesPolicy {
+            static final int USER_TRUSTED = 10, USER_BLOCKED = 11, USER_DEFAULT = 12;
+        }
+    }
+    final AppOpsCheckingServiceInterface mAppOpsCheckingService;
+    final Queue mHandler = new Queue();
+    public AppOpsService(AppOpsCheckingServiceInterface checking) {
+        mAppOpsCheckingService = checking;
+        /* system:1028-1047 */
+    }
+    int trust(int uid, String packageName) {
+        /* system:1219-1228 */
+    }
+    record UidState(int uid) {}
+    record Op(int op, int uid, String packageName) {}
+    record Verification(Object bypass) {}
+    final Verification pvr = new Verification(null);
+    boolean unified = true, present = true;
+    UidState getUidStateLocked(int uid, boolean edit) { return present ? new UidState(uid) : null; }
+    Op getOpLocked(int code, int uid, String pkg, Object tag, boolean flag, Object bypass, boolean edit) {
+        return present ? new Op(code, uid, pkg) : null;
+    }
+    static class UserHandle { static int getUserId(int uid) { return uid / 100000; } }
+    String getPersistentDeviceIdForOp(int device, int op) { return PERSISTENT_DEVICE_ID_DEFAULT; }
+    int evaluateForegroundMode(int uid, int code, int mode) {
+        if (mode < 0 || mode > 3) throw new AssertionError();
+        return mode;
+    }
+    synchronized int checkOperation(int code, int uid, String packageName) {
+        int virtualDeviceId = 0;
+        boolean raw = false;
+        if (unified) {
+            /* system:3128-3138 */
+        } else {
+            /* system:3063-3091 */
+        }
+    }
+
+    // Ordinary successful setters only. No binder, permissions or running ops in this JVM.
+    Object mIgnoredCallback, permissionPolicyCallback;
+    void updateStartedOpModeForUidForDefaultDeviceLocked(int code, boolean ignored, int uid) {}
+    void setPackage(int uid, String packageName, int mode) {
+        int code = OP_REQUEST_INSTALL_PACKAGES;
+        /* system:2473-2490 */
+    }
+    void setUid(int uid, int mode) {
+        int code = OP_REQUEST_INSTALL_PACKAGES, previousMode;
+        synchronized (this) {
+            UidState uidState = new UidState(uid);
+            /* system:2174-2197 */
+    }
+    int kills;
+    void killAppForOpChange(int code, int uid) { kills++; }
+    void notifyStorageManagerOpModeChangedSync(int code, int uid, String pkg, int mode, int previousMode) {
+        // Assume StorageManagerInternal available.
+        switch (code) {
+            /* storage:4990-5000 */
+            default: throw new AssertionError();
+        }
+    }
+
+    static class Queue extends ArrayDeque<Runnable> {
+        void sendMessage(Runnable r) { add(r); }
+        void one() { remove().run(); }
+        void drain() { while (!isEmpty()) one(); }
+    }
+    static class PooledLambda {
+        interface Four<A,B,C,D> { void call(AppOpsService s, A a, B b, C c, D d); }
+        interface Five<A,B,C,D,E> { void call(AppOpsService s, A a, B b, C c, D d, E e); }
+        static <A,B,C,D> Runnable obtainMessage(Four<A,B,C,D> f, AppOpsService s, A a, B b, C c, D d) {
+            return () -> f.call(s,a,b,c,d);
+        }
+        static <A,B,C,D,E> Runnable obtainMessage(Five<A,B,C,D,E> f, AppOpsService s,
+                A a, B b, C c, D d, E e) {
+            return () -> f.call(s,a,b,c,d,e);
+        }
+    }
+    int installedUid = 10234;
+    static class PackageManager { static final int MATCH_KNOWN_PACKAGES = 1; }
+    AppOpsService getPackageManagerInternal() { return this; }
+    int getPackageUid(String pkg, int flags, int user) { return installedUid; }
+    final List<Integer> packageMessages = new ArrayList<>(), observed = new ArrayList<>(),
+            deliveredUids = new ArrayList<>();
+    void notifyOpChangedForPkg(String packageName, int code, int mode, int userId) {
+        packageMessages.add(mode);
+        Object repCbs = new Object(); // One eligible watcher. Omit pruning and running-op updates.
+        int uid;
+        synchronized (this) {
+            /* system:2313-2314 */
+        }
+        /* system:2329-2335 */
+    void notifyOpChangedForAllPkgsInUid(int code, int uid, boolean foreground, String persistentDeviceId) {
+        Object callback = new Object();
+        String reportedPackageName = "fixture.source";
+        /* system:2283-2285 */
+    }
+    void notifyOpChanged(Object cb, int code, int uid, String packageName, String device) {
+        deliveredUids.add(uid);
+        observed.add(checkOperation(code, uid, packageName));
+    }
+}

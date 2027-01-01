@@ -1,0 +1,124 @@
+@file:Suppress("UNUSED_PARAMETER")
+package fixture
+
+import kotlin.contracts.*
+import fixture.AppOpsService.AppOpsCheckingServiceInterface
+import fixture.AppOpsService.AppOpsManager.*
+
+const val UID = 10234
+const val PKG = "fixture.source"
+const val OP = 66
+const val DEVICE = "default"
+
+object AppOpsManager {
+    fun opToPublicName(op:Int) = OPSTR_REQUEST_INSTALL_PACKAGES.also { check(op == OP) }
+    fun strOpToOp(name:String) = OP.also { check(name == OPSTR_REQUEST_INSTALL_PACKAGES) }
+    fun opToDefaultMode(name:String) = MODE_DEFAULT.also { strOpToOp(name) }
+    fun opToName(op:Int) = opToPublicName(op)
+    fun modeToName(mode:Int) = mode.toString()
+}
+object UserHandle {
+    fun getUserId(uid:Int) = uid / 100000
+    fun getAppId(uid:Int) = uid % 100000
+    fun getUid(user:Int, id:Int) = 100000 * user + id
+}
+object IntPair {
+    fun of(first:Int, second:Int) = first to second
+    fun first(key:Pair<Int,Int>) = key.first
+    fun second(key:Pair<Int,Int>) = key.second
+}
+object VirtualDeviceManager { const val PERSISTENT_DEVICE_ID_DEFAULT = DEVICE }
+object Slog {
+    fun e(vararg args:Any):Unit = error("unexpected log")
+    fun w(vararg args:Any):Unit = error("unexpected log")
+}
+object Binder { fun getCallingUid():Int = error("unexpected caller") }
+const val LOG_TAG = "fixture"
+
+class IndexedMap<K,V> : LinkedHashMap<K,V>() {
+    fun indexOfKey(key:K) = keys.indexOf(key)
+    fun valueAt(index:Int) = values.elementAt(index)
+    fun removeAt(index:Int) = remove(keys.elementAt(index))
+    fun putAt(index:Int, value:V) = put(keys.elementAt(index), value)
+    fun mutateOrPut(key:K, create:()->V) = getOrPut(key, create)
+    fun forEachIndexed(f:(Int,K,V)->Unit) = entries.forEachIndexed { i,e -> f(i,e.key,e.value) }
+}
+typealias MutableIndexedMap<K,V> = IndexedMap<K,V>
+typealias ArrayMap<K,V> = IndexedMap<K,V>
+typealias LongSparseArray<V> = IndexedMap<Pair<Int,Int>,V>
+/* maps:58-62 */
+/* maps:104-122 */
+
+typealias Modes<K> = IndexedMap<K,IndexedMap<String,Int>>
+fun <K> Modes<K>.copyModes() = Modes<K>().also { dst ->
+    for ((key,value) in this) dst[key] = IndexedMap<String,Int>().apply { putAll(value) }
+}
+class UserState(
+    val packageAppOpModes:Modes<String> = Modes(),
+    val appIdAppOpModes:Modes<Int> = Modes()
+) {
+    fun mutatePackageAppOpModes() = packageAppOpModes
+    fun mutateAppIdAppOpModes() = appIdAppOpModes
+    fun copy() = UserState(packageAppOpModes.copyModes(), appIdAppOpModes.copyModes())
+}
+class State {
+    val userStates = IndexedMap<Int,UserState>().apply { put(0,UserState()); put(10,UserState()) }
+    fun mutateUserState(user:Int) = userStates[user]
+    fun mutateUserStateAt(index:Int) = userStates.valueAt(index)
+    fun toMutable() = State().also { dst -> userStates.forEach { (k,v) -> dst.userStates[k] = v.copy() } }
+}
+open class GetStateScope(val state:State)
+class MutateStateScope(val oldState:State, val newState:State):GetStateScope(newState)
+open class Base {
+    open fun GetStateScope.onStateMutated() {}
+    open fun MutateStateScope.onPackageRemoved(packageName:String,appId:Int) {}
+    open fun MutateStateScope.onAppIdRemoved(appId:Int) {}
+}
+class AppIdAppOpPolicy : Base() {
+    private val onAppOpModeChangedListenersLock = Any()
+    private var onAppOpModeChangedListeners = listOf<OnAppOpModeChangedListener>()
+    /* uid:43-58 */
+    /* uid:74-134 */
+    /* uid:149-171 */
+}
+class PackageAppOpPolicy : Base() {
+    private val onAppOpModeChangedListenersLock = Any()
+    private var onAppOpModeChangedListeners = listOf<OnAppOpModeChangedListener>()
+    /* pkg:42-57 */
+    /* pkg:62-125 */
+    /* pkg:140-162 */
+}
+class Policy {
+    val appIdPolicy = AppIdAppOpPolicy()
+    val packagePolicy = PackageAppOpPolicy()
+    fun forEachSchemePolicy(block:(Base)->Unit) = listOf(appIdPolicy,packagePolicy).forEach(block)
+    /* policy:103-105 */
+    fun MutateStateScope.removed(packageName:String, appId:Int, isAppIdRemoved:Boolean) {
+        /* policy:230-233 */
+    }
+}
+class Persistence { fun write(state:State) {} }
+class Service {
+    val policy = Policy()
+    val persistence = Persistence()
+    val stateLock = Any()
+    @Volatile var state = State()
+    /* access:302-319 */
+}
+class Backend(val service:Service) : AppOpsCheckingServiceInterface {
+    val appIdPolicy = service.policy.appIdPolicy
+    val packagePolicy = service.policy.packagePolicy
+    val listeners = mutableListOf<AppOpsCheckingServiceInterface.AppOpsModeChangedListener>()
+    override fun addAppOpsModeChangedListener(listener:AppOpsCheckingServiceInterface.AppOpsModeChangedListener) {
+        listeners.add(listener)
+    }
+    val runtimeAppOpToPermissionNames = emptyMap<Int,String>()
+    fun getUidModeFromPermissionState(a:Int,b:Int,c:String,d:String):Int = error("unexpected runtime op")
+    init {
+        /* backend:90-91 */
+    }
+    /* backend:178-191 */
+    /* backend:255-292 */
+    /* backend:297-326 */
+    /* backend:392-463 */
+}

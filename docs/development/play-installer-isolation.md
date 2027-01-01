@@ -33,3 +33,5 @@ Keep the existing [source and prompt checks](play-installer-consent.md). Limit a
 A production implementation needs a trustworthy revocation generation covering source AppOps, package publication, user restrictions and session ownership. An asynchronous listener or another package query alone cannot prove continuity, especially across revoke/reapprove. Never perform remote AppOps, PM or file verification while holding installer locks. Reject uncertain state, propagate failure through normal session cleanup and ensure queued work cannot proceed after invalidation. Preserve all platform signature, policy, dependency and developer verification checks.
 
 The next experiment should race actual AppOps invalidation against handler resume and final PM handoff in an isolated system-server fixture. Include process recreation, session abandonment and UID reuse. Demonstrate cleanup, no stale installer mount and no committed target before considering a product change. No such atomic binding or current eligible Store is established here.
+
+The [AppOps replay](play-installer-appops.md) shows why a final allowed mode or a delayed observer can overlook intervening revocation.
