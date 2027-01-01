@@ -6,7 +6,7 @@ Stock Android honored both the VPN provider's app selection and its single IPv4 
 
 We ran the [two test apps](../../scripts/privacy/vpn-guest/) in Owner on AOSP Cuttlefish `aosp_cf_x86_64_only_phone`, build `BP4A.251205.006` (`14654133`, API 36), with SELinux enforcing. Android assigned UID 10116 to the client and 10117 to **Guest split VPN**. We reviewed the Android VPN consent dialog and chose **OK** inside the guest. There were no privileged grants.
 
-The client used fresh, unbound UDP sockets for two numeric destinations. Each cell below records receipt of the matching eight-byte marker and nonce or the socket error. A separate socket sent a datagram to itself at `127.0.0.1` and received it in every phase.
+The client opened a fresh UDP socket for each numeric destination without binding to a specific Android network. The two destination columns record receipt of the matching eight-byte payload (marker and nonce) or the socket error. A separate socket sent a datagram to itself at `127.0.0.1` and received it in every phase.
 
 | State | Client default | 10.156.17.9 | 10.156.18.9 |
 | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ The client used fresh, unbound UDP sockets for two numeric destinations. Each ce
 
 Both runs in the same guest agreed. The provider uses `VpnService.Builder.addAllowedApplication` with just the client or, for omission, just the provider itself. Other apps stay outside the tunnel. The provider has no Internet permission. It reflects only a matching IPv4 UDP test packet from `10.156.0.1` to the selected address on port 4242. It has no upstream peer.
 
-Loopback is the only successful direct control. The guest has no physical default route, so `ENETUNREACH` cannot establish a policy block or a kill switch. The same VPN default covered different destinations on successive runs. To evaluate physical fallback, see the [connected Tailscale trial](app-routing.md#connected-tailscale-trial) and [VPN-required rule replay](vpn-partial.md). This guest did not test lockdown, Internet egress, LAN isolation, DNS, IPv6 or established connections.
+Loopback is the only successful direct control. The guest has no physical default route, so `ENETUNREACH` cannot establish a policy block or a kill switch. The client reported a VPN default for both included configurations even though the reachable destination changed. To evaluate physical fallback, see the [connected Tailscale trial](app-routing.md#connected-tailscale-trial) and [VPN-required rule replay](vpn-partial.md). This guest did not test lockdown, Internet egress, LAN isolation, DNS, IPv6 or established connections.
 
 The runner checks for the connected route before each probe, explicitly closes the tunnel descriptor and checks disconnection between configurations. During development, an in-place route change showed the new route and a successful write to the tunnel while the client still timed out. The cause remains unresolved. Treat the results above as steady-state observations only.
 
