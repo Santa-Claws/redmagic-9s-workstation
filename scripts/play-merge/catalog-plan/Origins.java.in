@@ -1,0 +1,127 @@
+// Frozen method tails are inserted in temporary source only. All inputs are synthetic.
+class Origins {
+    static final int INSTALL_FAILED_SESSION_INVALID = -2;
+    static class PackageManager { static final int INSTALL_FAILED_SESSION_INVALID = -2; }
+    static class PackageManagerException extends Exception {
+        PackageManagerException(int error, String message) { super(message); }
+    }
+    static class Process { static final int SHELL_UID = 2000; }
+    static class PackageId {
+        static final int PLAY_STORE = 7;
+        static final String GMS_CORE_NAME = "core", PLAY_STORE_NAME = "store", GSF_NAME = "gsf",
+            ANDROID_AUTO_NAME = "auto", PIXEL_HEALTH_NAME = "health";
+    }
+    static class android {
+        static class util { static class PackageUtils {
+            static String getFirstPartyAppSourcePackageName(Object c) { return "first"; }
+        }}
+        static class os { static class Flags { static boolean isDevBuild() { return false; } } }
+    }
+    static class Settings { static class Global {
+        static int getInt(Object resolver, String key, int def) { throw new AssertionError(); }
+    }}
+    static class com { static class android { static class internal { static class gmscompat {
+        static class PlayStoreHooks {
+            static boolean isInstallAllowed(String pkg, Object r) { return false; }
+        }
+    }}}}
+    record AndroidPackage(int getPackageId, long getLongVersionCode) {}
+    static class PackageExt { static AndroidPackage get(AndroidPackage p) { return p; } }
+    final Origins mContext = this, mInstallSource = this, pmi = this, params = this;
+    Object getContentResolver() { return this; }
+    String mPackageName, mInitiatingPackageName;
+    int mInstallerUid, mOriginalInstallerUid;
+    boolean genuine;
+    long mVersionCode, installed;
+    MAX_FIELD
+    static class GmsInfo {
+        static final String PACKAGE_GMS_CORE = PackageId.GMS_CORE_NAME;
+        static final String PACKAGE_PLAY_STORE = PackageId.PLAY_STORE_NAME;
+    }
+    static class GmsHooks {
+        static long maxGmsCoreVersion, maxPlayStoreVersion;
+        static GmsHooks config() { return new GmsHooks(); }
+    }
+    void mapLimit(String pkg) { SET_MAX }
+    AndroidPackage getPackage(String pkg) {
+        // A Store initiating a Core install must itself already exist.
+        long version = pkg.equals(mPackageName) ? installed : 1;
+        return version == 0 ? null : new AndroidPackage(genuine ? PackageId.PLAY_STORE : 0, version);
+    }
+
+    void frozen() throws PackageManagerException { GUARD_0 }
+    void preview() throws PackageManagerException { GUARD_1 }
+    void qpr16() throws PackageManagerException { GUARD_2 }
+    void qpr17() throws PackageManagerException { GUARD_3 }
+
+    boolean blocked(int branch) {
+        try {
+            switch (branch) {
+                case 0 -> frozen();
+                case 1 -> preview();
+                case 2 -> qpr16();
+                case 3 -> qpr17();
+                default -> throw new AssertionError();
+            }
+            return false;
+        } catch (PackageManagerException denied) {
+            return true;
+        }
+    }
+
+    int cases;
+    void check(boolean local, boolean old, boolean newer) {
+        boolean[] expected = {false, local, old, newer};
+        for (int i = 0; i < expected.length; i++) {
+            if (blocked(i) != expected[i])
+                throw new AssertionError(i + " " + mPackageName + " " + mInitiatingPackageName
+                        + " " + mVersionCode + " " + installed);
+            cases++;
+        }
+    }
+
+    void run(String[] args) {
+        GmsHooks.maxGmsCoreVersion = Long.parseLong(args[0]);
+        GmsHooks.maxPlayStoreVersion = Long.parseLong(args[1]);
+        for (int i = 0; i < 2; i++) {
+            String target = i == 0 ? PackageId.GMS_CORE_NAME : PackageId.PLAY_STORE_NAME;
+            long cap = Long.parseLong(args[i]), reviewed = Long.parseLong(args[i + 2]);
+            Origins client = new Origins();
+            long initial = client.maxAllowedVersion;
+            client.mapLimit(target);
+            if (initial != Long.MAX_VALUE || client.maxAllowedVersion != cap) throw new AssertionError();
+            for (String origin : new String[]{"ordinary", "store", "first", null, "shell", "transfer"}) {
+                boolean shell = "shell".equals(origin), transfer = "transfer".equals(origin);
+                mInstallerUid = shell || transfer ? Process.SHELL_UID : 10001;
+                mOriginalInstallerUid = shell ? Process.SHELL_UID : 10001;
+                mInitiatingPackageName = origin;
+                boolean outside = shell || transfer || origin == null || "first".equals(origin);
+                genuine = false;
+                mPackageName = "other";
+                check(false, false, false);
+                mPackageName = PackageId.GSF_NAME;
+                check(true, true, true);
+                mPackageName = target;
+                for (boolean id : new boolean[]{false, true}) {
+                    if (id && !"store".equals(origin)) continue;
+                    genuine = id;
+                    for (long next : new long[]{cap, reviewed}) {
+                        mVersionCode = next;
+                        for (long prior : new long[]{0, next - 1, next}) {
+                            if (id && i == 1 && prior == 0) continue;
+                            installed = prior;
+                            for (long param : new long[]{client.maxAllowedVersion, initial}) {
+                                maxAllowedVersion = param;
+                                boolean equal = id && prior == next;
+                                check(!shell, !outside && !equal && !(id && next <= param),
+                                        !outside && !equal);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        System.out.println(cases + " origin branch checks passed. No install authorization.");
+    }
+    public static void main(String[] args) { new Origins().run(args); }
+}

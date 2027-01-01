@@ -32,3 +32,27 @@ Measured digest `3b44b274334289c60a1d67e89e5d5fb762192d4f78ef5d95f318d56c3f2ba3c
 The Java fixture runs frozen Android 16 methods from `frameworks/base/services/core/java/com/android/server/pm/PackageInstallerSession.java`. See user-action computation near 1117 and 2884, pending delivery near 2971, child traversal near 4374 and permission results near 5463. The fixture substitutes ordinary requesting-installer state, existing-package UIDs, receiver and handler callbacks. Twelve cases passed across both child orders, fresh and installed targets, accepting both or rejecting either child. Accepting one leaves the other pending. Rejection reaches the parent abort path. Accepting both only clears this pending-action branch. These cases establish neither the number of visible Android dialogs nor a successful install.
 
 A future implementation would need a compatible fresh pair, a reviewed installer identity, checks of actual Owner package and signing state before updates, and hashing the same bytes written to sealed sessions. Test actual Android parent attachment, cancellation, restart and final package state on an isolated system before considering rollout. No session API runs in this rehearsal.
+
+## Which source could deliver the pair?
+
+A separate offline test runs the exact post-target-SDK validation blocks of four pinned `PackageInstallerSession.java` files. Supply the two upstream files below as `8209f.java` and `aac75.java` in UPSTREAM. This comparison reads no catalog or APK files.
+
+```sh
+PATH="$FROZEN/prebuilts/jdk/jdk21/linux-x86/bin:$PATH" TMPDIR="$PRIVATE_TMP" \
+  python3 -IB scripts/play-merge/catalog-plan/origins.py "$FROZEN" "$PREVIEW_TREE" "$UPSTREAM"
+```
+
+752 branch checks passed. The test uses synthetic package lookups, an assigned Store identity ID, a configured first-party name and release settings with optional overrides off. It tests initial installs, version changes and equal versions. The table describes **only this extra guard** for Core and Store. All ordinary Android checks remain separate.
+
+| Source | Ordinary third-party request | Recognized Store request |
+| --- | --- | --- |
+| Frozen Lineage 23.2 | No extra guard here | No extra guard here |
+| [GrapheneOS 16 QPR2](https://github.com/GrapheneOS/platform_frameworks_base/blob/8209fe0ab30eaf097c380bb373bc6433b29c3556/services/core/java/com/android/server/pm/PackageInstallerSession.java#L4927-L4988) | Blocked | Within session limit or equal to existing version |
+| [GrapheneOS 17 QPR2](https://github.com/GrapheneOS/platform_frameworks_base/blob/aac75494497cf4ab8b52615d167ccb4d847b9e14/services/core/java/com/android/server/pm/PackageInstallerSession.java#L5182-L5249) | Blocked | Equal to existing version only |
+| Disabled joint7 preview | Blocked | Blocked |
+
+Both upstream branches treat a Store name without the expected package ID as an ordinary requester. Both skip this extra origin check for the configured first-party source, a missing initiating package or a current Shell installer. The preview requires both current and original Shell UIDs at this check. No ordinary source inherits that exception. Both upstream versions and the preview independently reject GSF here.
+
+The test also executes the pinned preview client’s `PlayStoreHooks.java` limit assignment (lines 92–99) and `PackageInstaller.SessionParams` field initializer. The latter starts at `Long.MAX_VALUE`. The former supplies the per-target configuration value. This field travels in a parcel. A supplied session limit alone cannot establish trusted release policy. The preview’s origin guard does not evaluate this field. Our independent [version gate](play-update-policy.md) still rejects the historical pair. No live call path, parcel processing, package identity derivation or install permission was exercised.
+
+**Downstream requirement.** Keep ordinary delivery closed until a trusted system-side check binds the current and original untransferred installer UID to the Owner, dedicated package and pinned signing identity, and verifies the exact fresh pair independently of caller-supplied parameters. Reject missing attribution and cross-user effects. Recheck installed state at commit and retain explicit Android confirmation. The 17 branch comments describe adding splits, but this particular guard checks version equality alone. Keep same-version replacements closed unless a separate review can establish an unchanged base and installed splits, authorized new split names and digests, and no removals. No such exception was added.
