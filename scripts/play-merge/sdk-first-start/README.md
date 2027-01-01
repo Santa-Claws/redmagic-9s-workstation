@@ -28,3 +28,24 @@ A disposable release-signed copy ran under a new UID on the ARM64 handset with S
 | Cold after force-stop | true / false | true / false |
 
 The installed copy matched the local APK digest. The trial used a disposable signing key, scoped log output to the trial and removed the package afterward. [Bound-state tests](../../../docs/development/play-sdk-bound-state.md) cover the separate framework decision.
+
+## Custom factory and provider
+
+The extra variant observes the [class loader callback](https://developer.android.com/reference/android/app/AppComponentFactory#instantiateClassLoader(java.lang.ClassLoader,%20android.content.pm.ApplicationInfo)) before the application object exists. It uses no requested permissions. Its private content provider handles no data and cannot grant URI access.
+
+```sh
+python3 -IB test.py "$FROZEN" "$STOCK_OUT" "$NEW_PRIVATE_OUTPUT" --factory
+```
+
+After signing a disposable copy of `launch-order-unsigned.apk` and checking the package is absent, use a single Owner device, a test signer and a non-replacing install. The activity component is `'org.redmagicworkstation.launchorder/.Sample$Probe'`. Preserve the literal dollar sign through the device shell. Limit logcat to the new UID, tag `TIRO_ORDER` and the start time of each trial. Check process survival on reuse and process absence before cold starts. Verify app removal afterward.
+
+On this phone every cold launch logged factory construction → loader → application creation request → constructor → base context attached → provider → application onCreate → activity → self query. The warm launch emitted only the last two entries. The labels below report FLAG_STOPPED, where clear means only that the bit is absent.
+
+| Launch | Loader, attachment, provider and application | Activity context | Activity self query |
+| --- | --- | --- | --- |
+| Fresh install | Set | Set | Clear |
+| Same process | No callbacks | Set | Clear |
+| After background kill | Clear | Clear | Clear |
+| After force-stop | Set | Set | Clear |
+
+These results used a synthetic app on the unmodified startup path. The installed digest matched the signed copy and removal passed. The samples do not prove exact ordering on other builds or expose the private AppBindData. See the [offline comparison in ActivityThread](../../../docs/development/play-services-early.md).

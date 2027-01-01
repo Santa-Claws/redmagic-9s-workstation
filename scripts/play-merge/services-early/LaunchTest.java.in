@@ -1,0 +1,76 @@
+    @Test public void preFactoryAndAfterCreate() throws Exception {
+        assertTrue(MERGED);
+        for (String process : List.of(CORE, STORE)) {
+            Fixture f = new Fixture(process);
+            for (boolean stopped : new boolean[]{false, true}) {
+                var data = launch(f, process);
+                data.appInfo = bindArgument(f.bound);
+                if (stopped) data.appInfo.flags |= ApplicationInfo.FLAG_STOPPED;
+                ApplicationInfo loaded = bindArgument(data.appInfo);
+                assertNotSame(data.appInfo, loaded);
+                EarlyLaunch e = EarlyLaunch.capture(data, f.uid, 0, process, true);
+                assertNotNull(process, e);
+                assertTrue(e.matches(data, loaded, f.uid, 0, process, true));
+                assertFalse(e.matches(data, loaded, f.uid, 0, process, false));
+                assertFalse(e.matches(data, loaded, f.uid, 10, process, true));
+                assertFalse(e.matches(data, loaded, f.uid + 1, 0, process, true));
+                assertFalse(e.matches(data, loaded, f.uid, 0, process + ".persistent", true));
+                assertFalse(e.matches(data, null, f.uid, 0, process, true));
+                assertNull(EarlyLaunch.capture(data, f.uid, 0, process, false));
+                assertNull(EarlyLaunch.capture(data, f.uid, 10, process, true));
+                assertNull(EarlyLaunch.capture(data, f.uid + 1, 0, process, true));
+                data.appInfo.flags ^= ApplicationInfo.FLAG_STOPPED;
+                loaded.flags ^= ApplicationInfo.FLAG_STOPPED;
+                // Changing both late views cannot change the initial observation.
+                assertTrue(OwnerSnapshot.local(f.uid, process, data.appInfo, loaded));
+                assertFalse(e.matches(data, loaded, f.uid, 0, process, true));
+            }
+        }
+    }
+
+    @Test public void bothPathsMovedDuringLaunch() throws Exception {
+        for (String process : List.of(CORE, STORE)) {
+            Fixture f = new Fixture(process);
+            var data = launch(f, process);
+            EarlyLaunch e = EarlyLaunch.capture(data, f.uid, 0, process, true);
+            assertNotNull(e);
+            for (ApplicationInfo a : List.of(f.bound, f.loaded)) {
+                a.sourceDir = a.publicSourceDir = "/changed/base.apk";
+                for (int i = 0; i < a.splitNames.length; ++i) {
+                    a.splitSourceDirs[i] = a.splitPublicSourceDirs[i] =
+                            "/changed/split_" + a.splitNames[i] + ".apk";
+                }
+            }
+            assertTrue(OwnerSnapshot.local(f.uid, process, f.bound, f.loaded));
+            assertFalse(e.matches(data, f.loaded, f.uid, 0, process, true));
+        }
+    }
+
+    @Test public void factoryAndLayoutDrift() throws Exception {
+        for (String process : List.of(CORE, STORE)) {
+            Fixture f = new Fixture(process);
+            var data = launch(f, process);
+            EarlyLaunch e = EarlyLaunch.capture(data, f.uid, 0, process, true);
+            assertNotNull(e);
+            for (var change : List.<Consumer<ApplicationInfo>>of(
+                    a -> a.appComponentFactory = null, a -> a.appComponentFactory += "Other",
+                    a -> a.className = null, a -> a.className += "Other",
+                    a -> a.classLoaderName = "Other", a -> a.uid++,
+                    a -> a.sourceDir = null, a -> a.splitNames = null, a -> a.splitNames[0] += "X",
+                    a -> a.splitSourceDirs = null, a -> a.splitPublicSourceDirs[0] = null,
+                    a -> a.splitSourceDirs[0] += "X", a -> a.processName += ":other",
+                    a -> a.flags |= ApplicationInfo.FLAG_SYSTEM,
+                    a -> a.privateFlags |= ApplicationInfo.PRIVATE_FLAG_PRIVILEGED,
+                    a -> a.longVersionCode++, a -> a.enabled = false)) {
+                var altered = bindArgument(f.bound);
+                change.accept(altered);
+                assertFalse(e.matches(data, altered, f.uid, 0, process, true));
+                var drift = launch(f, process);
+                drift.appInfo = altered;
+                assertNull(EarlyLaunch.capture(drift, f.uid, 0, process, true));
+                assertFalse(e.matches(drift, f.loaded, f.uid, 0, process, true));
+                assertFalse(e.matches(drift, altered, f.uid, 0, process, true));
+                assertTrue(e.matches(data, f.loaded, f.uid, 0, process, true));
+            }
+        }
+    }

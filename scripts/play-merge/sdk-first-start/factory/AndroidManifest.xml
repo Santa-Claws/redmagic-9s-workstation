@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.redmagicworkstation.launchorder" android:versionCode="1">
+    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36" />
+    <application android:name=".Sample" android:appComponentFactory=".Sample$Factory"
+        android:allowBackup="false">
+        <activity android:name=".Sample$Probe" android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true" android:noHistory="true" />
+        <provider android:name=".Sample$Startup" android:exported="false"
+            android:authorities="org.redmagicworkstation.launchorder.startup"
+            android:grantUriPermissions="false" />
+    </application>
+</manifest>

@@ -16,7 +16,9 @@ def require(condition, reason):
         raise SystemExit(reason)
 
 
-def build(frozen, stock, tmp):
+def build(frozen, stock, tmp, *, factory=False):
+    root = HERE / "factory" if factory else HERE
+
     def pin(root, path, digest):
         file = root / path
         require(sha256(file.read_bytes()).hexdigest() == digest, "tool drift " + path)
@@ -41,12 +43,12 @@ def build(frozen, stock, tmp):
 
     vm = [f"-Djava.io.tmpdir={tmp}", "-XX:-UsePerfData", "-XX:ActiveProcessorCount=2", "-Xmx384m"]
     run(javac, *("-J" + x for x in vm), "-proc:none", "-source", "8", "-target", "8",
-        "-bootclasspath", f"{sdk}:{core}", "-cp", sdk, "-d", "app", *sorted((HERE/"src").glob("*.java")))
+        "-bootclasspath", f"{sdk}:{core}", "-cp", sdk, "-d", "app", *sorted((root / "src").glob("*.java")))
     run(java, *vm, "-cp", d8, "com.android.tools.r8.D8", "--release", "--min-api", "36",
         "--lib", sdk, "--output", "dex.zip", *sorted((tmp / "app").rglob("*.class")))
     run(java, *vm, "-cp", d8, "com.android.tools.r8.tracereferences.TraceReferences",
         "--check", "--lib", sdk, "--source", "dex.zip")
-    run(aapt, "link", "-I", sdk, "--manifest", HERE / "AndroidManifest.xml", "-o", "manifest.apk")
+    run(aapt, "link", "-I", sdk, "--manifest", root / "AndroidManifest.xml", "-o", "manifest.apk")
     apk = tmp / "candidate.apk"
     with ZipFile(tmp / "manifest.apk") as z, ZipFile(tmp / "dex.zip") as d, ZipFile(apk, "x") as output:
         require(sorted(z.namelist()) == ["AndroidManifest.xml", "resources.arsc"]
@@ -64,14 +66,23 @@ def build(frozen, stock, tmp):
     tree = run(aapt, "dump", "xmltree", apk, "--file", "AndroidManifest.xml").decode()
     elements = [line.strip().split()[1] for line in tree.splitlines()
                 if line.strip().startswith("E: ")]
-    require(elements == ["manifest", "uses-sdk", "application", "activity"]
+    package = "org.redmagicworkstation." + ("launchorder" if factory else "firststart")
+    expected = ["manifest", "uses-sdk", "application", "activity"] + (["provider"] if factory else [])
+    require(elements == expected
             and "sharedUserId" not in tree and "debuggable" not in tree and "testOnly" not in tree
-            and '"org.redmagicworkstation.firststart"' in tree and '".Sample"' in tree
+            and f'"{package}"' in tree and '".Sample"' in tree
             and ":allowBackup(0x01010280)=false" in tree
             and ":minSdkVersion(0x0101020c)=36" in tree and ":targetSdkVersion(0x01010270)=36" in tree,
             "unexpected manifest or SDK")
     activity = tree.split("E: activity ")[1]
-    require('".Probe"' in activity and ':exported(0x01010010)=true' in activity
+    probe = '".Sample$Probe"' if factory else '".Probe"'
+    if factory:
+        activity, provider = activity.split("E: provider ")
+        require('".Sample$Factory"' in tree and ":appComponentFactory(" in tree
+                and '".Sample$Startup"' in provider and ':exported(0x01010010)=false' in provider
+                and f'"{package}.startup"' in provider and ":grantUriPermissions(" in provider
+                and "=true" not in provider, "unexpected provider or factory")
+    require(probe in activity and ':exported(0x01010010)=true' in activity
             and tree.count(":permission(") == 1
             and ':permission(0x01010006)="android.permission.DUMP"' in activity,
             "unexpected launch guard")
@@ -80,18 +91,20 @@ def build(frozen, stock, tmp):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if len(sys.argv) != 4:
-        sys.exit("test.py FROZEN STOCK_OUT PRIVATE_OUTPUT")
+    factory = sys.argv[4:] == ["--factory"]
+    if len(sys.argv) != 4 and not factory:
+        sys.exit("test.py FROZEN STOCK_OUT PRIVATE_OUTPUT [--factory]")
     frozen, stock = (Path(arg).resolve(strict=True) for arg in sys.argv[1:3])
     scratch = Path(sys.argv[3]).resolve()
     require(not any(scratch.is_relative_to(root) for root in (frozen, stock, HERE.parents[2])),
             "use a fresh private directory")
     scratch.mkdir(mode=0o700)
     with TemporaryDirectory(dir=scratch) as folder:
-        payload = build(frozen, stock, Path(folder))
+        payload = build(frozen, stock, Path(folder), factory=factory)
     with TemporaryDirectory(dir=scratch) as folder:
-        require(payload == build(frozen, stock, Path(folder)), "rebuild mismatch")
-    with (scratch / "first-start-unsigned.apk").open("xb") as dest:
+        require(payload == build(frozen, stock, Path(folder), factory=factory), "rebuild mismatch")
+    name = "launch-order" if factory else "first-start"
+    with (scratch / (name + "-unsigned.apk")).open("xb") as dest:
         os.fchmod(dest.fileno(), 0o600)
         dest.write(payload)
     print("Identical unsigned APKs", sha256(payload).hexdigest())
