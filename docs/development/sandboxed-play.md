@@ -1,5 +1,7 @@
 # One Owner, sandboxed Play and app permissions on tiro
 
+[The Android 16 startup test](play-sdk-startup-device.md) rejected a different caller and untrusted configuration replacements over a live Binder connection. The [catalog checkpoint](play-catalog-checkpoint.md) remembers verified release metadata between reviews. Neither test enables the Store.
+
 The [Owner authenticator preflight](play-sdk-account-check.md) can check the historical Core package, authenticator metadata and service declaration without accessing accounts. A match cannot authorize sign-in.
 
 The [combined framework checks](play-sdk-joint.md) caught and corrected lost Settings methods and renumbered Binder calls. The [installed configuration reader](play-sdk-delivery.md) and [installer revocation tests](play-installer-isolation.md) remain independent trials. Play activation, installation and account sign-in are still blocked.

@@ -1,5 +1,7 @@
 # A separate Android 16 startup contract for configuration 179
 
+[Device results](play-sdk-startup-device.md) cover two caller identities and seven holder transitions on one Binder connection.
+
 **Host experiment.** The [original joint build](play-sdk-joint.md) keeps its version 170 contract and cannot use this data. This variant builds a small platform layer and a public SDK counterpart in a private temporary directory. No app startup, provider, installer, system service, permission, filesystem or policy hooks are added to the ROM. Nothing here installs Google software.
 
 ## Reproduce
