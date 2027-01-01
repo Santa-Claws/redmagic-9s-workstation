@@ -2,6 +2,8 @@
 
 **Decision** — Use the VPN client's split tunneling for route selection and existing LineageOS controls for access restrictions. Keep unconfigured apps on their current settings. Start with Instagram as the sole candidate for a custom rule. No extra VPN firewall, root daemon or framework patch is planned. All combinations below require device testing.
 
+The [UID reuse test](app-routing-lifecycle.md) reproduced a stale VPN requirement in a host model. Clear any temporary test policy before deleting its test app. Keep existing protections on daily apps.
+
 ## Available controls
 
 In App info → Wi-Fi & mobile data, inspect network access, cellular, Wi-Fi, VPN and background controls. Labels can vary. The frozen [Settings code](https://github.com/LineageOS/android_packages_apps_Settings/blob/252409ee930c9f002fe63f7abc339cb61897e63a/src/com/android/settings/datausage/AppDataUsage.java) maps the switches to UID restrictions. The background option alone only targets metered background traffic.

@@ -1,0 +1,250 @@
+import java.util.*;
+
+@SuppressWarnings({"rawtypes", "unchecked"})
+class Replay {
+    /*EXCERPTS*/
+
+    // Single-owner adapters. No special permissions, package sharing or Binder.
+    static final int UID = 11001;
+    static final String TAG = "test";
+    record Range<T>(T start, T end) {}
+    record UidRange(int start, int end) {
+        int getStartUser() { return 0; }
+        int getEndUser() { return 0; }
+        boolean contains(int uid) { return start <= uid && uid <= end; }
+        static boolean containsUid(Set<UidRange> ranges, int uid) {
+            return ranges.stream().anyMatch(r -> r.contains(uid));
+        }
+    }
+    static class UserHandle {
+        static UserHandle of(int user) {
+            if (user != 0) throw new AssertionError();
+            return new UserHandle();
+        }
+        int getUid(int id) { return id; }
+    }
+    static class ArrayMap<K,V> extends HashMap<K,V> {}
+    static class Sparse extends TreeMap<Integer,Integer> {
+        int keyAt(int i) { return new ArrayList<>(keySet()).get(i); }
+        int valueAt(int i) { return get(keyAt(i)); }
+        void delete(int uid) { remove(uid); }
+    }
+    static class Log {
+        static void wtf(String tag, String message, Throwable... ignored) {
+            throw new AssertionError(message);
+        }
+    }
+    static class Slog extends Log {}
+    final Replay mConnManager = this, mPermissionMonitor = this, mDeps = this;
+    final Object mUidRulesFirstLock = new Object();
+    final Sparse mUidPolicy = new Sparse();
+    final MultiSet<UidRange> mVpnLockdownUidRanges = new MultiSet<>();
+    List<UidRange> mVpnBlockedUidRanges = new ArrayList<>();
+    final Set<Integer> mAllApps = new HashSet<>(), ruleRequests = new HashSet<>();
+    boolean isAtLeastT() { return true; }
+    boolean hasRestrictedNetworksPermission(int uid) { return false; }
+    final Deque<Runnable> pending = new ArrayDeque<>();
+    boolean queueOnly;
+    void drain() {
+        if (Thread.holdsLock(mUidRulesFirstLock)) throw new AssertionError("dispatch under UID lock");
+        while (!pending.isEmpty()) pending.removeFirst().run();
+    }
+    void setRequireVpnForUids(boolean add, List<Range<Integer>> ranges) {
+        var snapshot = ranges.stream().map(r -> new UidRange(r.start(), r.end())).toArray(UidRange[]::new);
+        pending.addLast(() -> handleSetRequireVpnForUids(add, snapshot));
+        if (!queueOnly && !Thread.holdsLock(mUidRulesFirstLock)) drain();
+    }
+    void updateLockdownUidRule(int uid, boolean add) {
+        if (add) ruleRequests.add(uid); else ruleRequests.remove(uid);
+    }
+
+    // Unrelated deletion bookkeeping, including the asynchronous firewall reset, is inert.
+    final Sparse mUidBlockedState = new Sparse(), mUidState = new Sparse(),
+        mUidFirewallStandbyRules = new Sparse(), mBackgroundTransitioningUids = new Sparse(),
+        mPowerSaveWhitelistExceptIdleAppIds = new Sparse(), mPowerSaveWhitelistAppIds = new Sparse(),
+        mPowerSaveTempWhitelistAppIds = new Sparse(), mAppIdleTempWhitelistAppIds = new Sparse(),
+        mUidStateCallbackInfos = new Sparse();
+    final int BLOCKED_REASON_NONE = 0, MSG_RESET_FIREWALL_RULES_BY_UID = 15;
+    final Replay mActivityManagerInternal = this, mHandler = this, mContext = this;
+    void onUidBlockedReasonsChanged(int uid, int reason) {}
+    Replay obtainMessage(int what, int uid, int arg) { return this; }
+    void sendToTarget() {}
+    static class ConnectivitySettingsManager {
+        static Set<Integer> getUidsAllowedOnRestrictedNetworks(Replay ctx) { return new HashSet<>(); }
+        static void setUidsAllowedOnRestrictedNetworks(Replay ctx, Set<Integer> uids) {}
+    }
+
+    void install(int uid) {
+        int appId = uid;
+        /*ADD*/
+    }
+    void packageRemoved(int uid) {
+        /*REMOVE*/
+        mAllApps.remove(uid);
+    }
+    boolean candidate;
+    void uidRemoved(int uid) {
+        synchronized (mUidRulesFirstLock) {
+            // Host-only proposal. Capture and enqueue the exact range before the
+            // original deletion, under the same serialization as the setter.
+            if (candidate && isLockdownPolicy(mUidPolicy.getOrDefault(uid, POLICY_NONE))) {
+                mConnManager.setRequireVpnForUids(false, List.of(new Range<>(uid, uid)));
+            }
+            onUidDeletedUL(uid);
+        }
+        if (!queueOnly) drain();
+    }
+    void uninstall(int uid) {
+        packageRemoved(uid);
+        uidRemoved(uid);
+    }
+    void policy(int mask) {
+        synchronized (mUidRulesFirstLock) {
+            setUidPolicyUncheckedUL(UID, mUidPolicy.getOrDefault(UID, POLICY_NONE), mask, false);
+        }
+        if (!queueOnly) drain();
+    }
+    Replay restart() {
+        Replay fresh = new Replay();
+        fresh.candidate = candidate;
+        fresh.mUidPolicy.putAll(mUidPolicy);
+        for (int uid : mAllApps) fresh.install(uid);
+        fresh.restore();
+        return fresh;
+    }
+    void restore() {
+        /*INIT*/
+    }
+    static int checks;
+    void check(String label, int policy, int count, boolean requested) {
+        checks++;
+        if (mUidPolicy.getOrDefault(UID, POLICY_NONE) != policy
+                || Collections.frequency(mVpnBlockedUidRanges, new UidRange(UID, UID)) != count
+                || ruleRequests.contains(UID) != requested) throw new AssertionError(label);
+    }
+    static void baseline() {
+        final int lock = POLICY_LOCKDOWN_VPN;
+        Replay t = new Replay();
+        t.install(UID);
+        t.policy(POLICY_REJECT_ALL);
+        t.check("master only", POLICY_REJECT_ALL, 0, false);
+        t.policy(lock);
+        t.policy(lock | POLICY_REJECT_ALL);
+        t.check("master preserves existing requirement", lock | POLICY_REJECT_ALL, 1, true);
+        t.policy(lock);
+        t = t.restart();
+        t.check("restore persisted requirement", lock, 1, true);
+        t.policy(POLICY_REJECT_VPN);
+        t.check("transition to VPN denied", POLICY_REJECT_VPN, 0, false);
+        t.policy(lock);
+        t.policy(POLICY_NONE);
+        t.uninstall(UID);
+        t.install(UID);
+        t.check("clear before deletion", 0, 0, false);
+
+        var overlap = List.of(new Range<>(UID - 1, UID + 1));
+        t.setRequireVpnForUids(true, overlap);
+        t.policy(lock);
+        t.policy(POLICY_NONE);
+        t.check("independent broader range survives", 0, 0, true);
+        t.setRequireVpnForUids(false, overlap);
+        t.check("last overlapping requirement removed", 0, 0, false);
+
+        t.policy(lock);
+        t.uninstall(UID);
+        t.check("deletion leaves singleton", 0, 1, false);
+        t.install(UID + 1);
+        checks++;
+        if (t.ruleRequests.contains(UID + 1)) throw new AssertionError("different UID");
+        t.install(UID);
+        t.check("new package at reused UID", 0, 1, true);
+        t.policy(lock);
+        t.check("second reference", lock, 2, true);
+        t.policy(POLICY_NONE);
+        t.check("single release leaves old reference", 0, 1, true);
+        t.restart().check("fresh services with cleared policy", 0, 0, false);
+    }
+
+    static Replay trial() {
+        Replay t = new Replay();
+        t.candidate = true;
+        t.install(UID);
+        return t;
+    }
+    static void candidateChecks() {
+        final int lock = POLICY_LOCKDOWN_VPN;
+        var same = List.of(new Range<>(UID, UID));
+        var wide = List.of(new Range<>(UID - 1, UID + 1));
+        Replay t = trial();
+        t.policy(lock | POLICY_REJECT_ALL);
+        t = t.restart();
+        t.uninstall(UID);
+        t.check("release restored requirement", 0, 0, false);
+        t.install(UID);
+        t.check("clean reuse", 0, 0, false);
+
+        // Independent sources can own identical and intersecting ranges.
+        for (boolean clearFirst : new boolean[] {false, true}) {
+            t.setRequireVpnForUids(true, same);
+            t.setRequireVpnForUids(true, wide);
+            t.policy(lock);
+            t.check("two singleton references", lock, 2, true);
+            if (clearFirst) t.policy(POLICY_NONE);
+            t.uninstall(UID);
+            t.uidRemoved(UID);
+            t.check("no double release", 0, 1, false);
+            t.install(UID);
+            t.check("other restrictions on reuse", 0, 1, true);
+            t.setRequireVpnForUids(false, wide);
+            t.check("independent singleton still active", 0, 1, true);
+            t.setRequireVpnForUids(false, same);
+            t.check("other sources released", 0, 0, false);
+        }
+
+        t.policy(lock);
+        t.queueOnly = true;
+        t.uidRemoved(UID);
+        t.packageRemoved(UID);
+        t.install(UID);
+        t.check("release pending during reuse", 0, 1, true);
+        t.drain();
+        t.check("release settled", 0, 0, false);
+        t.policy(lock);
+        t.uninstall(UID);
+        t.install(UID);
+        t.policy(lock);
+        t.drain();
+        t.check("FIFO add remove add", lock, 1, true);
+        t.policy(POLICY_NONE);
+        t.drain();
+        t.check("balanced FIFO", 0, 0, false);
+    }
+
+    // Adversarial schedules, not claims about reachability on Android.
+    static void limits() {
+        Replay t = trial();
+        t.packageRemoved(UID);
+        t.install(UID);
+        t.policy(POLICY_LOCKDOWN_VPN);
+        t.uidRemoved(UID); // Old broadcast after the new owner's policy was set.
+        t.check("late deletion can erase new protection", 0, 0, false);
+
+        t = trial();
+        t.setRequireVpnForUids(true, List.of(new Range<>(UID, UID)));
+        // Model an earlier failed registration with the saved bit still set.
+        t.mUidPolicy.put(UID, POLICY_LOCKDOWN_VPN);
+        t.uninstall(UID);
+        t.install(UID);
+        t.check("unpaired release can consume another source's reference", 0, 0, false);
+    }
+    public static void main(String[] args) {
+        baseline();
+        System.out.println("PASS " + checks + " baseline checks including stale UID reuse.");
+        checks = 0;
+        candidateChecks();
+        System.out.println("PASS " + checks + " ordered candidate checks.");
+        checks = 0;
+        limits();
+        System.out.println("REPRODUCED " + checks + " candidate hazards. Host only, unsafe to ship.");
+    }
+}
