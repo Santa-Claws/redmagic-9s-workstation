@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tiro_default_title">Current default network</string>
+    <string name="tiro_default_unknown">No confirmed default network</string>
+    <string name="tiro_default_unavailable">Network status unavailable</string>
+    <string name="tiro_default_vpn">VPN. Split tunneling can still send traffic outside the VPN.</string>
+    <string name="tiro_default_non_vpn">No VPN on the default network. Individual connections can differ.</string>
+    <string name="tiro_default_blocked">Android reports that access to this default network is blocked.</string>
+</resources>

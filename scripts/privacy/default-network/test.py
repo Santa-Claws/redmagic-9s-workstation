@@ -1,0 +1,108 @@
+"""Compile against the frozen packages, then exercise the helper with local stand-ins."""
+from hashlib import sha256
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from zipfile import ZipFile
+
+HERE = Path(__file__).resolve().parent
+PINS = {
+    "packages/modules/Connectivity/framework/src/android/net/ConnectivityManager.java":
+        "846f9ab64c4c6f270038a82f23fc6beb24111d4c2b73ecbdb86cebdc868a0e24",
+    "packages/modules/Connectivity/service/src/com/android/server/ConnectivityService.java":
+        "306c3feac721d618598324e54a4d55081594ac76ac82634a62e208814867855b",
+    "prebuilts/sdk/36/module-lib/framework-connectivity.jar":
+        "5150d35e3c56269bffd20e89724fb777fe9db8901488059d166938993e467aa3",
+    "prebuilts/sdk/36/system/android.jar":
+        "925a995836cdf386ef9a971c1c67b5d491a77bae9b0ae485773a898a03211e48",
+    "prebuilts/sdk/current/androidx/m2repository/androidx/preference/preference/"
+    "1.3.0-alpha01/preference-1.3.0-alpha01.aar":
+        "72881d00299ebabd4243a1fc2b0dabd9ba08186eb4c5e098b7b33c108336f533",
+}
+
+
+def check(ok, label):
+    if not ok:
+        raise ValueError(label)
+
+
+def run(tree, tmp):
+    for path, digest in PINS.items():
+        check(sha256((tree / path).read_bytes()).hexdigest() == digest, "review " + path)
+    cm, cs, connectivity, sdk, aar = [tree / name for name in PINS]
+    check("registerDefaultNetworkCallbackForUid(int uid," in cm.read_text()
+          and "if (asUid != Process.INVALID_UID) {\n            enforceSettingsPermission();"
+          in cs.read_text(), "UID callback permission")
+    manifest = (tree / "packages/apps/Settings/AndroidManifest.xml").read_text()
+    for perm in ("ACCESS_NETWORK_STATE", "NETWORK_SETTINGS"):
+        check(f'android:name="android.permission.{perm}"' in manifest, "manifest " + perm)
+
+    nubia = runpy.run_path(str(HERE.parents[2] / "modules/nubia-settings/stage.py"))
+    link = runpy.run_path(str(HERE.parent / "tailscale-link/stage.py"))
+    own = runpy.run_path(str(HERE / "stage.py"))
+    base, ts = tmp / "base", tmp / "ts"
+    nubia["stage"](tree / "packages/apps/Settings", tree / "device/nubia/sm8650-common/parts", base)
+    link["stage"](base, ts)
+    xml, usage = own["XML"], own["USAGE"]
+    for source in (base, ts):
+        out = tmp / ("overlay-" + source.name)
+        own["stage"](source, out)
+        check({p.relative_to(out) for p in out.rglob("*") if p.is_file()}
+              == {xml, usage, own["HELPER"], own["STRINGS"]}, "unexpected output")
+        raw = (out / xml).read_text()
+        check(raw.replace(own["ROW"], "") == (source / xml).read_text(), "other XML changed")
+        check(raw.index("tiro_default_network") < raw.index("tiro_vpn_settings"), "row order")
+        a, s = "{http://schemas.android.com/apk/res/android}", "{http://schemas.android.com/apk/res-auto}"
+        [row] = [r for r in ET.fromstring(raw).iter("Preference") if r.get(a+"key") == "tiro_default_network"]
+        check(row.get(a+"title") == "@string/tiro_default_title" and not len(row)
+              and not row.get(a+"fragment") and row.get(a+"selectable") == row.get(a+"persistent")
+              == row.get(s+"isPreferenceVisible") == row.get(s+"searchable") == "false", "unsafe row")
+        code = (out / usage).read_text()
+        check(code.index("public void onResume()") < code.index(own["START"])
+              < code.index("public void onPause()") < code.index(own["STOP"])
+              < code.index("super.onPause();"), "lifecycle")
+        for name in ("START", "STOP", "FIELD"):
+            check(code.count(own[name]) == 1, name)
+            code = code.replace(own[name], "")
+        check(code == (source / usage).read_text(), "unrelated changes")
+        for name in (xml, usage):
+            path = source / name
+            before = path.read_bytes()
+            path.write_bytes(before + b" ")
+            try:
+                own["stage"](source, tmp / "changed")
+            except ValueError as error:
+                check(str(error) == "review changed input", "drift refusal")
+            else:
+                raise ValueError("missed source drift")
+            path.write_bytes(before)
+
+    jar = tmp / "preference.jar"
+    with ZipFile(aar) as archive:
+        jar.write_bytes(archive.read("classes.jar"))
+    names = sorted(n.attrib["name"] for n in ET.parse(out / own["STRINGS"]).iter("string") if n.text)
+    check(len(set(names)) == len(names) == 6, "string table")
+    r = tmp / "R.java"
+    r.write_text("package com.android.settings; public class R { public static class string {"
+                 + "".join(f"public static final int {n}={i};" for i, n in enumerate(names, 1)) + "}}")
+    helper = out / own["HELPER"]
+    javac = ["javac", "-proc:none", "--release", "17", "-Xlint:-classfile"]
+    subprocess.run(javac + ["-cp", os.pathsep.join(map(str, [connectivity, sdk, jar])),
+                            "-d", tmp / "real", helper, r], cwd=tmp, check=True, timeout=30)
+    src = helper.read_text()
+    fixture = tmp / "Fixture.java"
+    fixture.write_text((HERE / "Fixture.java.in").read_text() + "\n" + src[src.index("final class TiroDefault"):])
+    subprocess.run(javac + ["-cp", tmp, "-d", tmp, fixture, r], cwd=tmp, check=True, timeout=30)
+    subprocess.run(["java", "-cp", tmp, "Fixture"], cwd=tmp, check=True, timeout=15)
+    print("Two layouts, four drift controls and pinned Android 36 module SDK compile passed")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("usage: test.py ANDROID_SOURCE_ROOT")
+    with tempfile.TemporaryDirectory() as tmp:
+        run(Path(sys.argv[1]).resolve(strict=True), Path(tmp))

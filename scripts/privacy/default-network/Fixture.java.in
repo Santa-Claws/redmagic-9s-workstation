@@ -1,0 +1,190 @@
+import com.android.settings.R;
+
+class Manifest { static class permission { static String INTERNET = "net"; } }
+class Process {
+    static final int FIRST_APPLICATION_UID = 10000, LAST_APPLICATION_UID = 19999, SYSTEM_UID = 1000;
+    static int caller = SYSTEM_UID;
+    static int myUid() { return caller; }
+}
+class ApplicationInfo {
+    static final int FLAG_SYSTEM = 1, FLAG_UPDATED_SYSTEM_APP = 128, FLAG_INSTALLED = 256;
+    int flags = FLAG_INSTALLED, uid = 12345;
+    boolean instant;
+    boolean isInstantApp() { return instant; }
+}
+class PackageInfo {
+    ApplicationInfo applicationInfo = new ApplicationInfo();
+    String packageName = "test", sharedUserId;
+}
+class PackageManager {
+    static final int PERMISSION_GRANTED = 0;
+    static class NameNotFoundException extends Exception {}
+    int permission;
+    boolean gone, fail;
+    String[] packages = {"test"};
+    PackageInfo pkg = new PackageInfo();
+    String[] getPackagesForUid(int uid) {
+        if (fail) throw new SecurityException();
+        return packages;
+    }
+    PackageInfo getPackageInfo(String name, int flags) throws NameNotFoundException {
+        if (gone) throw new NameNotFoundException();
+        return pkg;
+    }
+    int checkPermission(String permission, String name) {
+        Fixture.assertThat("net".equals(permission) && "test".equals(name));
+        return this.permission;
+    }
+}
+class Context {
+    PackageManager pm = new PackageManager();
+    ConnectivityManager cm = new ConnectivityManager();
+    Context getApplicationContext() { return this; }
+    PackageManager getPackageManager() { return pm; }
+    <T> T getSystemService(Class<T> type) { return type.cast(cm); }
+}
+class Preference {
+    boolean visible = true;
+    Integer text = -1;
+    void setSummary(Integer s) { text = s; }
+    void setVisible(boolean v) { visible = v; }
+}
+class Looper {
+    static Looper main = new Looper();
+    static Looper getMainLooper() { return main; }
+}
+class Handler {
+    Handler(Looper looper) { Fixture.assertThat(looper == Looper.main); }
+}
+class Network {
+    final int id;
+    Network(int value) { id = value; }
+    public int hashCode() { return id; }
+    public boolean equals(Object obj) { return obj instanceof Network n && n.id == id; }
+}
+class NetworkCapabilities {
+    static final int TRANSPORT_VPN = 4, NET_CAPABILITY_NOT_VPN = 15;
+    boolean vpn, nonVpn;
+    NetworkCapabilities(boolean vpn, boolean nonVpn) { this.vpn = vpn; this.nonVpn = nonVpn; }
+    boolean hasTransport(int n) { Fixture.assertThat(n == TRANSPORT_VPN); return vpn; }
+    boolean hasCapability(int n) { Fixture.assertThat(n == NET_CAPABILITY_NOT_VPN); return nonVpn; }
+}
+class ConnectivityManager {
+    static class NetworkCallback {
+        public void onAvailable(Network network) {}
+        public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {}
+        public void onBlockedStatusChanged(Network network, boolean blocked) {}
+        public void onLost(Network network) {}
+    }
+    NetworkCallback last;
+    int calls, stops, error;
+    boolean failStop;
+    void registerDefaultNetworkCallbackForUid(int uid, NetworkCallback cb, Handler h) {
+        Fixture.assertThat(uid == 12345 && h != null);
+        last = cb;
+        calls++;
+        if (error == 1) throw new SecurityException();
+        if (error == 2) throw new NoSuchMethodError();
+        if (error == 3) throw new IllegalStateException();
+    }
+    void unregisterNetworkCallback(NetworkCallback cb) {
+        Fixture.assertThat(cb == last);
+        stops++;
+        if (failStop) throw new IllegalArgumentException();
+    }
+}
+
+public class Fixture {
+    static int cases;
+    static void assertThat(boolean ok) { if (!ok) throw new AssertionError("case " + cases); }
+    static void result(boolean ok) { assertThat(ok); cases++; }
+    static void denied(java.util.function.Consumer<Context> edit, int uid, String name) {
+        Context c = new Context();
+        Preference p = new Preference();
+        edit.accept(c);
+        ConnectivityManager cm = c.cm;
+        result(TiroDefaultNetwork.start(c, p, uid, name) == null
+                && !p.visible && p.text == null && (cm == null || cm.calls == 0));
+    }
+    static void denied(java.util.function.Consumer<Context> edit) { denied(edit, 12345, "test"); }
+    static void target(int uid, String name) { denied(c -> {}, uid, name); }
+    public static void main(String[] args) {
+        result(TiroDefaultNetwork.start(new Context(), null, 12345, "test") == null);
+        target(12345, null);
+        target(12345, "spoof");
+        for (int uid : new int[]{-1, 0, 1000, 9999, 20000, 112345}) target(uid, "test");
+        Process.caller = 101000;
+        target(12345, "test");
+        Process.caller = Process.SYSTEM_UID;
+        denied(c -> c.pm.packages = null);
+        denied(c -> c.pm.packages = new String[0]);
+        denied(c -> c.pm.packages = new String[]{"test", "shared"});
+        denied(c -> c.pm.gone = true);
+        denied(c -> c.pm.fail = true);
+        denied(c -> c.pm.pkg.sharedUserId = "shared");
+        denied(c -> c.pm.pkg.packageName = "spoof");
+        denied(c -> c.pm.pkg.applicationInfo = null);
+        denied(c -> c.pm.pkg.applicationInfo.uid++);
+        denied(c -> c.pm.pkg.applicationInfo.instant = true);
+        denied(c -> c.pm.pkg.applicationInfo.flags = 0);
+        denied(c -> c.pm.pkg.applicationInfo.flags |= ApplicationInfo.FLAG_SYSTEM);
+        denied(c -> c.pm.pkg.applicationInfo.flags |= ApplicationInfo.FLAG_UPDATED_SYSTEM_APP);
+        denied(c -> c.pm.permission = -1);
+        denied(c -> c.cm = null);
+        Network first = new Network(1), next = new Network(2);
+        var vpn = new NetworkCapabilities(true, false);
+        var direct = new NetworkCapabilities(false, true);
+        for (int e = 1; e <= 3; e++) {
+            Context c = new Context();
+            Preference p = new Preference();
+            c.cm.error = e;
+            result(TiroDefaultNetwork.start(c, p, 12345, "test") == null && c.cm.calls == 1);
+            c.cm.last.onAvailable(first);
+            c.cm.last.onCapabilitiesChanged(first, vpn);
+            result(p.visible && p.text == R.string.tiro_default_unavailable);
+        }
+
+        Preference p = new Preference();
+        for (boolean failStop : new boolean[]{false, true}) {
+            Context c = new Context();
+            c.cm.failStop = failStop;
+            var t = TiroDefaultNetwork.start(c, p, 12345, "test");
+            result(t != null && t == c.cm.last && c.cm.calls == 1 && p.visible);
+            t.onCapabilitiesChanged(first, vpn);
+            result(p.text == R.string.tiro_default_unknown);
+            t.onAvailable(first);
+            t.onCapabilitiesChanged(new Network(1), vpn);
+            result(p.text == R.string.tiro_default_vpn);
+            t.onBlockedStatusChanged(first, true);
+            result(p.text == R.string.tiro_default_blocked);
+            t.onCapabilitiesChanged(first, direct);
+            result(p.text == R.string.tiro_default_blocked);
+            t.onBlockedStatusChanged(first, false);
+            result(p.text == R.string.tiro_default_non_vpn);
+            for (boolean bit : new boolean[]{true, false}) {
+                t.onCapabilitiesChanged(first, new NetworkCapabilities(bit, bit));
+                result(p.text == R.string.tiro_default_unknown);
+            }
+            t.onBlockedStatusChanged(first, true);
+            t.onAvailable(next);
+            result(p.text == R.string.tiro_default_unknown);
+            t.onCapabilitiesChanged(next, direct);
+            t.onCapabilitiesChanged(first, vpn);
+            t.onBlockedStatusChanged(first, true);
+            t.onLost(first);
+            result(p.text == R.string.tiro_default_non_vpn);
+            t.onLost(next);
+            t.onCapabilitiesChanged(next, vpn);
+            result(p.text == R.string.tiro_default_unknown);
+            t.stop();
+            t.stop();
+            result(c.cm.stops == 1 && !p.visible && p.text == null);
+            t.onAvailable(first);
+            t.onCapabilitiesChanged(first, vpn);
+            t.onBlockedStatusChanged(first, true);
+            t.onLost(first);
+            result(!p.visible && p.text == null);
+        }
+        System.out.println(cases + " default network eligibility, handoff and cleanup cases passed");
+    }
+}

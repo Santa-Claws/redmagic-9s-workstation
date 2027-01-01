@@ -4,6 +4,12 @@
 
 The [UID reuse test](app-routing-lifecycle.md) reproduced a stale VPN requirement in a host model. Clear any temporary test policy before deleting its test app. Keep existing protections on daily apps.
 
+## What Android reports for this app
+
+The [optional Settings row](../../scripts/privacy/default-network/) shows **Current default network** on the app’s data usage page. This is separate from the configured access switches. A VPN default can coexist with a direct route for some destinations, and an app can be blocked even if a VPN is selected. A missing report leaves the route unknown. Android can report a blocked default, but absence of that signal cannot prove connectivity. No client name, addresses, network identifiers or connection history are shown.
+
+The combined build passed host checks. The live row still needs testing. Compare it to an independent synthetic app’s own default network report on inclusion, exclusion, loss and reconnection. Confirm the callback is released when the page closes. No VPN settings are changed by viewing the row.
+
 ## Available controls
 
 In App info → Wi-Fi & mobile data, inspect network access, cellular, Wi-Fi, VPN and background controls. Labels can vary. The frozen [Settings code](https://github.com/LineageOS/android_packages_apps_Settings/blob/252409ee930c9f002fe63f7abc339cb61897e63a/src/com/android/settings/datausage/AppDataUsage.java) maps the switches to UID restrictions. The background option alone only targets metered background traffic.
