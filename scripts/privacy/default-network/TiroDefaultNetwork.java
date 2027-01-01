@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Handler;
@@ -22,6 +23,7 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
     private Preference row;
     private Network current;
     private int label = R.string.tiro_default_unknown;
+    private int vpnLabel = R.string.tiro_default_vpn;
     private boolean blocked;
 
     private TiroDefaultNetwork(ConnectivityManager manager, Preference row) {
@@ -92,6 +94,7 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
         current = network;
         blocked = false;
         label = R.string.tiro_default_unknown;
+        vpnLabel = R.string.tiro_default_vpn;
         render();
     }
 
@@ -103,6 +106,23 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
         final boolean nonVpn = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN);
         label = vpn == nonVpn ? R.string.tiro_default_unknown
                 : vpn ? R.string.tiro_default_vpn : R.string.tiro_default_non_vpn;
+        if (label != R.string.tiro_default_vpn) vpnLabel = R.string.tiro_default_vpn;
+        render();
+    }
+
+    @Override
+    public void onLinkPropertiesChanged(Network network, LinkProperties links) {
+        if (row == null || !network.equals(current) || label == R.string.tiro_default_non_vpn) {
+            return;
+        }
+        // The platform helpers count only unicast /0 routes. Keep no addresses or link objects.
+        final boolean v4 = links.hasIpv4DefaultRoute();
+        final boolean v6 = links.hasIpv6DefaultRoute();
+        if (v4) {
+            vpnLabel = v6 ? R.string.tiro_default_vpn_both : R.string.tiro_default_vpn_ipv4;
+        } else {
+            vpnLabel = v6 ? R.string.tiro_default_vpn_ipv6 : R.string.tiro_default_vpn_neither;
+        }
         render();
     }
 
@@ -119,10 +139,12 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
         current = null;
         blocked = false;
         label = R.string.tiro_default_unknown;
+        vpnLabel = R.string.tiro_default_vpn;
         render();
     }
 
     private void render() {
-        row.setSummary(blocked ? R.string.tiro_default_blocked : label);
+        final int summary = label == R.string.tiro_default_vpn ? vpnLabel : label;
+        row.setSummary(blocked ? R.string.tiro_default_blocked : summary);
     }
 }

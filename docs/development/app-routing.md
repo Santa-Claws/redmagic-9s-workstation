@@ -8,6 +8,10 @@ The [UID reuse test](app-routing-lifecycle.md) reproduced a stale VPN requiremen
 
 The [optional Settings row](../../scripts/privacy/default-network/) shows **Current default network** on the app’s data usage page. This is separate from the configured access switches. A VPN default can coexist with a direct route for some destinations, and an app can be blocked even if a VPN is selected. A missing report leaves the route unknown. Android can report a blocked default, but absence of that signal cannot prove connectivity. No client name, addresses, network identifiers or connection history are shown.
 
+When Android identifies a VPN, the row reports unicast default routes for IPv4, IPv6, both or neither. It leaves the coverage unknown until Android supplies link properties. **Blocked** takes precedence. A default route can still have destination exceptions, and a VPN without a default route can carry specific destinations. The row reads no packet contents and sends no traffic.
+
+On the host, all 89 callback and eligibility checks passed. The rebuilt unsigned Settings APK passed comparisons against both the original routing build and the earlier default network build, adding four string names to the latter. The new row still needs an on-device test. The following result is from a separate app.
+
 The combined build passed host checks. The live row still needs testing. Compare it to an independent synthetic app’s own default network report on inclusion, exclusion, loss and reconnection. Confirm the callback is released when the page closes. No VPN settings are changed by viewing the row.
 
 On the RedMagic running LineageOS 23.2, [Route Check v2](../../modules/route-check/) reported VPN and unblocked on two foreground visits. The independent active-network samples agreed. Android’s VPN ranges included the test UID, and the UID had a zero policy mask. The reported VPN had **neither an IPv4 nor an IPv6 unicast default route**. This fits split routing. It does not establish where any individual packet went. The callback became inactive at Home. No active probes ran, no settings were changed, and the test app was removed.

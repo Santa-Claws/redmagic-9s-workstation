@@ -30,6 +30,39 @@ def check(ok, label):
         raise ValueError(label)
 
 
+def platform_methods(cm, filename, digest, names):
+    source = cm.with_name(filename).read_bytes()
+    check(sha256(source).hexdigest() == digest, "review " + filename)
+    text = source.decode()
+    methods = []
+    for name in names:
+        start = text.index(f"public boolean {name}() {{")
+        methods.append(text[start:text.index("\n    }", start) + 6])
+    return "\n".join(methods)
+
+
+def check_delta(v):
+    # Synthetic inventories exercise the new comparison mode without opening an APK.
+    row = v["ROW"] + v["KEY"] + '"tiro_vpn_settings"'
+    trees = ["manifest", "app", row, "nubia"]
+    before = (v["BASE"], trees)
+    names = v["STRINGS"]
+    archive = ({v["DEFINITION"]}, {v["DEFINITION"]}, {"classes.dex"})
+    v["compare_tables"](before, (names, trees), True)
+    v["compare_archives"](archive, archive, True)
+    for method, old, changed in [
+        ("compare_tables", before, (names | {"string/other"}, trees)),
+        ("compare_tables", before, (names - v["ROUTES"], trees)),
+        ("compare_tables", before, (names, ["changed", *trees[1:]])),
+        ("compare_archives", archive, (archive[0] | {b"extra"}, *archive[1:])),
+    ]:
+        try:
+            v[method](old, changed, True)
+        except ValueError:
+            continue
+        raise ValueError("accepted unexpected APK delta")
+
+
 def run(tree, tmp):
     for path, digest in PINS.items():
         check(sha256((tree / path).read_bytes()).hexdigest() == digest, "review " + path)
@@ -85,7 +118,10 @@ def run(tree, tmp):
     with ZipFile(aar) as archive:
         jar.write_bytes(archive.read("classes.jar"))
     names = sorted(n.attrib["name"] for n in ET.parse(out / own["STRINGS"]).iter("string") if n.text)
-    check(len(set(names)) == len(names) == 6, "string table")
+    verifier = runpy.run_path(str(HERE / "verify_apk.py"))
+    check_delta(verifier)
+    check(len(set(names)) == len(names) == 10 and
+          {"string/" + key for key in names} == verifier["STRINGS"], "string table")
     r = tmp / "R.java"
     r.write_text("package com.android.settings; public class R { public static class string {"
                  + "".join(f"public static final int {n}={i};" for i, n in enumerate(names, 1)) + "}}")
@@ -95,7 +131,14 @@ def run(tree, tmp):
                             "-d", tmp / "real", helper, r], cwd=tmp, check=True, timeout=30)
     src = helper.read_text()
     fixture = tmp / "Fixture.java"
-    fixture.write_text((HERE / "Fixture.java.in").read_text() + "\n" + src[src.index("final class TiroDefault"):])
+    model = (HERE / "Fixture.java.in").read_text()
+    model = model.replace("// ROUTE_METHODS", platform_methods(cm, "RouteInfo.java",
+        "b0af1a0789e86101376475616ebe1dae241e1c703d06a22f0ebe2be255992356",
+        ["isDefaultRoute", "isIPv4Default", "isIPv6Default"]))
+    model = model.replace("// LINK_METHODS", platform_methods(cm, "LinkProperties.java",
+        "cc5aaa979101d3d4c014bf0059e1ac3689c837f1e89e0b39c08c6b08715e8cb2",
+        ["hasIpv4DefaultRoute", "hasIpv6DefaultRoute"]))
+    fixture.write_text(model + "\n" + src[src.index("final class TiroDefault"):])
     subprocess.run(javac + ["-cp", tmp, "-d", tmp, fixture, r], cwd=tmp, check=True, timeout=30)
     subprocess.run(["java", "-cp", tmp, "Fixture"], cwd=tmp, check=True, timeout=15)
     print("Two layouts, four drift controls and pinned Android 36 module SDK compile passed")

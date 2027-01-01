@@ -69,10 +69,30 @@ class NetworkCapabilities {
     boolean hasTransport(int n) { Fixture.assertThat(n == TRANSPORT_VPN); return vpn; }
     boolean hasCapability(int n) { Fixture.assertThat(n == NET_CAPABILITY_NOT_VPN); return nonVpn; }
 }
+// Host-only route models. test.py inserts the five pinned platform method bodies.
+class Inet4Address {}
+class Inet6Address {}
+record Destination(Object getAddress, int getPrefixLength) {}
+class RouteInfo {
+    static final int RTN_UNICAST = 1, RTN_UNREACHABLE = 7, RTN_THROW = 9;
+    final Destination mDestination;
+    final int mType;
+    RouteInfo(Object family, int prefix, int type) {
+        mDestination = new Destination(family, prefix);
+        mType = type;
+    }
+    // ROUTE_METHODS
+}
+class LinkProperties {
+    final RouteInfo[] mRoutes;
+    LinkProperties(RouteInfo... routes) { mRoutes = routes; }
+    // LINK_METHODS
+}
 class ConnectivityManager {
     static class NetworkCallback {
         public void onAvailable(Network network) {}
         public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {}
+        public void onLinkPropertiesChanged(Network network, LinkProperties links) {}
         public void onBlockedStatusChanged(Network network, boolean blocked) {}
         public void onLost(Network network) {}
     }
@@ -132,6 +152,15 @@ public class Fixture {
         denied(c -> c.pm.permission = -1);
         denied(c -> c.cm = null);
         Network first = new Network(1), next = new Network(2);
+        var v4 = new Inet4Address();
+        var v6 = new Inet6Address();
+        var default4 = new RouteInfo(v4, 0, RouteInfo.RTN_UNICAST);
+        var default6 = new RouteInfo(v6, 0, RouteInfo.RTN_UNICAST);
+        var both = new LinkProperties(default4, default6);
+        var partial = new LinkProperties(new RouteInfo(v4, 1, RouteInfo.RTN_UNICAST),
+                new RouteInfo(v6, 64, RouteInfo.RTN_UNICAST),
+                new RouteInfo(v4, 0, RouteInfo.RTN_THROW),
+                new RouteInfo(v6, 0, RouteInfo.RTN_UNREACHABLE));
         var vpn = new NetworkCapabilities(true, false);
         var direct = new NetworkCapabilities(false, true);
         for (int e = 1; e <= 3; e++) {
@@ -141,6 +170,7 @@ public class Fixture {
             result(TiroDefaultNetwork.start(c, p, 12345, "test") == null && c.cm.calls == 1);
             c.cm.last.onAvailable(first);
             c.cm.last.onCapabilitiesChanged(first, vpn);
+            c.cm.last.onLinkPropertiesChanged(first, both);
             result(p.visible && p.text == R.string.tiro_default_unavailable);
         }
 
@@ -155,12 +185,33 @@ public class Fixture {
             t.onAvailable(first);
             t.onCapabilitiesChanged(new Network(1), vpn);
             result(p.text == R.string.tiro_default_vpn);
+            t.onLinkPropertiesChanged(first, new LinkProperties());
+            result(p.text == R.string.tiro_default_vpn_neither);
+            t.onLinkPropertiesChanged(first, partial);
+            result(p.text == R.string.tiro_default_vpn_neither);
+            t.onLinkPropertiesChanged(first, new LinkProperties(default6, default6,
+                    new RouteInfo(v4, 0, RouteInfo.RTN_UNREACHABLE)));
+            result(p.text == R.string.tiro_default_vpn_ipv6);
+            t.onLinkPropertiesChanged(first, new LinkProperties(default4,
+                    new RouteInfo(v6, 0, RouteInfo.RTN_THROW)));
+            result(p.text == R.string.tiro_default_vpn_ipv4);
+            t.onLinkPropertiesChanged(new Network(1), both);
+            result(p.text == R.string.tiro_default_vpn_both);
+            t.onBlockedStatusChanged(first, true);
+            t.onLinkPropertiesChanged(first, partial);
+            result(p.text == R.string.tiro_default_blocked);
+            t.onBlockedStatusChanged(first, false);
+            result(p.text == R.string.tiro_default_vpn_neither);
             t.onBlockedStatusChanged(first, true);
             result(p.text == R.string.tiro_default_blocked);
             t.onCapabilitiesChanged(first, direct);
             result(p.text == R.string.tiro_default_blocked);
             t.onBlockedStatusChanged(first, false);
             result(p.text == R.string.tiro_default_non_vpn);
+            t.onLinkPropertiesChanged(first, both);
+            result(p.text == R.string.tiro_default_non_vpn);
+            t.onCapabilitiesChanged(first, vpn);
+            result(p.text == R.string.tiro_default_vpn);
             for (boolean bit : new boolean[]{true, false}) {
                 t.onCapabilitiesChanged(first, new NetworkCapabilities(bit, bit));
                 result(p.text == R.string.tiro_default_unknown);
@@ -168,23 +219,43 @@ public class Fixture {
             t.onBlockedStatusChanged(first, true);
             t.onAvailable(next);
             result(p.text == R.string.tiro_default_unknown);
+            t.onLinkPropertiesChanged(first, both);
+            t.onCapabilitiesChanged(next, vpn);
+            result(p.text == R.string.tiro_default_vpn);
+            t.onLinkPropertiesChanged(next, both);
+            t.onLinkPropertiesChanged(first, partial);
+            result(p.text == R.string.tiro_default_vpn_both);
+            t.onCapabilitiesChanged(next, new NetworkCapabilities(true, true));
+            result(p.text == R.string.tiro_default_unknown);
+            t.onCapabilitiesChanged(next, vpn);
+            result(p.text == R.string.tiro_default_vpn);
             t.onCapabilitiesChanged(next, direct);
             t.onCapabilitiesChanged(first, vpn);
             t.onBlockedStatusChanged(first, true);
             t.onLost(first);
             result(p.text == R.string.tiro_default_non_vpn);
             t.onLost(next);
+            t.onLinkPropertiesChanged(next, both);
             t.onCapabilitiesChanged(next, vpn);
             result(p.text == R.string.tiro_default_unknown);
+            t.onAvailable(next);
+            t.onLinkPropertiesChanged(next, both);
+            result(p.text == R.string.tiro_default_unknown);
+            t.onCapabilitiesChanged(next, vpn);
+            result(p.text == R.string.tiro_default_vpn_both);
+            t.onAvailable(next);
+            t.onCapabilitiesChanged(next, vpn);
+            result(p.text == R.string.tiro_default_vpn);
             t.stop();
             t.stop();
             result(c.cm.stops == 1 && !p.visible && p.text == null);
             t.onAvailable(first);
             t.onCapabilitiesChanged(first, vpn);
             t.onBlockedStatusChanged(first, true);
+            t.onLinkPropertiesChanged(first, both);
             t.onLost(first);
             result(!p.visible && p.text == null);
         }
-        System.out.println(cases + " default network eligibility, handoff and cleanup cases passed");
+        System.out.println(cases + " default network eligibility, route, handoff and cleanup cases passed");
     }
 }

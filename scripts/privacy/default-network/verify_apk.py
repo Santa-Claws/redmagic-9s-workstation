@@ -1,4 +1,4 @@
-"""Compare the full Owner, Tailscale and default network build to the routing update."""
+"""Compare the full Owner, Tailscale and default network build to a routing or default network update."""
 import argparse
 from hashlib import sha256
 from pathlib import Path
@@ -12,8 +12,10 @@ LINK = runpy.run_path(str(HERE.parent / "tailscale-link/verify_apk.py"))
 OWNER = LINK["OWNER"]
 check = OWNER["check"]
 DEFINITION = b"Lcom/android/settings/datausage/TiroDefaultNetwork;"
-STRINGS = {"string/tiro_default_" + k for k in
+BASE = {"string/tiro_default_" + k for k in
            ("title", "unknown", "unavailable", "vpn", "non_vpn", "blocked")}
+ROUTES = {"string/tiro_default_vpn_" + k for k in ("ipv4", "ipv6", "both", "neither")}
+STRINGS = BASE | ROUTES
 A, S, KEY = (LINK[k] for k in ("ANDROID", "SETTINGS", "KEY"))
 ROW = (
     '            E: Preference\n'
@@ -26,23 +28,33 @@ ROW = (
 )
 
 
-def compare_tables(old, new):
-    before, _ = old
+def compare_tables(old, new, previous_default=False):
+    before, trees = old
     after, (manifest, app, usage, nubia) = new
     names = [item.attrib["name"] for item in ET.parse(HERE / "tiro_default_network.xml").getroot()]
     check(len(names) == len(STRINGS) and {"string/" + key for key in names} == STRINGS
-          and before.isdisjoint(STRINGS) and STRINGS <= after, "default network names")
+          and STRINGS <= after, "default network names")
     check(usage.count(ROW) == 1, "unexpected default network preference attributes")
     keys = re.findall(re.escape(KEY) + r'"([^"]+)"', usage)
     check(keys.count("tiro_default_network") == keys.count("tiro_vpn_settings") == 1
           and keys.index("tiro_vpn_settings") == keys.index("tiro_default_network") + 1,
           "unexpected default network row order")
+    if previous_default:
+        check(BASE <= before and before.isdisjoint(ROUTES) and after == before | ROUTES,
+              "unexpected route string delta")
+        check(trees == new[1], "manifest or layouts changed")
+        return
+    check(before.isdisjoint(STRINGS), "wrong routing baseline")
     LINK["compare_tables"](old, (after - STRINGS, (manifest, app, usage.replace(ROW, ""), nubia)))
 
 
-def compare_archives(old, new):
-    refs, declared, _ = old
+def compare_archives(old, new, previous_default=False):
+    refs, declared, payload = old
     refs2, declared2, payload2 = new
+    if previous_default:
+        check(DEFINITION in refs & declared and refs == refs2 and declared == declared2
+              and payload == payload2, "unexpected DEX types, definitions or ZIP inventory")
+        return
     check(DEFINITION not in refs | declared and DEFINITION in declared2 & refs2,
           "unexpected default network definition")
     LINK["compare_archives"](old, (refs2 - {DEFINITION}, declared2 - {DEFINITION}, payload2))
@@ -54,14 +66,18 @@ def main():
     parser.add_argument("previous", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--tools", type=Path, required=True)
+    parser.add_argument("--previous-default", action="store_true",
+                        help="baseline already contains the original default network row")
     args = parser.parse_args()
     files = (args.previous, args.candidate)
     for apk in files:
         subprocess.run([args.tools / "zipalign", "-c", "-p", "4", apk], check=True, timeout=60)
         print("APK SHA-256", sha256(apk.read_bytes()).hexdigest(), flush=True)
-    compare_archives(*(OWNER["archive"](apk) for apk in files))
-    compare_tables(*(OWNER["dump"](args.tools / "aapt2", apk) for apk in files))
-    print("PASS manifest, ZIP, alignment, 24 string names, 5 rows, VPN and Nubia checks")
+    compare_archives(*(OWNER["archive"](apk) for apk in files), previous_default=args.previous_default)
+    compare_tables(*(OWNER["dump"](args.tools / "aapt2", apk) for apk in files),
+                   previous_default=args.previous_default)
+    delta = "4 string names, unchanged rows" if args.previous_default else "28 string names, 5 rows"
+    print("PASS manifest, ZIP, alignment, VPN and Nubia checks,", delta)
     print("Verify signatures separately. Runtime behavior requires a device.")
 
 
