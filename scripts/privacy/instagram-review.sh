@@ -30,6 +30,101 @@ if ! printf '%s\n' "$packages" | grep -Fxq "package:$app"; then
     exit 0
 fi
 
+# Keep the current base path and version on-device. Do not reuse the UID of
+# an earlier installation, or claim that one package owns a shared UID.
+identity() {
+    row=$(cmd package list packages --user 0 -3 -U -f --show-versioncode "$app" </dev/null 2>/dev/null) || return 1
+    case "$row" in
+        "package:/data/app/"*"/base.apk=$app versionCode:"*" uid:1"[0-9][0-9][0-9][0-9]) ;;
+        *) return 1 ;;
+    esac
+    id=${row##*:}
+    version=${row##* versionCode:}
+    version=${version% uid:*}
+    case "$version" in ''|*[!0-9]*) return 1 ;; esac
+    owners=$(cmd package list packages --user 0 --uid "$id" -U -f --show-versioncode </dev/null 2>/dev/null) || return 1
+    [ "$owners" = "$row" ] || return 1
+    printf '%s\n' "$row"
+}
+
+# Same strict UID section parser as routing-trial/sample.sh.
+policy() {
+    state=before
+    seen=no
+    mask=0
+    while IFS= read -r line; do
+        case "$line" in
+            'Policy for UIDs:')
+                [ "$state" = before ] || return 1
+                state=rows ;;
+            'Status for all known UIDs:')
+                [ "$state" = rows ] || [ "$state" = after ] || return 1
+                state=end ;;
+            *)
+                if [ "$state" = after ]; then
+                    case "$line" in *' policy='*) return 1 ;; esac
+                fi
+                [ "$state" = rows ] || continue
+                case "$line" in
+                    ''|'Power save whitelist (except idle) app ids:'|'Power save whitelist app ids:'|\
+                    'App idle whitelist app ids:'|'Default restrict background allowlist uids:'|\
+                    'Default restrict background allowlist uids revoked by users:'|\
+                    'Low Power Standby allowlist uids:') state=after ;;
+                    '  UID='*' policy='*' ('*')')
+                        item=${line#'  UID='}
+                        key=${item%% *}
+                        tail=${item#* policy=}
+                        number=${tail%% *}
+                        case "$key" in ''|0?*|*[!0-9]*) return 1 ;; esac
+                        case "$number" in ''|0?*|*[!0-9]*) return 1 ;; esac
+                        [ "$item" = "$key policy=$tail" ] || return 1
+                        [ "$key" = "$id" ] || continue
+                        [ "$seen" = no ] || return 1
+                        seen=yes
+                        mask=$number ;;
+                    *) return 1 ;;
+                esac ;;
+        esac
+    done
+    [ "$state" = end ] || return 1
+    printf '%s\n' "$mask"
+}
+
+read_mask() {
+    dumpsys netpolicy </dev/null 2>/dev/null |
+        sed -n '/^Policy for UIDs:$/,/^Status for all known UIDs:$/p' | policy
+}
+
+network_report() {
+    echo 'Current installation — Lineage data restrictions'
+    # Accept only this release's five low/high settings plus the metered allow bit.
+    case "$1" in ''|*[!0-9]*|???????*) return 1 ;; esac
+    [ "$(($1 & ~0x78005))" = 0 ] && [ "$(($1 & 5))" != 5 ] || return 1
+    if [ "$(($1 & 0x40000))" != 0 ]; then
+        echo 'All networks blocked by the master setting.'
+    else
+        if [ "$(($1 & 0x38000))" = 0 ]; then
+            echo 'No Wi-Fi, mobile data or VPN denial in the app policy.'
+        fi
+        if [ "$(($1 & 0x8000))" != 0 ]; then echo 'Wi-Fi denied.'; fi
+        if [ "$(($1 & 0x10000))" != 0 ]; then echo 'Mobile data denied.'; fi
+        if [ "$(($1 & 0x20000))" != 0 ]; then
+            echo 'VPN data denied. This does not select a direct route.'
+        elif [ "$(($1 & 0x18000))" = 98304 ]; then
+            echo 'VPN required by this policy. Check tunnel coverage and the VPN app list.'
+        fi
+    fi
+    case "$(($1 & 5))" in
+        1) echo 'Background data restricted on metered networks.' ;;
+        4) echo 'Allowed to use metered background data under Data Saver.' ;;
+    esac
+    echo 'Settings alone cannot verify routing, existing connections or LAN isolation.'
+}
+
+initial=$(identity) || fail 'Cannot identify a unique Instagram installation in Owner.'
+id=${initial##*:}
+first=$(read_mask) || first=unknown
+
 # Restrict the parser to one package, one installed user and its runtime section.
 # The indentation follows Lineage 23.2 Settings.dumpRuntimePermissionsLPr.
 runtime_grants() {
@@ -71,6 +166,16 @@ runtime_grants() {
 
 report=$(dumpsys package "$app" 2>/dev/null | runtime_grants) ||
     fail 'Cannot identify Owner runtime grants. Check App info manually.'
+ops=$(cmd appops get --user 0 "$app" MANAGE_EXTERNAL_STORAGE 2>/dev/null) || ops=
+second=$(read_mask) || second=unknown
+guard
+final=$(identity) || fail 'Instagram identity unavailable. Repeat the review.'
+[ "$final" = "$initial" ] || fail 'Instagram installation changed. Repeat the review.'
+if [ "$first" != "$second" ]; then
+    echo 'Network policy changed during review. Check Data usage again.'
+elif ! network_report "$second"; then
+    echo 'Network restrictions unknown. Check Data usage in App info.'
+fi
 echo 'Instagram in Owner — runtime grants'
 echo 'Unlisted permissions are unknown. Verify media selection and duration in Settings.'
 [ -z "$report" ] || printf '%s\n' "$report"
@@ -83,13 +188,14 @@ case "$report" in
         echo 'Changing the access mode can take effect even if you cancel the picker.' ;;
 esac
 # AppOps can include timestamps, attribution tags and UID overrides. Suppress raw output.
-ops=$(cmd appops get --user 0 "$app" MANAGE_EXTERNAL_STORAGE 2>/dev/null) || ops=
 case "$ops" in
     *'MANAGE_EXTERNAL_STORAGE: allow'*) echo 'All-files access allowed by AppOps. Review in Settings.' ;;
     *) echo 'All-files access unconfirmed. Check Special app access.' ;;
 esac
 if [ "${1-}" = open ]; then
     guard
+    final=$(identity) || fail 'Review this installation again before opening App info.'
+    [ "$final" = "$initial" ] || fail 'Instagram changed before launch. Repeat the review.'
     result=$(am start -W --user 0 -a android.settings.APPLICATION_DETAILS_SETTINGS \
         -p com.android.settings -d "package:$app" </dev/null 2>&1) ||
         fail 'Could not open App info'

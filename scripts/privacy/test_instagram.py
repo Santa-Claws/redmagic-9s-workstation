@@ -6,6 +6,15 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).with_name("instagram-review.sh")
+ROW = "package:/data/app/hidden/path/base.apk=com.instagram.android versionCode:17 uid:12345"
+
+
+def policy(mask):
+    return ("hidden-header\nPolicy for UIDs:\n  UID=11222 policy=1 (hidden)\n" +
+            ("" if mask is None else f"  UID=12345 policy={mask} (hidden)\n") +
+            "Status for all known UIDs:\nhidden-footer\n")
+
+
 DUMP = """Packages:
   Package [com.instagram.android] (hidden-id):
     install permissions:
@@ -31,6 +40,14 @@ case "${0##*/} $*" in
     'am get-current-user') echo "$OWNER" ;;
     'pm list packages --user 0 android') echo package:android ;;
     'pm list packages --user 0 com.instagram.android') printf %s "$PACKAGES" ;;
+    'cmd package list packages --user 0 -3 -U -f --show-versioncode com.instagram.android')
+        if [ -e "$CALLS.uid" ]; then echo "$LATER"; else echo "$ROW"; fi ;;
+    'cmd package list packages --user 0 --uid 1234'[56]' -U -f --show-versioncode')
+        if [ -e "$CALLS.uid" ]; then echo "$LATER"; else echo "$OWNERS"; fi
+        : > "$CALLS.uid" ;;
+    'dumpsys netpolicy')
+        if [ -e "$CALLS.net" ]; then echo "$NET2"; else echo "$NET"; fi
+        : > "$CALLS.net" ;;
     'dumpsys package com.instagram.android') printf %s "$DUMP" ;;
     'cmd appops get --user 0 com.instagram.android MANAGE_EXTERNAL_STORAGE')
         echo "MANAGE_EXTERNAL_STORAGE: allow; time=hidden-time" ;;
@@ -53,12 +70,17 @@ class Review(unittest.TestCase):
             env = dict(PATH=temp + os.pathsep + os.defpath, CALLS=str(calls),
                        DEVICE="NX769J", ROM="23.2-test-tiro", SELINUX="Enforcing",
                        OWNER="0", PACKAGES="package:com.instagram.android",
+                       ROW=ROW, LATER=ROW, OWNERS=ROW, NET=policy(None), NET2=policy(None),
                        DUMP=DUMP, LAUNCH="Status: ok")
             env.update(kwargs)
+            env.setdefault("LC_ALL", "C")
+            if "NET2" not in kwargs:
+                env["NET2"] = env["NET"]
             proc = subprocess.run(["sh", "-s", *args], input=SCRIPT.read_text(), env=env,
                                   capture_output=True, text=True, timeout=5)
             self.assertEqual(proc.returncode == 0, success, proc)
             self.assertNotIn("hidden", proc.stdout + proc.stderr)
+            self.assertNotIn("12345", proc.stdout + proc.stderr)
             self.assertNotIn("unexpected", calls.read_text())
             self.assertEqual("am start" in calls.read_text(),
                              bool(args) and (success and "Opened App info" in proc.stdout
@@ -86,6 +108,50 @@ class Review(unittest.TestCase):
         for dump in (DUMP.replace(selected, selected.replace("true", "false")),
                      DUMP.replace(selected, "POST_NOTIFICATIONS: granted=true")):
             self.assertNotIn("pencil", self.simulate(DUMP=dump))
+
+    def test_parser_alignment(self):
+        reference = (SCRIPT.parent / "routing-trial/sample.sh").read_text()
+        parser = reference[reference.index("policy() {"):reference.index("\n\ncheck\ninitial=")]
+        self.assertIn(parser, SCRIPT.read_text())
+
+    def test_masks(self):
+        wifi, mobile, vpn, block = 32768, 65536, 131072, 262144
+        for combination in range(16):
+            for background in (0, 1, 4):
+                bits = combination * wifi
+                out = self.simulate(NET=policy(bits + background))
+                self.assertEqual("master setting" in out, bool(bits & block))
+                self.assertEqual("Wi-Fi denied" in out, bool(bits & wifi and not bits & block))
+                self.assertEqual("Mobile data denied" in out, bool(bits & mobile and not bits & block))
+                self.assertEqual("VPN data denied" in out, bool(bits & vpn and not bits & block))
+                self.assertEqual("VPN required" in out, bits == wifi + mobile)
+                self.assertEqual("no wi-fi" in out.lower(), bits == 0)
+                self.assertEqual("Background data restricted" in out, background == 1)
+                self.assertEqual("under Data Saver" in out, background == 4)
+                self.assertIn("cannot verify routing", out)
+
+    def test_reinstallation_or_ambiguous_owner(self):
+        for override in (dict(LATER=ROW.replace("17 ", "18 ")),
+                         dict(LATER=ROW.replace("hidden/", "hidden-new/")),
+                         dict(LATER=ROW.replace("12345", "12346")),
+                         dict(OWNERS=ROW + "\nhidden"), dict(OWNERS=""),
+                         dict(ROW=ROW.replace("12345", "999")),
+                         dict(ROW=ROW.replace("android ", "android2 ")),
+                         dict(ROW=ROW.replace("17 ", "NaN "))):
+            self.assertEqual(self.simulate("open", success=False, **override), "")
+
+    def test_missing_or_ambiguous_policy(self):
+        self.assertIn("No Wi-Fi", self.simulate())
+        for net in ("hidden-error", policy(5), policy(8), policy(131072).split("Status")[0],
+                    policy(-2), policy("01"), policy("1+2"), policy("9" * 50),
+                    policy(32768).replace("11222", "12345"), policy(4) * 2):
+            out = self.simulate(NET=net)
+            self.assertIn("restrictions unknown", out)
+            self.assertNotIn("No Wi-Fi", out)
+            self.assertIn("READ_CONTACTS  denied", out)
+        out = self.simulate(NET=policy(None), NET2=policy(262144))
+        self.assertIn("policy changed", out)
+        self.assertNotIn("master setting", out)
 
     def test_explicit_launch(self):
         self.assertIn("Opened App info", self.simulate("open"))
