@@ -1,0 +1,51 @@
+        // A result has metadata but no value on the client before its first movement.
+        // The three malformed queries above leave this exact scope pending.
+        try (var held = query(ROW, ONE, null)) {
+            header(held, 1);
+            send(REVOKE, null, 0, 0);
+            denied(ROW, ONE, null);
+            blocked(held);
+            send(CHECK, null, 1, 4);
+        }
+
+
+        for (String name : new String[]{"beforeFill", "duringFill", "changedSelection", "renewed",
+                "expiredLate", "sharedLate", "movedLate"}) {
+            send(RESET, name, 0, 0);
+            try (var held = query(ROW, ONE, null)) {
+                header(held, 1);
+                if ("renewed".equals(name)) send(INVALIDATE, null, 0, 0);
+                blocked(held);
+                send(CHECK, null, 1, switch (name) {
+                    case "renewed", "expiredLate", "sharedLate", "movedLate" -> 2;
+                    case "duringFill" -> 4;
+                    default -> 3;
+                });
+            }
+        }
+
+
+        send(RESET, "initial", 0, 0);
+        try (var delivered = query(ROW, ONE, null)) {
+            header(delivered, 1);
+            value(delivered);
+            send(INVALIDATE, null, 0, 0);
+            // A delivered remote window can still be read without IPC.
+            require(VALUE.equals(delivered.getWindow().getString(0, 0)));
+            require(!delivered.requery());
+            send(CHECK, null, 1, 4);
+        }
+        System.out.println("CONTACT-ART revoked fresh=denied held=denied requery=denied\n"
+                + "CONTACT-ART late checks=7\nCONTACT-ART delivered=retained");
+    }
+
+    private static void blocked(BulkCursorToCursorAdaptor held) {
+        for (int i = 0; i < 2; ++i) {
+            try {
+                held.moveToFirst();
+                throw new AssertionError("late read accepted");
+            } catch (SecurityException expected) {
+                require(held.getWindow() == null);
+            }
+        }
+        require(!held.requery());

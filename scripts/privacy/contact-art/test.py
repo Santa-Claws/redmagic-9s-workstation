@@ -115,7 +115,7 @@ def pack(work):
     path.write_text(edit(text, "props = {", "props = {\n        'servicemanager.ready': 'true',"))
 
 
-def verify(lines):
+def verify(lines, deferred=False):
     markers = ["ART-SMOKE init", "ART-SMOKE exec", "ART-SMOKE exec",
                "CONTACT-ART provider uid=10000 sdk=36",
                "CONTACT-ART reader uid=10001 remote=IContentProvider",
@@ -123,6 +123,9 @@ def verify(lines):
                "CONTACT-ART rejected=9",
                "CONTACT-ART revoked fresh=denied held=original requery=original",
                "ART-SMOKE child-ok"]
+    if deferred:
+        markers[-2:-1] = ["CONTACT-ART revoked fresh=denied held=denied requery=denied",
+                          "CONTACT-ART late checks=7", "CONTACT-ART delivered=retained"]
     require([s for s in lines if s.startswith(("ART-SMOKE", "CONTACT-ART"))] == markers,
             "unexpected guest results")
     require(not any(x in line for line in lines for x in
@@ -130,8 +133,13 @@ def verify(lines):
     print(*markers, sep="\n")
 
 
-def run(frozen, out, scopes, work):
+def run(frozen, out, scopes, work, deferred):
     sources(frozen, scopes, work)
+    dex = "4518a994f31b334c936c0a6c4344ae7b0b61a4234fb42c5ab9eae95c17581920"
+    if deferred:
+        preview = run_path(str(HERE / "deferred.py"))
+        preview["patch"](frozen, work, edit, reviewed)
+        dex = preview["DEX"]
     framework = reviewed(out / "soong/.intermediates/frameworks/base/framework-minus-apex/android_common/combined/framework.jar",
                          "91ae1932bcec845c8d2548c41a7ff56282acb1560b5406dcc81d50e551fdc1f4")
     libcore = reviewed(out / "soong/.intermediates/libcore/core-libart/android_common_apex31/combined/core-libart.jar",
@@ -158,7 +166,8 @@ def run(frozen, out, scopes, work):
             *sorted(work.glob("*.java")))
     execute("java", "-Xmx512m", "-cp", d8, "com.android.tools.r8.D8", "--release", "--min-api", "36",
             "--lib", sdk, "--classpath", framework, "--classpath", libcore, "--output", ".", *sorted(work.rglob("*.class")))
-    reviewed(work / "classes.dex", "4518a994f31b334c936c0a6c4344ae7b0b61a4234fb42c5ab9eae95c17581920")
+    print("Built DEX", sha256((work / "classes.dex").read_bytes()).hexdigest())
+    reviewed(work / "classes.dex", dex)
     with ZipFile(work / "fixture.jar", "x") as jar:
         info = ZipInfo("classes.dex")
         info.extra = b"\xfe\xca\x03\x00\x00\x00\x00"
@@ -176,13 +185,21 @@ def run(frozen, out, scopes, work):
                 "-initrd", "ramfs", "-append", "console=ttyAMA0 panic=1 quiet",
                 "-nodefaults", "-no-user-config", "-nic", "none", "-display", "none",
                 "-serial", "stdio", "-monitor", "none", "-no-reboot", output=log)
-    verify((work / "console.log").read_text(errors="replace").splitlines())
+    lines = (work / "console.log").read_text(errors="replace").splitlines()
+    try:
+        verify(lines, deferred)
+    except ValueError:
+        for line in lines:
+            if line.startswith(("CONTACT-ART ", "ART-SMOKE", "java.", "android.", "\tat ")):
+                print(line[:150])
+        raise
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("frozen", "out", "scopes", "scratch"):
         parser.add_argument(arg, type=Path)
+    parser.add_argument("--deferred", action="store_true", help="compare the guarded remote window")
     args = parser.parse_args()
     os.umask(0o077)
     s = args.scratch.lstat()
@@ -194,4 +211,4 @@ if __name__ == "__main__":
     if any(scratch.is_relative_to(path) for path in [*paths, HERE.parents[2]]):
         parser.error("scratch must be outside inputs and public repo")
     with tempfile.TemporaryDirectory(dir=scratch) as temp:
-        run(*paths, Path(temp))
+        run(*paths, Path(temp), args.deferred)

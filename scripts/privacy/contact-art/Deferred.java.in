@@ -1,0 +1,60 @@
+    // No live grant issuer. In this test an ordered invalidation signal is optional.
+    private final java.util.concurrent.atomic.AtomicReference<Object> generation =
+            new java.util.concurrent.atomic.AtomicReference<>(new Object());
+
+    void invalidateFixture() {
+        generation.set(new Object());
+    }
+
+    // Only a null placeholder goes into MatrixCursor. The query recipient must be
+    // remote. A local caller can only read the placeholder.
+    private final class Deferred extends MatrixCursor {
+        private Snapshot pendingValue;
+        private final Object issuedAt;
+
+        Deferred(Snapshot selected, Object issuedAt) {
+            super(new String[]{"data1"}, 1);
+            pendingValue = selected;
+            this.issuedAt = issuedAt;
+        }
+
+        @Override
+        public boolean requery() {
+            return false;
+        }
+
+        @Override
+        public void close() {
+            pendingValue = null;
+            super.close();
+        }
+
+        private void verifyWindow(Snapshot selected) {
+            if (generation.get() != issuedAt) throw new SecurityException();
+            // A later IBulkCursor call has a Binder UID, not a query attribution.
+            // Repeat the UID, sole-package, shared UID, expiry and scope checks.
+            verifySelection(selected, selected.pkg);
+            if (generation.get() != issuedAt) throw new SecurityException();
+        }
+
+        @Override
+        public synchronized void fillWindow(int position, android.database.CursorWindow window) {
+            Snapshot selected = pendingValue;
+            pendingValue = null;
+            if (selected == null || position != 0 || getCount() != 1 || isClosed()) {
+                throw new SecurityException();
+            }
+            boolean success = false;
+            try {
+                window.clear();
+                verifyWindow(selected);
+                window.setStartPosition(0);
+                if (!window.setNumColumns(1) || !window.allocRow()
+                        || !window.putString(selected.value, 0, 0)) throw new SecurityException();
+                verifyWindow(selected);
+                success = true;
+            } finally {
+                if (!success) window.clear();
+            }
+        }
+    }

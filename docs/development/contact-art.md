@@ -23,3 +23,17 @@ The [fixture](../../scripts/privacy/contact-art/) starts two Android 16 ARM64 AR
 The cursor contains the fixed selection after a database match. Android's CursorToBulkCursorAdaptor can fill a window later. It does not rerun the scope checks in the provider's query method. Revocation cannot recall text or a window already delivered to a recipient. Any additional checks before delivery must also handle the lack of an active ContentProvider calling-package context on later cursor requests.
 
 The fixture replaces ContactsProvider2 startup, package and AppOps lookup, selection issuance and account management. It cannot establish Android-wide permission enforcement, process recovery, concurrency or daily use. For ordinary sharing, prefer [selecting one field as text](contact-value.md).
+
+## Delaying the first value
+
+An optional second build changes only the synthetic provider and test client. Run the same command with the extra flag.
+
+```sh
+python3 -IB scripts/privacy/contact-art/test.py --deferred "$FROZEN" "$STOCK_OUT" "$SCOPES" "$SCRATCH"
+```
+
+The [delayed cursor](../../scripts/privacy/contact-art/Deferred.java.in) keeps a null placeholder in the local row. The caller can see the column name and row count immediately. The service releases the value at most once, checking the caller and selection before and after filling the remote window. A later cursor request has a Binder UID but lacks the original query attribution. The fixture checks the original package against the UID and rejects a shared UID. It refuses requery and drops its pending reference on close or the first fill attempt.
+
+Four consecutive runs of the final fixture passed the original row and query cases. After revocation a new query and both attempts at the first window failed. Seven further checks rejected revocation just before or during the copy, a changed selection, a simulated revoke and regrant, expiry, a new shared UID and a changed package UID. After successful delivery, the original window remained readable even after revocation.
+
+The renewal check depends on a test-only ordered invalidation signal. There is no real issuer or durable generation binding yet. The last check and delivery are separate, and a process can always keep a copy. This does not solve concurrent revocation, exact recreation of an identical row, delegation of a window already received or hiding the match count. Nothing here enables an Android permission or installs a provider.
