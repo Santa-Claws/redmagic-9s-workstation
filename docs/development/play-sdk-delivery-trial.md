@@ -63,3 +63,5 @@ Remove **only** the two disposable identities installed by this run. Skip any pa
 adb uninstall --user 0 "$h"
 adb uninstall --user 0 "$r"
 ```
+
+[The follow-up trial](play-sdk-delivery-live.md) keeps the same reader process alive and replaces the holder during an authenticated read.
