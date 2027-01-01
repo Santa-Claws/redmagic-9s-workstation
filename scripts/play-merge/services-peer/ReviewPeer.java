@@ -112,6 +112,8 @@ final class ReviewPeer implements ReviewSession.Checks {
         String local = OwnerCaller.snapshot(ctx, process);
         try {
             PackageManager pm = ctx.getPackageManager();
+            // Public API 36 asks the system directly. A cached PackageInfo alone can be stale.
+            require(!pm.isPackageStopped(SERVER));
             int server = pm.getPackageUid(SERVER, 0);
             int holder = pm.getPackageUid(HOLDER, 0);
             require(server != holder);
@@ -119,8 +121,9 @@ final class ReviewPeer implements ReviewSession.Checks {
                 require(uid != Process.myUid() && uid >= Process.FIRST_APPLICATION_UID
                         && uid <= Process.LAST_APPLICATION_UID && Process.isApplicationUid(uid));
             }
-            return hash((local + inspect(pm, true, server) + inspect(pm, false, holder))
-                    .getBytes(StandardCharsets.UTF_8));
+            String state = local + inspect(pm, true, server) + inspect(pm, false, holder);
+            require(!pm.isPackageStopped(SERVER));
+            return hash(state.getBytes(StandardCharsets.UTF_8));
         } catch (Exception unavailable) {
             throw new SecurityException();
         }

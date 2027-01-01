@@ -57,7 +57,13 @@ public class PeerTest {
     static class Fake {
         PackageInfo server, holder;
         ServiceInfo service, resolved;
-        boolean shared, instant;
+        boolean shared, instant, hidden;
+        int stopAt, probes;
+        boolean isPackageStopped(String name) throws PackageManager.NameNotFoundException {
+            assertEquals(SERVER, name);
+            if (hidden) throw new PackageManager.NameNotFoundException();
+            return ++probes == stopAt;
+        }
         Fake() throws Exception {
             int uid = Process.myUid() == 13370 || Process.myUid() == 13371 ? 13372 : 13370;
             server = info(SERVER, uid);
@@ -141,6 +147,15 @@ public class PeerTest {
         deny(f -> f.server.applicationInfo.flags |= ApplicationInfo.FLAG_STOPPED);
         deny(f -> f.server.applicationInfo.enabled = false);
         deny(f -> f.server.setLongVersionCode((1L << 32) + 1011));
+    }
+
+    @Test public void refusesStoppedServiceEvenWithCachedMetadata() throws Exception {
+        deny(f -> f.hidden = true);
+        deny(f -> f.stopAt = 1);
+        deny(f -> f.stopAt = 2);
+        pm = new Fake();
+        generation();
+        assertEquals(2, pm.probes);
     }
 
     @Test public void identityOrConfigMismatch() throws Exception {

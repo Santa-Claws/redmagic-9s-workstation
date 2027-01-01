@@ -59,7 +59,7 @@ def manifest(client, known):
 
 def session_client(src, own):
     code = pin(HERE.parent / "services-session/ReviewSession.java",
-               "26b7b0ba3dd42a2f31abeb9718d128b8a9cd58757aee649e77823167ad1be5b7").read_text()
+               "aea9ec3a1bfc38ca07bffab6cdb2408c41b35a0c7e813b2e085dee8e78860e5f").read_text()
     wire.write(src / "ReviewSession.java", change(code,
         (wire.SIDE["caller"], own), ("com.google.android.gms", CLIENT),
         ("com.android.vending", CLIENT + ".unused"),
@@ -158,7 +158,8 @@ def verify_tree(tree, client, known):
               "failed manifest negative control")
 
 
-def build(frozen, stock, donor, tmp, session=False):
+def build(frozen, stock, donor, tmp, session=False, admission=False):
+    session = session or admission
     pre = frozen / "prebuilts"
     pins = run_path(str(pin(HERE.parent / "sdk-identity-trial/build.py",
                     "1592aa4899486039b3995246ad281f863f021ad540c75d7194c29db3114c345e")))["PINS"]
@@ -186,12 +187,21 @@ def build(frozen, stock, donor, tmp, session=False):
     known = digest(keys["client"][1]).upper()
     wire.prepare(donor, tmp / "gen", invoke, aidl)
     apks = []
-    for label in ("client", "receiver"):
+    # The admission check pins the entire signed receiver in the caller.
+    for label in (("receiver", "client") if admission else ("client", "receiver")):
         client = label == "client"
         own, other = (CLIENT, SERVER) if client else (SERVER, CLIENT)
         signers = [digest(keys[k][1]) for k in (["receiver"] if client else ["ancestor", "client"])]
         files = sources(tmp / "gen", tmp / "src", own, signers, session)
         check(len(files) == 5 + int(session and client), "unexpected trial sources")
+        if admission:
+            extras = run_path(str(HERE / "admission.py"))
+            lineage = [digest(keys[k][1]) for k in ["ancestor", "client"]]
+            src = files[0].parent
+            extras["extend"](src, client, CLIENT, SERVER, lineage, digest(keys["receiver"][1]),
+                             tmp / "receiver.apk", change)
+            files = sorted(src.glob("*.java"))
+            check(len(files) == (8 if client else 6), "unexpected admission sources")
         classes = tmp / ("classes-" + label)
         invoke(java / "javac", "--release", "17", "-proc:none", "-sourcepath", "", "-d", classes,
                "-cp", sdk, *files)
@@ -216,6 +226,12 @@ def build(frozen, stock, donor, tmp, session=False):
             check(all(s in dex for s in required) and b"android.permission." not in dex
                   and b"killProcess" not in dex and b"org.redmagicworkstation.inert" not in dex,
                   "session controls missing")
+        if admission:
+            markers = ([b"ReviewPeer", b"OwnerCaller", b"isPackageStopped", b"NOFOLLOW_LINKS",
+                        digest(tmp / "receiver.apk").encode(), b"STOPPED", b"READY"] if client else
+                       [b"CallerPeer", b"getCallingUidOrThrow", b"recheck"])
+            check(all(s in dex for s in [*markers, *(pin.encode() for pin in lineage)]) and
+                  b"app.grapheneos.gmscompat.config" not in dex, "missing trial checks")
         xml = tmp / "AndroidManifest.xml"
         xml.write_text(manifest(client, known))
         raw, aligned, apk = [tmp / (label + ext) for ext in (".raw", ".aligned", ".apk")]
@@ -241,8 +257,10 @@ def main():
     cli = ArgumentParser(description=__doc__)
     for name in ("frozen", "stock", "donor", "output"):
         cli.add_argument(name, type=Path)
-    cli.add_argument("--session", action="store_true", help="build the lifecycle trial pair")
-    *inputs, output, session = vars(cli.parse_args()).values()
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--session", action="store_true", help="build the lifecycle trial pair")
+    mode.add_argument("--admission", action="store_true", help="bind only a launched, verified test peer")
+    *inputs, output, session, admission = vars(cli.parse_args()).values()
     inputs = [p.resolve(strict=True) for p in inputs]
     parent = output.parent.resolve(strict=True)
     check(parent.stat().st_uid == os.getuid() and not parent.stat().st_mode & 0o077
@@ -250,7 +268,7 @@ def main():
           and output.name not in ("", ".", "..") and not output.exists() and not output.is_symlink(),
           "use fresh output under private external scratch")
     with TemporaryDirectory(dir=parent) as root:
-        apks, digest = build(*inputs, Path(root), session)
+        apks, digest = build(*inputs, Path(root), session, admission)
         output.mkdir(mode=0o700)
         for apk in apks:
             copyfile(apk, output / apk.name)

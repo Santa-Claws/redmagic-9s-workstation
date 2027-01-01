@@ -123,6 +123,8 @@ final class ReviewSession implements ServiceConnection, AutoCloseable {
             changes.addAction(Intent.ACTION_PACKAGE_REPLACED);
             changes.addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED);
             changes.addAction(Intent.ACTION_PACKAGE_DATA_CLEARED);
+            changes.addAction(Intent.ACTION_PACKAGE_RESTARTED);
+            changes.addAction(Intent.ACTION_PACKAGE_UNSTOPPED);
             context.registerReceiver(packages, changes, Context.RECEIVER_NOT_EXPORTED);
             registered = true;
             WORK.execute(() -> {

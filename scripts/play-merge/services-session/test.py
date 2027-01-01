@@ -29,11 +29,12 @@ def verify(frozen, work, build, delivery, root):
     count = int.from_bytes(dex[96:100], "little")
     digest = sha256(dex).hexdigest()
     print("Review client", count, "classes", digest, flush=True)
-    wire.check((count, digest) == (30, "7ed67ac3cde7535f8ef8d9e1e0affc3ed169458aa62cd54573e329f769592980"), "unexpected DEX")
+    wire.check((count, digest) == (30, "9d1b82abcf05d35c60c517d959aeabe2633ffdfa1558b2ec36ad92310d43ab3d"), "unexpected DEX")
     wire.check(all(x in dex for x in (
         b"hasFileDescriptors", b"enforceNoDataAvail", b"linkToDeath", b"unlinkToDeath",
         b"getInterfaceDescriptor", b"decode", b"bindService", b"unbindService", b"registerReceiver",
         b"unregisterReceiver", b"getSigningCertificateHistory", b"getPackagesForUid",
+        b"android.intent.action.PACKAGE_RESTARTED", b"android.intent.action.PACKAGE_UNSTOPPED",
         b"addDataSchemeSpecificPart", b"elapsedRealtime", b"onBindingDied")), "missing guards")
     # Two literal condition names come from the pinned v179 decoder dictionary.
     wire.check(dex.count(b"android.permission.") == 2 and all(

@@ -244,6 +244,19 @@ public final class SessionTest {
         }
     }
 
+    @Test public void stopsAndRestartsCancelPendingChecks() throws Exception {
+        for (String action : List.of(Intent.ACTION_PACKAGE_RESTARTED, Intent.ACTION_PACKAGE_UNSTOPPED)) {
+            Fake f = new Fake(STORE);
+            f.ready();
+            assertTrue(f.filter.hasAction(action));
+            f.receiver.onReceive(f, new Intent(action, Uri.parse("package:" + TARGET.getPackageName())));
+            f.expect(REJECTED);
+            assertTrue(f.calls.isEmpty());
+            assertEquals(1, f.unbinds);
+            assertEquals(1, f.removed);
+        }
+    }
+
     @Test public void refusesConcurrentAttemptsUntilCleanup() throws Exception {
         Fake first = new Fake(CORE);
         first.ready();

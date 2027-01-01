@@ -10,11 +10,11 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 SESSION = HERE.parent / "services-session"
-if sha256((SESSION / "test.py").read_bytes()).hexdigest() != "85b05558fd1815000ea02cf02f97eafb7fc7298295c8a80d8481d74db837413c":
+if sha256((SESSION / "test.py").read_bytes()).hexdigest() != "d70318169daf44dd5960ba1d4e3fbe89a181a9ec461e90783e14e1370cc456bd":
     raise ValueError("review session staging drift")
 session = run_path(str(SESSION / "test.py"))
 wire, reader = session["wire"], session["reader"]
-wire.pinned(SESSION / "ReviewSession.java", "26b7b0ba3dd42a2f31abeb9718d128b8a9cd58757aee649e77823167ad1be5b7")
+wire.pinned(SESSION / "ReviewSession.java", "aea9ec3a1bfc38ca07bffab6cdb2408c41b35a0c7e813b2e085dee8e78860e5f")
 HOLDER = "app.grapheneos.gmscompat.config"
 SERVICE = "org.redmagicworkstation.inert1011"
 
@@ -48,8 +48,10 @@ def replay(frozen, work, build, delivery, cache, deps, tmp):
     stage(tmp / "src")
     dex = reader["dex_client"](frozen, work, tmp, 7)
     print("SDK client", int.from_bytes(dex[96:100], "little"), "classes", sha256(dex).hexdigest(), flush=True)
-    wire.check(sha256(dex).hexdigest() == "d20c7b254bd59d2d5c2fc476b059fbec1d0573e97308601b073820502fc7c3aa",
+    wire.check(sha256(dex).hexdigest() == "3adcc0e6c54f88be9d64f2a2504febcd441a5340ca6f7dcb4146c17a8a865423",
                "unexpected disabled client DEX")
+    wire.check(b"isPackageStopped" in dex and b"android.intent.action.PACKAGE_UNSTOPPED" in dex,
+               "missing stopped-state guard")
     holder = wire.pinned(cache / "base.apk", "4a6d49e99c7b72b4d780780da40aec87a992fcba810b1aa30cb1ab64b61e5ee4")
     dummy = b"synthetic placeholder only"
     for name, data in [(HOLDER, holder.read_bytes()), (SERVICE, dummy)]:
