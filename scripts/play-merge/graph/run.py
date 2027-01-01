@@ -131,9 +131,15 @@ def main():
     for arg in ("source", "overlay", "xml", "scratch"):
         parser.add_argument(arg, type=path)
     parser.add_argument("--run", action="store_true", help="explicitly execute the offline graph")
+    parser.add_argument("--internal", action="store_true", help="keep dormant APIs internal")
     args = parser.parse_args()
     os.umask(0o077)
     files = inputs(args.source, args.overlay, args.xml, args.scratch)
+    if args.internal:
+        sys.path.insert(0, str(HERE.parent / "api-replay"))
+        import boundary
+        boundary.verify(args.source, args.overlay)
+        print("Verified internal API candidate", boundary.AFTER, flush=True)
     env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
     script = (HERE / "namespace.bash").read_text()
     subprocess.run(["/usr/bin/bash", "--noprofile", "--norc", "-n", "-c", script],
@@ -145,16 +151,20 @@ def main():
     work = Path(mkdtemp(prefix="graph-", dir=args.scratch))
     print("Private output directory under scratch:", work.name, flush=True)
     stage(work, files)
+    layer = args.overlay / "tree"
+    if args.internal:
+        layer = boundary.materialize(args.source, args.overlay, work / "narrow")
     command = [
         "/usr/bin/unshare", "--user", "--map-root-user", "--mount", "--net",
         "--propagation", "private", "/usr/bin/bash", "--noprofile", "--norc",
-        "-c", script, "graph", work, args.source, args.overlay / "tree",
+        "-c", script, "graph", work, args.source, layer,
     ]
     with (work / "graph.log").open("xb") as log:
         result = subprocess.run(command, env=env, cwd=work, stdin=subprocess.DEVNULL,
                                 stdout=log, stderr=subprocess.STDOUT)
     require(result.returncode == 0 and (work / "tmp/graph-completed").is_file(),
             "offline graph failed, inspect private graph.log")
+    (work / "profile").write_text((boundary.AFTER if args.internal else preview.EXPECTED) + "\n")
     print("lineage_tiro bp4a userdebug graph completed. No ROM target requested.")
 
 

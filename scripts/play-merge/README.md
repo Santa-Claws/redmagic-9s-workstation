@@ -49,3 +49,10 @@ The [isolated build graph](../../docs/development/play-graph.md) checks that
 Soong and Make accept the disabled preview. The
 [installer request test](../../docs/development/play-installer-request.md)
 replays four Android checks and explains why the reviewed Store remains blocked.
+
+The [API graph extractor](../../docs/development/play-api-graph.md) and
+[Metalava replay](../../docs/development/play-api-replay.md) compare the
+internal framework candidate to the stock build. The
+[installer lifecycle](../../docs/development/play-installer-lifecycle.md)
+and [configuration 179 tests](../../docs/development/play-config-path.md)
+track separate blockers to running the Store.

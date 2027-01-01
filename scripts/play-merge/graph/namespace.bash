@@ -6,7 +6,8 @@ read -r inside outside count </proc/self/uid_map
 d=$1
 source_root=$2
 overlay=$3
-mount -t overlay overlay -o "ro,userxattr,lowerdir=$d/extras:$overlay:$source_root" "$d/root"
+cd "$d"
+mount -t overlay overlay -o "ro,userxattr,lowerdir=extras:$overlay:$source_root" "$d/root"
 [[ -r "$d/root/packages/apps/GmsCompat/Android.bp" ]]
 [[ ! -e "$d/root/vendor/redmagic-private/avb-rsa4096.pem" ]]
 exec bwrap --die-with-parent --new-session --unshare-pid --unshare-ipc \
