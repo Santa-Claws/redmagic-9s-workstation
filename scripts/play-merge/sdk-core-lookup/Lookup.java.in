@@ -1,0 +1,168 @@
+// Frozen methods come from test.py. Surrounding classes model a private, grant-free provider.
+import java.util.*;
+
+class Lookup {
+    static final String AUTH = "test.router", TAG = "", TAG_MU = "";
+    static final String INTERACT_ACROSS_USERS = "cross", INTERACT_ACROSS_USERS_FULL = "full";
+    static final int FIRST_APPLICATION_UID = 10000, SYSTEM_UID = 1000, PHONE_UID = 1001;
+    static final boolean DEBUG_MU = false, DBG = false;
+    static final int OWNER = 12345, OTHER = 1012345;
+    @interface UserIdInt {}
+    @interface AppIdInt {}
+    static class UserHandle {
+        static final int USER_SYSTEM = 0, USER_CURRENT = -2, USER_NULL = -10000, PER_USER_RANGE = 100000;
+        static final boolean MU_ENABLED = true;
+        static boolean isIsolated(int uid) { return false; } // ordinary callers only
+        @USER@
+    }
+    static class Binder { static int getCallingUid() { throw new AssertionError(); } }
+    static class Log { static void w(String tag, String message, Object... args) {} }
+    static class Slog extends Log {
+        static void i(String tag, String message) { throw new AssertionError(); }
+        static void v(String tag, String message) { throw new AssertionError(); }
+    }
+    static class Process { static final int ROOT_UID = 0, SYSTEM_UID = 1000; }
+    static class PackageManager { static final int PERMISSION_GRANTED = 0, PERMISSION_DENIED = -1; }
+    static class RemoteException extends RuntimeException {
+        RuntimeException rethrowFromSystemServer() { throw new AssertionError(); }
+    }
+    static class AppGlobals {
+        static AppGlobals getPermissionManager() { throw new AssertionError(); }
+        int checkUidPermission(int uid, String permission, int deviceId) { throw new AssertionError(); }
+    }
+    static class ActivityManager {
+        static int checkUidPermission(String permission, int uid) { return -1; }
+        @ACCESS@
+    }
+    static class ActivityManagerService {
+        int getProfileParentId(int user) { throw new AssertionError(); }
+        @SERVICE@
+    }
+    static class ServiceInfo { static final int FLAG_SINGLE_USER = 0x40000000, FLAG_SYSTEM_USER_ONLY = 0x20000000; }
+    static class ApplicationInfo {
+        static final int FLAG_PERSISTENT = 8;
+        final String packageName = "test.app";
+        int uid, flags;
+        ApplicationInfo(int uid) { this.uid = uid; }
+    }
+    static class ProviderInfo {
+        final ApplicationInfo applicationInfo;
+        final String processName = "test.app", name = "Router";
+        int flags;
+        boolean multiprocess;
+        ProviderInfo(int uid) { applicationInfo = new ApplicationInfo(uid); }
+    }
+    record ComponentName(String pkg, String name) { String flattenToShortString() { return name; } }
+    record ProcessRecord(int uid, ApplicationInfo info, String processName) {}
+    static class ContentProviderRecord {
+        final int uid;
+        final ProviderInfo info;
+        final ApplicationInfo appInfo;
+        final boolean singleton = false;
+        ContentProviderRecord(int uid) {
+            this.uid = uid;
+            info = new ProviderInfo(uid);
+            appInfo = info.applicationInfo;
+        }
+        @RECORD@
+    }
+    static class SparseArray<V> extends HashMap<Integer,V> {}
+    static class ProviderMap {
+        final ActivityManagerService mAm;
+        @MAP@
+    }
+    final ActivityManagerService mService = new ActivityManagerService();
+    final ProviderMap mProviderMap = new ProviderMap(mService);
+    boolean isAuthorityRedirectedForCloneProfileCached(String authority) { return false; }
+    ContentProviderRecord byName(int userId, int callingUid) {
+        String name = AUTH;
+        ProcessRecord r = new ProcessRecord(callingUid, new ApplicationInfo(callingUid), "test.app");
+        ContentProviderRecord cpr = mProviderMap.getProviderByName(name, userId);
+        ProviderInfo cpi = null;
+        boolean checkCrossUser = true, isMediaSharedWithParent = false;
+        ActivityManagerService umInternal = mService;
+        @FALLBACK@
+        check(checkCrossUser);
+        return cpr;
+    }
+    static class android { static class multiuser { static class Flags extends Lookup.Flags {} } }
+    record RunningApp(String processName, int userId) {}
+    @SINGLE@
+    boolean unlock(ProviderInfo pi, RunningApp app) {
+        @UNLOCK@
+        return processMatch && userMatch;
+    }
+    static class Flags { static boolean enableSystemUserOnlyForServicesAndProviders() { return true; } }
+    record Context(int getUserId) {}
+    record Uri(String getAuthority) {
+        String getEncodedPath() { return "/"; }
+        Uri buildUpon() { throw new AssertionError(); }
+        Uri encodedPath(String path) { throw new AssertionError(); }
+        Uri build() { throw new AssertionError(); }
+    }
+    final String mAuthority = AUTH;
+    final String[] mAuthorities = null;
+    final Context mContext = new Context(0);
+    boolean mSingleUser, mSystemUserOnly;
+    boolean isContentRedirectionAllowedForUser(int user) { return false; }
+    @CLIENT@
+
+    static int count;
+    static void check(boolean condition) {
+        if (!condition) throw new AssertionError();
+        count++;
+    }
+    static void denied(Runnable op) {
+        try { op.run(); throw new AssertionError(); }
+        catch (SecurityException expected) { count++; }
+    }
+    void run() {
+        var a = new ContentProviderRecord(OWNER);
+        var b = new ContentProviderRecord(OTHER);
+        var key = new ComponentName("test.app", "Router");
+        mProviderMap.putProviderByClass(key, a);
+        mProviderMap.putProviderByName(AUTH, a);
+        check(byName(0, OWNER) == a);
+        check(byName(10, OTHER) == null);
+        check(mProviderMap.getProviderByClass(key, 10) == null);
+        mProviderMap.putProviderByClass(key, b);
+        mProviderMap.putProviderByName(AUTH, b);
+        check(byName(10, OTHER) == b && byName(0, OWNER) == a);
+        check(mProviderMap.getProviderByClass(key, 10) == b && mProviderMap.getProviderByClass(key, 0) == a);
+        mProviderMap.removeProviderByName(AUTH, 10);
+        mProviderMap.removeProviderByClass(key, 10);
+        check(byName(10, OTHER) == null && byName(0, OWNER) == a);
+        check(mProviderMap.getProviderByClass(key, 10) == null && mProviderMap.getProviderByClass(key, 0) == a);
+        var main = new RunningApp("test.app", 0);
+        var remote = new RunningApp("test.app.remote", 0);
+        check(unlock(a.info, main));
+        check(!unlock(a.info, remote));
+        // A retained flag still rejects a cold lookup and the secondary-user fallback.
+        a.info.flags = ServiceInfo.FLAG_SINGLE_USER;
+        denied(() -> mService.isSingleton(a.info.processName, a.appInfo, a.info.name, a.info.flags));
+        denied(() -> byName(10, OTHER));
+        denied(() -> unlock(a.info, main));
+        denied(() -> unlock(a.info, remote));
+        check(a.canRunHere(new ProcessRecord(OWNER, a.appInfo, "test.app")));
+        check(!a.canRunHere(new ProcessRecord(OTHER, b.appInfo, "test.app")));
+        check(!a.canRunHere(new ProcessRecord(OWNER, a.appInfo, "test.app.persistent")));
+        check(ActivityManager.checkComponentPermission(null, OWNER, 0, OWNER, false) == 0);
+        check(ActivityManager.checkComponentPermission(null, OWNER + 1, 0, OWNER, false) == -1);
+        // This is a component-only result, independent of the earlier cross-user gate.
+        check(ActivityManager.checkComponentPermission(null, OTHER, 0, OWNER, false) == 0);
+        check(mService.isValidSingletonCall(OTHER, OWNER));
+        for (boolean single : new boolean[]{false, true}) {
+            mSingleUser = single;
+            for (String auth : new String[]{AUTH, "0@" + AUTH}) {
+                Uri local = new Uri(auth);
+                check(validateIncomingUri(local) == local);
+            }
+            denied(() -> validateIncomingUri(new Uri("wrong.authority")));
+            Uri other = new Uri("10@" + AUTH);
+            if (single) check(validateIncomingUri(other) == other);
+            else denied(() -> validateIncomingUri(other));
+        }
+        System.out.println("ARM64 parser DEX verified, " + count + " lookup and URI checks passed");
+    }
+    public static void main(String[] args) { new Lookup().run(); }
+}
