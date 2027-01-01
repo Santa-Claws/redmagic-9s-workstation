@@ -1,0 +1,141 @@
+import android.ext.PackageId;
+import java.util.Arrays;
+
+// Only plain Java method fragments in this VM. No Android provider, Android IPC or data source.
+class Fixture {
+    static final String LOCAL = "app.grapheneos.gmscompat.gservices", GSF = "com.google.android.gsf.gservices";
+    record Uri(String getAuthority, String getEncodedPath) {
+        Builder buildUpon() { return new Builder(getAuthority, getEncodedPath); }
+    }
+    static class Builder {
+        String auth, path;
+        Builder(String auth, String path) { this.auth = auth; this.path = path; }
+        Builder authority(String a) { auth = a; return this; }
+        Builder encodedPath(String p) { path = p; return this; }
+        Uri build() { return new Uri(auth, path); }
+    }
+    static class Log {
+        static final int DEBUG = 3;
+        static boolean isLoggable(String tag, int level) { return false; }
+        static void w(Object... args) {}
+        static void d(Object... args) {}
+    }
+    static class UserHandle {
+        static final int USER_CURRENT = -2, USER_NULL = -10000;
+        static int getUserId(int uid) { return uid / 100000; }
+    }
+    static class Process {
+        static final int SYSTEM_UID = 1000;
+        static int myUid() { return 12001; }
+    }
+    static class Binder {
+        static int caller;
+        static int getCallingUid() { return caller; }
+    }
+    static class Context {
+        int getUserId() { return 0; }
+        String getPackageName() { return "app.grapheneos.gmscompat"; }
+        PackageManager getPackageManager() { return new PackageManager(); }
+    }
+    record ApplicationInfo(int uid, int getPackageId) {
+        ApplicationInfo ext() { return this; }
+    }
+    static class PackageManager {
+        static class NameNotFoundException extends Exception {}
+        static String[] names;
+        static ApplicationInfo info;
+        String[] getPackagesForUid(int uid) { return names; }
+        ApplicationInfo getApplicationInfoAsUser(String name, int flags, int user) throws NameNotFoundException {
+            if (info == null) throw new NameNotFoundException();
+            return info;
+        }
+    }
+    static class Stock {
+        String mAuthority;
+        static final String TAG = "ContentProvider";
+        String[] mAuthorities;
+        boolean mSingleUser, mSystemUserOnly;
+        Context mContext = new Context();
+        Context getContext() { return mContext; }
+        boolean deniedAccessSystemUserOnlyProvider(int uid, boolean restricted) {
+            if (restricted) throw new AssertionError();
+            return false;
+        }
+        boolean isContentRedirectionAllowedForUser(int id) { return false; }
+        /*STOCK*/
+    }
+    static class Redirect extends Stock {
+        String TAG;
+        boolean DEBUG;
+        String authorityOverride;
+        /*REDIRECT*/
+    }
+    static class Companion extends Redirect {
+        /*DONOR*/
+    }
+    // Service always rejects registration. Any apparent success is visible to the test.
+    static class RemoteException extends RuntimeException {
+        RuntimeException rethrowFromSystemServer() { throw new AssertionError(); }
+    }
+    static class ContentObserver { Object getContentObserver() { return this; } }
+    static class GmsCompat { static boolean isEnabled() { return false; } }
+    static class GmcPrivSettingsHooks {
+        static boolean maybeRegisterObserver(Uri u, Object o) { throw new AssertionError(); }
+    }
+    static class Base {
+        int mTargetSdkVersion = 36;
+        Base getContentService() { return this; }
+        void registerContentObserver(Uri uri, boolean children, Object observer, int user, int sdk) {
+            throw new SecurityException();
+        }
+    }
+    static class Before extends Base { /*BEFORE*/ }
+    static class After extends Base { /*AFTER*/ }
+
+    static void expect(boolean allowed, Runnable call) {
+        try { call.run(); }
+        catch (SecurityException e) {
+            if (allowed) throw new AssertionError(e);
+            return;
+        }
+        if (!allowed) throw new AssertionError("expected SecurityException");
+    }
+    static void role(Companion c, int uid, String pkg, ApplicationInfo info, boolean expected) {
+        Binder.caller = uid;
+        PackageManager.names = pkg == null ? null : new String[]{pkg};
+        PackageManager.info = info;
+        expect(expected, c::enforceCallerAllowed);
+    }
+    public static void main(String[] args) {
+        Stock s = new Stock();
+        s.setAuthorities(LOCAL);
+        Companion c = new Companion();
+        c.setAuthorities(LOCAL);
+        if (!c.onCreate() || !GSF.equals(c.authorityOverride)) throw new AssertionError();
+        for (String name : new String[]{LOCAL, "0@"+LOCAL, "10@"+LOCAL, GSF, "other"}) {
+            Uri u = new Uri(name, "/prefix");
+            expect(name.equals(LOCAL) || name.equals("0@"+LOCAL), () -> s.validateIncomingUri(u));
+            expect(false, () -> c.validateIncomingUri(u));
+        }
+        int uid = 12002;
+        role(c, Process.SYSTEM_UID, null, null, true);
+        role(c, Process.myUid(), null, null, true);
+        role(c, uid, null, null, false);
+        role(c, uid, PackageId.GMS_CORE_NAME, new ApplicationInfo(uid, PackageId.GMS_CORE), false);
+        role(c, uid, PackageId.PLAY_STORE_NAME, new ApplicationInfo(uid, PackageId.PLAY_STORE), false);
+        role(c, uid, PackageId.EUICC_SUPPORT_PIXEL_NAME, null, false);
+        role(c, uid, PackageId.EUICC_SUPPORT_PIXEL_NAME, new ApplicationInfo(uid, PackageId.UNKNOWN), false);
+        role(c, uid, PackageId.EUICC_SUPPORT_PIXEL_NAME, new ApplicationInfo(uid+1, PackageId.EUICC_SUPPORT_PIXEL), false);
+        role(c, uid, PackageId.EUICC_SUPPORT_PIXEL_NAME, new ApplicationInfo(uid, PackageId.EUICC_SUPPORT_PIXEL), true);
+        // The method alone accepts the companion name from a different user.
+        role(c, 112001, c.getContext().getPackageName(), null, true);
+        for (String auth : new String[]{LOCAL, GSF, "other"}) {
+            Uri u = new Uri(auth, "");
+            ContentObserver obs = new ContentObserver();
+            expect(false, () -> new Before().registerContentObserver(u, false, obs, 0));
+            expect(GSF.equals(auth), () -> new After().registerContentObserver(u, false, obs, 0));
+        }
+        System.out.println("10 URI, 10 isolated caller, 6 observer outcomes matched. "
+            + "Joined code suppressed a denied Gservices registration even with compatibility disabled.");
+    }
+}
