@@ -24,8 +24,11 @@ PINS = {
 }
 
 
-def generate(preview, dest):
-    pinned(preview, "inventory.json", "c96f17f10dad0caf4024caabbcec5e2e086bb3d0007c7bb341ff5f5e9b7e1152")
+def generate(preview, dest, revision=6):
+    pinned(preview, "inventory.json", {
+        6: "c96f17f10dad0caf4024caabbcec5e2e086bb3d0007c7bb341ff5f5e9b7e1152",
+        7: "26906adb529a232dc1e91e89740198513fe85c0bba50c041ce13d1bbf5c5f46e",
+    }[revision])
     files = {key: pinned(preview / "tree" / APP, key, pin).read_text() for key, pin in PINS.items()}
     policy = files["StorePrompt.kt"].split("// BEGIN pure checks\n")[1].split("// END pure checks")[0]
     files["StorePrompt.kt"] = (HERE / "StorePrompt.kt.in").read_text().replace("@POLICY@", policy)

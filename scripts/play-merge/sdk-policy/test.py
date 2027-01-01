@@ -19,7 +19,7 @@ from metadata import framework, metadata_ipc, app
 from policy import generate, startup_ipc, fixture
 
 
-def build(frozen, stock, host, ref, work, variant=None):
+def build(frozen, stock, host, ref, work, variant=None, revision=6):
     # Reuse the authenticated tools and inputs immediately after observer() in this
     # private temporary directory. Never accept prebuilt observer intermediates.
     jdk = frozen / "prebuilts/jdk/jdk21/linux-x86"
@@ -47,7 +47,7 @@ def build(frozen, stock, host, ref, work, variant=None):
     metadata_ipc(fw, work, aidl, pre, options)
     generate(src, fw, work)
     if variant is not None:
-        variant.prepare(src, work, host, sdk, cc, j, options)
+        variant.prepare(src, work, host, sdk, cc, j, options, revision=revision)
     ipc = startup_ipc(fw, work, aidl, pre, options)
     run([*cc, "-source", "8", "-target", "8", "-bootclasspath", sdk,
          "-proc:none", "-cp", sdk, "-d", "sdk-client", *ipc,
@@ -76,6 +76,14 @@ def build(frozen, stock, host, ref, work, variant=None):
     cp = ":".join(map(str, [work / "framework-out", platform_cp, annotation, *deps]))
     java = [*ipc, *(src / n for n in files(src, "*.java")),
             *sorted((ref / "generated").rglob("*.java")), *sorted(safe.glob("*.java"))]
+    if getattr(variant, "PUBLIC_SDK", False):
+        # The framework half above still needs platform classes. Never provide
+        # its output, bootclasspath or a java.base patch to the ordinary app.
+        cp = ":".join(map(str, [sdk, annotation, *deps]))
+        sysargs = ["-source", "17", "-target", "17", "-XDstringConcat=inline", "--system",
+                   variant.java_base(work, sdk, cc, options)]
+        kc += ["-no-jdk"]
+        java = variant.sdk_sources(java, safe, ref, work, deps)
     run([*kc, "-Xplugin=" + str(plugin), "-cp", cp, "-d", "kt",
          *(src / n for n in files(src, "*.kt")), *java], **options)
     run([*cc, *sysargs,
@@ -132,15 +140,21 @@ def main(variant=None):
     parser = ArgumentParser(description=__doc__)
     for name in ("frozen", "stock", "host", "companion"):
         parser.add_argument(name, type=Path)
-    args = [p.resolve(strict=True) for p in vars(parser.parse_args()).values()]
+    if getattr(variant, "PUBLIC_SDK", False):
+        parser.add_argument("--standalone", action="store_true", help="require the revision 7 framework inputs")
+    parsed = vars(parser.parse_args())
+    revision = 7 if parsed.pop("standalone", False) else 6
+    args = [p.resolve(strict=True) for p in parsed.values()]
     with TemporaryDirectory(prefix="sdk-policy-") as tmp:
         check(all(":" not in str(p) for p in [*args, tmp]), "classpath separator in path")
         root = Path(tmp).resolve()
         ref, work = root / "observer-reference", root / "candidate"
         ref.mkdir()
         work.mkdir()
-        observer(*args, ref)
-        build(*args[:3], ref, work, variant)
+        observer(*args, ref, revision)
+        build(*args[:3], ref, work, variant, revision)
+        if getattr(variant, 'PUBLIC_SDK', False):
+            variant.validate(*args[:2], args[3], work)
 
 
 if __name__ == "__main__":

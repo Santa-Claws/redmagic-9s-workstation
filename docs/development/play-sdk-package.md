@@ -1,5 +1,7 @@
 # SDK 36 resource and manifest gate
 
+The [SDK app build](play-sdk-app.md) reuses this resource gate on both compiled revisions.
+
 **Host only, disabled.** The test links the real companion resources and configuration into a temporary unsigned resource package. It never includes code, starts an app, changes platform policy or signs an artifact. Passing proves resource compatibility with this SDK and these inputs. It provides no runtime sandbox guarantee.
 
 ## Replay

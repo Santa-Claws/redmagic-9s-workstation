@@ -23,7 +23,7 @@ def inventory(before, after):
           "unexpected notification variant type inventory")
 
 
-def audit(root, src, work):
+def audit(root, src, work, revision=6):
     # Check both the incoming overlay and the effective companion after earlier trims.
     for tree in (root, src):
         texts = [regular(tree, n).read_text() for n in files(tree) if n.endswith((".java", ".kt"))]
@@ -33,7 +33,7 @@ def audit(root, src, work):
             ("PendingActionReceiver.makeWriteBoolPrefAndCancelNotif(", 3),
             ("PendingActionReceiver.makeWriteGosPackageStateAndCancelNotif(", 1),
             ("doNotShowAgainAction(", 4), ("Notifications.generateUniqueNotificationId()", 1),
-            (".showPlayIntegrityNotification(", int(tree == root)),
+            (".showPlayIntegrityNotification(", int(tree == root and revision == 6)),
             (".showMissingPostNotifsPermissionNotification(", int(tree == root)),
         ):
             check(count(token) == expected, "unexpected calls to " + token)
@@ -41,13 +41,18 @@ def audit(root, src, work):
     check(manifest.count(".PendingActionReceiver") == 1 and
           '<receiver\n            android:name=".PendingActionReceiver"\n            android:exported="false"' in manifest,
           "receiver must stay private")
-    wrapper = pinned(root, "packages/apps/GmsCompat/lib/src/" + PACKAGE +
-                     "/lib/playintegrity/PlayIntegrityServiceWrapper.java",
-                     "05238300d96c1a2ed97d734801958cafb59079ec3d9fdc466fc5c579855853ee")
+    if revision == 6:
+        wrapper = pinned(root, "packages/apps/GmsCompat/lib/src/" + PACKAGE +
+                         "/lib/playintegrity/PlayIntegrityServiceWrapper.java",
+                         "05238300d96c1a2ed97d734801958cafb59079ec3d9fdc466fc5c579855853ee")
+        check(".showPlayIntegrityNotification(ctx.getPackageName(), isBlocked);" in wrapper.read_text(),
+              "unexpected legacy client")
+    else:
+        check(revision == 7 and not (root / "packages/apps/GmsCompat/lib").exists(),
+              "unexpected standalone client library")
     manager = pinned(root, CORE + "/android/app/NotificationManager.java",
                      "faa01647595ba8cd37d7878897c9b064720a26c9d6893ccb18f7085d22bb0e73")
-    check(".showPlayIntegrityNotification(ctx.getPackageName(), isBlocked);" in wrapper.read_text()
-          and ".showMissingPostNotifsPermissionNotification(pkg);" in manager.read_text()
+    check(".showMissingPostNotifsPermissionNotification(pkg);" in manager.read_text()
           and "oneway void showPlayIntegrityNotification(String pkgName, boolean isBlocked);" in
           regular(root / CORE / G, "IClientOfGmsCore2Gca.aidl").read_text(), "client drift")
     pkg = src / PACKAGE
@@ -137,8 +142,8 @@ def fixture(work, java, source, app, sdk, cc, j, opts):
     run([*j, "-cp", "notice-host", PACKAGE.replace("/", ".") + ".Fixture"], **opts)
 
 
-def prepare(src, work, host, sdk, cc, j, options):
-    source, app = audit(host / "overlay/tree", src, work)
+def prepare(src, work, host, sdk, cc, j, options, revision=6):
+    source, app = audit(host / "overlay/tree", src, work, revision)
     decline(src / PACKAGE)
     java = receiver(src / PACKAGE)
     fixture(work, java, source, app, sdk, cc, j, options)

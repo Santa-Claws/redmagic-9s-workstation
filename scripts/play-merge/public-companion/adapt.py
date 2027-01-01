@@ -1,4 +1,4 @@
-"""Revision 6 application-only experiment. Never write to the supplied preview."""
+"""Revision 6 or 7 application-only experiment. Never write to the supplied preview."""
 from pathlib import Path
 import re
 import sys
@@ -11,17 +11,19 @@ def files(root, pattern="*"):
     return sorted(str(p.relative_to(root)) for p in root.rglob(pattern) if p.is_file())
 
 
-def adapt(preview, dest):
+def adapt(preview, dest, revision=6):
     """Write a fresh copy of the complete disabled module into a private workspace."""
     dest = dest.absolute()
     app = preview / "tree/packages/apps/GmsCompat"
     names = files(app)
-    check(aggregate(app, names) == "2772e4b67ebb77c00725de3bc7fc7d9e1fb08f9f77c1d670c022bbd415c2abb0",
-          "unexpected revision 6 module")
+    check(aggregate(app, names) == {
+        6: "2772e4b67ebb77c00725de3bc7fc7d9e1fb08f9f77c1d670c022bbd415c2abb0",
+        7: "a6210a53a67965adc5347cc2db7605b174f950554ef029502426faa79f8e1fdf",
+    }[revision], "unexpected disabled module")
     dest.mkdir(mode=0o700, exist_ok=False)
     pkg = dest / "src" / PACKAGE
     pkg.parent.mkdir(parents=True)
-    generate(preview, pkg)
+    generate(preview, pkg, revision)
     for name in names:
         target = dest / name
         if not target.exists() and target != pkg / "TempServiceBinding.java":

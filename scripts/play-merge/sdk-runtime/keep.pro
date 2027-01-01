@@ -1,0 +1,14 @@
+-dontoptimize
+-dontobfuscate
+-keepattributes *
+-keep class app.grapheneos.gmscompat.** { *; }
+-keep class com.google.android.gms.** { *; }
+-keep class com.android.server.location.fudger.LocationFudger { *; }
+-keep @interface !com.google.errorprone.annotations.RequiredModifiers,!com.google.errorprone.annotations.IncompatibleModifiers,** { *; }
+-keep class **.R { *; }
+-keep class **.R$* { *; }
+-keepclassmembers class * implements android.os.Parcelable { public static final android.os.Parcelable$Creator CREATOR; }
+-keep class androidx.constraintlayout.widget.ConstraintLayout { public <init>(android.content.Context, android.util.AttributeSet); }
+-keep class androidx.navigation.fragment.NavHostFragment { public <init>(); }
+-keep class kotlinx.coroutines.android.AndroidDispatcherFactory { *; }
+-keep class kotlinx.coroutines.android.AndroidExceptionPreHandler { *; }

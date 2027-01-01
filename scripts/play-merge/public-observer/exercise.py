@@ -11,7 +11,7 @@ def excerpt(text, start, end):
     return text[first:text.index(end, first)]
 
 
-def exercise(work, kc, cc, java, stdlib, opts):
+def exercise(work, kc, cc, java, stdlib, opts, revision=6, tree=None):
     fw = work / "observer/framework"
     src = work / "observer/module/src" / PACKAGE
     fixtures = work / "fixtures"
@@ -27,26 +27,34 @@ def exercise(work, kc, cc, java, stdlib, opts):
     resolver = replace(resolver, "@CanBeALL @CanBeCURRENT @UserIdInt ", "")
     resolver = replace(resolver, "@NonNull ContentObserver observer", "ContentObserver observer")
     client = replace((HERE / "ClientTest.java.in").read_text(), "@CALLER@", caller)
+    if revision == 7:
+        client = replace(client, "GmsCompatLib", "GmsCompatTrust", 3)
     (fixtures / "ClientTest.java").write_text(replace(client, "@RESOLVER@", resolver))
     run([*cc, "--release", "17", "-proc:none", "-d", "client-test", *fixtures.glob("*.java")], **opts)
     run([*java, "-cp", "client-test", "com.android.internal.gmscompat.ClientTest"], timeout=20, **opts)
 
     # Exercise the real adapted companion-UID gate with the existing synthetic PM.
-    trust = pinned(HERE.parent, "trust-fixture.java.in",
-                   "0dc53900560a0656834b27f2939dbcbab253513a7451e84e3b6b5fe10c3f31cd").read_text()
-    trust = replace(trust, "    static void expect(boolean expected) {", """    static void expect(boolean expected) {
+    if revision == 7:
+        import sys
+        sys.path.insert(0, str(HERE.parent / "api-replay"))
+        from standalone_test import test
+        test(tree)
+    else:
+        trust = pinned(HERE.parent, "trust-fixture.java.in",
+                       "0dc53900560a0656834b27f2939dbcbab253513a7451e84e3b6b5fe10c3f31cd").read_text()
+        trust = replace(trust, "    static void expect(boolean expected) {", """    static void expect(boolean expected) {
         if (isTrustedCompanion(new Context(), -1) || isTrustedCompanion(new Context(), 10001)
                 || isTrustedCompanion(new Context(), 10002) != expected) throw new AssertionError("callback UID");""")
-    policy = (fw / G / "GmsCompatLib.java").read_text().split("public class GmsCompatLib {")[1].rsplit("}", 1)[0]
-    for profile in ("disabled", "fixture"):
-        if profile == "fixture":
-            for field, value in (("LIB_PIN", 1), ("APP_PIN", 2)):
-                pin = sha256(bytes([value])).hexdigest()
-                policy = replace(policy, field + " = null;", field + ' = "' + pin + '";')
-        path = fixtures / "TrustFixture.java"
-        path.write_text(replace(trust, "@POLICY@", policy))
-        run([*cc, "--release", "17", "-proc:none", "-d", "trust-test", path], **opts)
-        run([*java, "-cp", "trust-test", "TrustFixture", profile], timeout=20, **opts)
+        policy = (fw / G / "GmsCompatLib.java").read_text().split("public class GmsCompatLib {")[1].rsplit("}", 1)[0]
+        for profile in ("disabled", "fixture"):
+            if profile == "fixture":
+                for field, value in (("LIB_PIN", 1), ("APP_PIN", 2)):
+                    pin = sha256(bytes([value])).hexdigest()
+                    policy = replace(policy, field + " = null;", field + ' = "' + pin + '";')
+            path = fixtures / "TrustFixture.java"
+            path.write_text(replace(trust, "@POLICY@", policy))
+            run([*cc, "--release", "17", "-proc:none", "-d", "trust-test", path], **opts)
+            run([*java, "-cp", "trust-test", "TrustFixture", profile], timeout=20, **opts)
     print("Companion UID trust checks passed")
 
     s = (src / "PrivSettings.kt").read_text()

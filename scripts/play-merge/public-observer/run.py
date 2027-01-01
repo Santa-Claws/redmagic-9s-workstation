@@ -13,17 +13,19 @@ from check import absent_types, baseline, FLAGS, inspect
 from audit import veridex
 
 
-def build(frozen, stock, host, companion, work):
+def build(frozen, stock, host, companion, work, revision=6):
     preview = host / "overlay"
-    check(inventory(frozen, preview)[0] == 6, "expected restricted revision 6")
-    generate(preview, work / "observer")
+    check(inventory(frozen, preview)[0] == revision, "unexpected disabled framework revision")
+    generate(preview, work / "observer", revision)
     app = work / "observer/module"
     fw = work / "observer/framework"
     core = preview / "tree" / CORE
     classes = host / "classes"
     patch = host / "base"
-    check(aggregate(classes, files(classes)) == "0c80aec64d50985dbb6dfac90168532de8470beec6ac5dd196dcc50e0e679940",
-          "framework changed")
+    check(aggregate(classes, files(classes)) == {
+        6: "0c80aec64d50985dbb6dfac90168532de8470beec6ac5dd196dcc50e0e679940",
+        7: "d1d499f9b6ebd9a41c1aa6c5ef6043af8d96bd8b673e808510dd99a372e63ace",
+    }[revision], "framework changed")
     check(aggregate(patch, files(patch)) == "78717056fb3195790dd9fee90a624be7e09a9d3bcad4d5443b21986f77d2a059",
           "java.base patch changed")
     aidl = pinned(stock, "host/linux-x86/bin/aidl", "2f7c4260143406ab7feb9cf7e27fd6746f512b71250d30e76d271a9f0dcf6324")
@@ -117,7 +119,7 @@ def build(frozen, stock, host, companion, work):
           "Landroid/os/IInterface;->asBinder()Landroid/os/IBinder;" in public,
           "observer link inventory changed")
     from exercise import exercise
-    exercise(work, kc, cc, j, stdlib, opts)
+    exercise(work, kc, cc, j, stdlib, opts, revision, preview / "tree")
 
 
 if __name__ == "__main__":

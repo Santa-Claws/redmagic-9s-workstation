@@ -1,5 +1,7 @@
 # Android 16 framework without the GmsCompat client loader
 
+The [SDK app build](play-sdk-app.md) checks the separate companion against this revision.
+
 **Host checks passed. Play remains disabled.** The optional companion is a separate package. The framework no longer loads its client library into other apps. The phone continues to run the original Lineage build.
 
 ## Build boundary

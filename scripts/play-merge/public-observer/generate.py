@@ -1,4 +1,4 @@
-"""Prepare an isolated revision 6 observer experiment. Never enable the module."""
+"""Prepare an isolated revision 6 or 7 observer experiment. Never enable the module."""
 from pathlib import Path
 import sys
 
@@ -16,12 +16,14 @@ def replace(text, old, new, count=1):
     return text.replace(old, new)
 
 
-def generate(preview, dest):
+def generate(preview, dest, revision=6):
     dest.mkdir(mode=0o700)
     app = dest / "module"
-    adapt(preview, app)
-    check(aggregate(app, files(app)) == "30f94175157621b4d431e23f43a5b5b87f07bb3f29324b09db8bd2999c91cc68",
-          "expected disabled public-companion experiment")
+    adapt(preview, app, revision)
+    check(aggregate(app, files(app)) == {
+        6: "30f94175157621b4d431e23f43a5b5b87f07bb3f29324b09db8bd2999c91cc68",
+        7: "379e289c3c11d8ce200c139925748b6a0d29fe49b242f64415c7225605b9cab9",
+    }[revision], "expected disabled public-companion experiment")
     pkg = app / "src" / PACKAGE
     original = preview / "tree/packages/apps/GmsCompat/src" / PACKAGE
     internal = "com.android.internal.gmscompat.IEmulatedSettingObserver"
@@ -59,8 +61,16 @@ def generate(preview, dest):
     (g / "IGms2Gca.aidl").write_text(replace(aidl, "void privSettingsRegisterObserver",
                                             "boolean privSettingsRegisterObserver"))
 
-    lib = regular(core, G + "/GmsCompatLib.java").read_text()
-    lib = replace(lib, "trustedLibrary(Context ctx) {", """trustedLibrary(Context ctx) {
+    if revision == 7:
+        # Call the companion-only UID check. Never synthesize the client loader.
+        source = regular(core, G + "/GmsCompatTrust.java").read_bytes()
+        (g / "GmsCompatTrust.java").write_bytes(source)
+        adapter = g / "EmulatedObservers.java"
+        adapter.write_text(replace(adapter.read_text(), "GmsCompatLib.isTrustedCompanion",
+                                   "GmsCompatTrust.isTrustedCompanion"))
+    else:
+        lib = regular(core, G + "/GmsCompatLib.java").read_text()
+        lib = replace(lib, "trustedLibrary(Context ctx) {", """trustedLibrary(Context ctx) {
         return trustedLibrary(ctx, -1);
     }
 
@@ -69,9 +79,9 @@ def generate(preview, dest):
     }
 
     private static android.content.pm.ApplicationInfo trustedLibrary(Context ctx, int expectedUid) {""")
-    lib = replace(lib, "if (app == null || app.uid == lib.uid)",
-                  "if (app == null || app.uid == lib.uid || (expectedUid >= 0 && app.uid != expectedUid))")
-    (g / "GmsCompatLib.java").write_text(lib)
+        lib = replace(lib, "if (app == null || app.uid == lib.uid)",
+                      "if (app == null || app.uid == lib.uid || (expectedUid >= 0 && app.uid != expectedUid))")
+        (g / "GmsCompatLib.java").write_text(lib)
 
     caller = regular(core, G + "/GmsCompatApp.java").read_text()
     caller = replace(caller, "import android.util.ArraySet;\n", "")
