@@ -1,0 +1,40 @@
+# Per-app routing in Owner
+
+**Decision** — Use the VPN client's split tunneling for route selection and existing LineageOS controls for access restrictions. Keep unconfigured apps on their current settings. Start with Instagram as the sole candidate for a custom rule. No extra VPN firewall, root daemon or framework patch is planned. All combinations below require device testing.
+
+## Available controls
+
+In App info → Wi-Fi & mobile data, inspect network access, cellular, Wi-Fi, VPN and background controls. Labels can vary. The frozen [Settings code](https://github.com/LineageOS/android_packages_apps_Settings/blob/252409ee930c9f002fe63f7abc339cb61897e63a/src/com/android/settings/datausage/AppDataUsage.java) maps the switches to UID restrictions. The background option alone only targets metered background traffic.
+
+| Desired mode | VPN client | LineageOS app controls | Expected behavior |
+|---|---|---|---|
+| Direct | Exclude the app or leave it outside an inclusion list | Network, cellular and Wi-Fi on. Leave VPN switch at default | Ordinary internet and DNS outside the client. LAN can remain reachable |
+| VPN, fallback allowed | Include app and configure routes | Network, cellular, Wi-Fi and VPN on | Client handles configured routes. Direct traffic possible when disconnected or outside those routes |
+| VPN, kill switch | Include app and select full internet routing | Network and VPN on, Wi-Fi and cellular off for this app | Lineage requests UID lockdown. Verify all failure cases before using |
+| Blocked | Either | Master network access off | Intended to deny network access for the UID. Check local, VPN, Ethernet and delegated requests separately |
+
+Keep previous settings for restoration. When applying strict rules, close the target and block it first, configure the client, then verify the resulting switch combination before use. Treat unknown or mixed states as Custom. Toggling the VPN permission alone cannot select a direct route. Avoid changing device-wide lockdown to implement a single-app preference. Existing global lockdown can prevent excluded apps reaching the internet.
+
+### Why try the built-in kill switch first
+
+The pinned [Lineage policy constants](https://github.com/LineageOS/android_frameworks_base/blob/9267ac4a5fd7a2480466c486f956b5c1698b147d/core/java/android/net/NetworkPolicyManager.java) define lockdown when both cellular and Wi-Fi are rejected and VPN is allowed. [NetworkPolicyManagerService](https://github.com/LineageOS/android_frameworks_base/blob/9267ac4a5fd7a2480466c486f956b5c1698b147d/services/core/java/com/android/server/net/NetworkPolicyManagerService.java) requests setRequireVpnForUids on policy changes and restores it at startup. [ConnectivityManager](https://github.com/LineageOS/android_packages_modules_Connectivity/blob/c9f3e7795256bd4a3f99d02e604e24fd1552c2b3/framework/src/android/net/ConnectivityManager.java) documents asynchronous enforcement. [ConnectivityService](https://github.com/LineageOS/android_packages_modules_Connectivity/blob/c9f3e7795256bd4a3f99d02e604e24fd1552c2b3/service/src/com/android/server/ConnectivityService.java) checks VPN applicability and bypass. Verify the installed module version and behavior.
+
+This condition requires a qualifying VPN. It does not pin a provider, exit node or public IP. A VPN client can forward traffic outside the intended exit. Test loss of the exit while the VPN stays up. If that leaks, leave strict exit mode unavailable.
+
+## Tailscale and Linux
+
+* [Android VPN](https://developer.android.com/develop/connectivity/vpn) allows one active VPN service in Owner. A second VPN-based firewall would compete with Tailscale. [Tailscale split tunneling](https://tailscale.com/docs/features/client/android-app-split-tunneling) supports either inclusion or exclusion. Its [client code](https://github.com/tailscale/tailscale-android/blob/a160125fdda6341ee68e7f37eda820282f31a538/android/src/main/java/com/tailscale/ipn/IPNService.kt) uses Android package lists. Verify the installed version, compulsory exclusions and DNS handling.
+* **Recommended initial setup** — If phone-side Tailscale is wanted, include only clients needing the tailnet, such as Termux or the desktop host. Leave Instagram outside. The laptop's Tailscale connection to USB ADB is independent. Preserve it during tests.
+* **Optional VPN internet** — Include Instagram and choose a trusted [exit node](https://tailscale.com/docs/features/exit-nodes) for internet egress. This affects other included apps too. Normal tailnet routing alone leaves public traffic direct. A home exit exposes the home's public IP to sites. Check operator trust, DNS and exit reachability. Including Instagram can expose tailnet services, so withhold this mode if those services must remain inaccessible and filtering is unverified.
+* Termux subprocesses and the [PRoot desktop](../../modules/desktop-host/README.md) generally share their respective host UIDs. Verify actual socket ownership. The [native Arch trial](../../modules/arch-terminal/launcher.go) uses UID 65532 and a separate network namespace. Its Android download helper uses the app's network. Keep the trial offline. Future guest networking needs separate testing or a narrowly scoped authenticated broker. Linux programs sharing one UID cannot be routed individually by Android package lists.
+
+## LAN restrictions
+
+Keep LAN policy independent of routing. [Android 16 local network protection](https://developer.android.com/privacy-and-security/local-network-permission) is opt-in. Do not assume a general per-app LAN permission. Tailscale's exit-node LAN setting affects the client, and tailnet grants limit identities and destinations. Neither guarantees per-app isolation on the phone. Test physical LAN, routed subnets, exit-side private networks, tailnet peers, localhost, multicast and IPv6 separately. Protect Linux services even on loopback. For strict denial, first evaluate destination rules in the chosen client or a controlled gateway covering all paths. If coverage fails, mark LAN-only restrictions unavailable. Defer privileged UID filtering pending a separate security review.
+
+## Validation before Settings development
+
+1. Use two disposable test apps with distinct UIDs and controlled endpoints. Record only pass/fail results. Preserve existing rules and check shared UIDs, package replacement and uninstall/reinstall.
+2. Verify public IPv4 and IPv6 egress and DNS for both apps, including direct IP, UDP/QUIC, explicit network binding, existing sockets, VPN DNS, LAN, localhost, tailnet and Ethernet if available. Confirm a blocked app cannot use a helper as a proxy. Shared Play push may still arrive through the Play services UID.
+3. Repeat during Wi-Fi to cellular handoff, disconnect, reconnect, client crash, exit loss, provider replacement and reboot before and after unlock. Require zero direct test traffic in strict mode. Confirm unrelated calls, messages, Termux, desktop networking and the USB control path still work. Restore originals and verify.
+4. Only if the current workflow remains awkward, add a Settings summary with shortcuts to the existing app controls and client. Show configured policy separately from observed routing. Avoid writing VPN-private settings or claiming VPN coverage based on a switch. No new framework interface unless a measured gap justifies it.

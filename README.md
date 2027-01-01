@@ -4,7 +4,7 @@ Hardware controls for LineageOS and a native ARM64 Linux desktop experiment for 
 
 **Experimental source for developers.** This repository contains no flashable ROM, firmware, APKs or signing keys. The same device identifier can cover different hardware and firmware variants. Never infer flash compatibility from the codename alone.
 
-[Sandboxed Google Play integration plan](docs/development/sandboxed-play.md) covers profile isolation, ROM dependencies and validation.
+[Sandboxed Google Play integration plan](docs/development/sandboxed-play.md) covers one Owner, Instagram permissions and ROM validation. See [per-app VPN routing](docs/development/app-routing.md) for LineageOS and Tailscale.
 
 [Desktop package rehearsal](scripts/linux/arch-stage/desktop.md) covers the host package checks and separate PRoot trial image.
 

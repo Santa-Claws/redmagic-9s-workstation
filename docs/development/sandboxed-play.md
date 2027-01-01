@@ -1,20 +1,35 @@
-# Sandboxed Google Play on tiro
+# One Owner, sandboxed Play and app permissions on tiro
 
-**Design proposal for LineageOS 23.2, Android 16.** No Play port has been tested on this build. The goal is the official Play Store, sign-in, installs, updates and push delivery in a dedicated Android user. Keep the owner independent of Google. A custom ROM with an unlocked bootloader and root cannot offer the same security guarantees as a supported, locked GrapheneOS device.
+**Decision for LineageOS 23.2 / Android 16** — Run daily apps, official Google Play, Termux, Arch and Hyprland in Owner. Keep a single launcher, notification stream and account session. Instagram is the only app targeted for extra restrictions. No secondary user, work profile or Private Space setup. This is a design and source audit. Play compatibility and VPN enforcement remain untested on hardware.
 
-## Where apps live
+Android gives apps separate UIDs and private data by default. In Owner, apps can cooperate through Play APIs, exported components, shared content and user grants. Play can observe requests made to it. Restricting one UID does not constrain every service it can contact. Root and an unlocked bootloader further limit comparisons with a supported GrapheneOS phone.
 
-| Space | Contents | Boundary to verify |
-| --- | --- | --- |
-| Owner | Phone, SMS, contacts, photos, trusted apps and existing desktop controls | No Play services, Store or Google account. No automatic sharing into other users |
-| Play, a full secondary user | Google Play services, Play Store and only apps needing them | Separate lock, account and app data. No root, telephony sharing, accessibility automation, shared files, or desktop bridges |
-| Optional additional user | Apps that should be kept apart from the first Play group | Separate app data. Install Play here only if needed. Reusing an account links activity |
+## Everyday defaults
 
-Use Android's per-app UID sandbox inside each user. Apps in the same user can communicate through exposed interfaces, including Play APIs. A Store app that depends on Play must run alongside Play. An app installed for multiple users can share the same package version. Test update effects across users. Separate users still share the kernel, radio, system services and device network. Root, privileged software and ADB are trusted across these boundaries. Hidden directories provide no access control.
+* Keep SELinux enforcing. Audit the actual Magisk grants before testing. Allowlist only reviewed, necessary launchers with verified package identity and signer. Revoke stale grants after review. No automatic approvals, standing Shell grant, generic root command endpoint or root for Play, Instagram, Termux or VPN clients. Limit the existing Arch launcher to fixed operations and drop privileges before accepting input.
+* Check exported intents, URI grants, mapper accessibility events, localhost, abstract sockets, clipboard and file sharing with Linux running and stopped. Require authenticated or private IPC for bridges. Keep broad Android storage mounts and root sockets away from guests. Test with synthetic files and contacts.
+* Leave normal apps on existing defaults. Follow the [network plan](app-routing.md) for optional routing. Keep phone, IMS and messaging settings unchanged.
 
-Start with a full secondary user because the owner runs a root-capable Linux environment and an accessibility mapper. Stop the Play user explicitly to end its session and verify that its processes exit. Switching back alone may leave it running. Expect push delivery to stop while stopped. Test incoming calls and owner notifications before relying on it. Android [multi-user support](https://source.android.com/docs/devices/admin/multi-user) varies by device.
+## Instagram first
 
-For app drawer convenience, evaluate [Private Space](https://source.android.com/docs/security/features/private-space) second. Locking stops its apps. Test the launcher's lock controls, accessibility exposure while unlocked, VPN routing, picker and share flows. A managed work profile adds a policy controller and cross-profile policy to audit. Neither option supplies Play compatibility.
+| Area | Initial policy | Usability test |
+|---|---|---|
+| Contacts | Deny contacts and leave in-app contact uploading off | Login, search and DMs without address book access |
+| Photos and files | Use Android Photo Picker, selected media or an explicit share. Deny broad library and all-files access | Post one selected image and a video. Confirm an unselected marker stays unavailable |
+| Camera and microphone | Deny until needed, then use one-time or while-in-use where offered | Capture a story and record a voice message. Check revocation |
+| Location and devices | Deny location, nearby devices, phone, SMS and special access | Feed and posting without grants. IP-based location remains possible |
+| Notifications and background | Keep notifications available for DMs. Avoid blanket battery or background blocks | Receive a message after sleep and confirm uploads finish |
+| Network | Start with normal connectivity outside the tailnet. Offer verified VPN-only mode separately | Verify DNS, internet egress and LAN exposure before making isolation claims |
+
+Previously uploaded contacts or copied files can persist after revocation. Do not delete account data as part of configuration.
+
+## Permissions audit and port criteria
+
+The frozen [Lineage PermissionController](https://github.com/LineageOS/android_packages_modules_Permission/tree/ee30155a8872cd022b5b7fb1983fdcf09e752723/PermissionController/src) contains selected-media grant handling. The inspected controller and local Settings sources showed no Graphene scope controls. Verify installed behavior with a test app before adding code. Use permission management, one-time grants, approximate location, auto-reset and the privacy dashboard where available. Check app-specific special access separately.
+
+* **Storage Scopes** — Start with [selected media](https://developer.android.com/about/versions/14/changes/partial-photo-video-access), the system photo and document pickers and share intents. If an app insists on broad access, evaluate the Graphene framework, PermissionController, MediaProvider and filesystem filtering together. Test app-created files, selected directories, denied siblings, metadata, saved URI grants, reboot and revocation.
+* **Contact Scopes** — Start with denial. Where supported, [contact picking](https://developer.android.com/guide/components/intents-common#Contacts) grants narrow access to a selection. For apps requiring a full permission, evaluate ContactsProvider, permission UI and framework changes for an empty or selected view. Test lookup by number, groups, photos, writes and sync with dummy records.
+* [Graphene scopes](https://grapheneos.org/features/#storage-scopes) can present a compatible permission view while restricting data. Never simulate success without enforcing the underlying data limits. Keep both ports independent of Play and defer them if the ordinary controls meet the use case.
 
 ## Why this needs ROM work
 
@@ -22,25 +37,19 @@ For app drawer convenience, evaluate [Private Space](https://source.android.com/
 
 ## Implementation order
 
-1. **Record the baseline.** Run the probe below. Confirm Settings can create a full secondary user, then use synthetic files and contacts to test separation before adding any account. Inspect Magisk multiuser policy and check that the mapper, terminal, desktop helpers and privileged grants stay out of the new user. Check loopback listeners, abstract sockets, shared mounts and exported launcher intents with Linux both active and stopped. A localhost-only service can still need authentication. If the secondary user can control a privileged helper, fix that first.
+1. **Record the Owner baseline.** Run the probe below. Verify the permission and bridge checks above before installing Play. Keep the daily phone untouched during source experiments.
 2. **Build an isolated source experiment.** Freeze the actual signed build manifest, device patches and toolchain. Compare its framework revision with this [Android 16 QPR2 upstream manifest](https://github.com/GrapheneOS/platform_manifest/blob/337c309956cf5338589b96275ef38d16425c3cd1/default.xml). This historical snapshot identifies projects, not a current security baseline. Pin compatible immutable commits and review subsequent security fixes before deployment. Track paths, licenses, dependencies and local diffs. Avoid importing Pixel hardware, bootloader or vendor changes.
 3. **Port the compatibility layer behind a build option.** Trace framework startup and package identity checks, package visibility, permissions, Binder exception handling, installer sessions, background jobs, notifications and location routing in frameworks/base. Audit dependencies in PermissionController, PackageInstaller, Settings, product configuration and SELinux. Bring up [GmsCompat](https://github.com/GrapheneOS/platform_packages_apps_GmsCompat), AppCompatConfig and the matching external configuration artifacts. Separate trusted OS helpers from Google UIDs. Require the correct package and signing identity for every specialized path, enforce the calling user, and test a mismatched signer. No blanket permission grants, signature spoofing, privileged Google packages or SELinux relaxation.
 4. **Solve distribution before login.** Audit the upstream App Store client, repository eligibility, config signing keys and update chain on a downstream ROM. Do not assume GrapheneOS infrastructure will serve this build. Require a reproducible, authorized source for complete Google-signed split packages and validated signer lineage. Keep proprietary binaries out of Git. For a fresh install target Play services and Store together. The upstream guide describes Google Services Framework as a legacy dependency. Track [GmsCompatConfig updates](https://github.com/GrapheneOS/platform_packages_apps_GmsCompat/releases) independently of full OTAs. Block rollout if configuration and Google app updates cannot be maintained.
-5. **Test away from the daily phone.** Build a disposable ARM64 virtual Android target first. Use a test account only after isolation checks. Verify Store login, install and update a free app, rejection of unauthorized installs, app uninstall, notification delivery, permission denial, reboot and session stop. Verify missing permissions fail safely. Exercise a Play update and a config update. Virtual results cannot prove hardware integrity, telephony or DRM.
+5. **Test away from the daily phone.** Build a disposable ARM64 virtual Android target first. Use a test account only after isolation checks. Verify Store login, install and update a free app, rejection of unauthorized installs, app uninstall, notification delivery, permission denial, reboot and account removal. Verify missing permissions fail safely. Exercise a Play update and a config update. Virtual results cannot prove hardware integrity, telephony or DRM.
 6. **Stage a separately approved device trial.** Review the signed OTA diff, security levels, recovery and exact matching boot images. Preserve signing continuity, verified backups and a tested recovery route. A previous build may reject newer app data or rollback indices. Never assume a downgrade works. No flashing, wipe, slot or boot-security changes are part of this plan. Retest calls, SMS, data, IMS, battery, triggers, slider, audio and Linux coexistence for 72 hours. Record Play Integrity, payments, banking and DRM individually. Store login alone proves none of them.
 
-## Read-only probe
+## Read-only Owner probe
 
-From the repository root, with one phone selected via ANDROID_SERIAL, run
+Select the phone via ANDROID_SERIAL, then run from the repository root.
 
 ```sh
 adb shell -T sh -s < scripts/diagnostics/play-boundary.sh
-# After creating a user, substitute the actual numeric ID for 10.
-adb shell -T sh -s 10 < scripts/diagnostics/play-boundary.sh
 ```
 
-The initial tiro check found SELinux enforcing, four supported switchable users and all three Google packages absent in owner. The private profile type was enabled. Launcher behavior remains untested. After porting, expect only the secondary user to have Store and services, with neither SYSTEM nor PRIVILEGED flags. The probe is a screening check. Independently review runtime grants, app-ops, roles, system allowlists, cross-user permissions, SELinux domains and actual data access. Use dummy contacts, media and clipboard markers in both directions. Verify the owner has no Google account or Google processes after reboot.
-
-## Follow-on privacy features
-
-Prioritize [Network permission, Storage Scopes and Contact Scopes](https://grapheneos.org/features/) as separate changes. First inventory existing Lineage controls. Test network denial over IPv4, IPv6, DNS, VPN and localhost, including indirect access through cooperating apps. For scopes, start with Android pickers and denied broad permissions, then review framework, provider and permission UI changes needed for per-app selected views. Test revocation, reboot and updates. Evaluate location redirection and USB restrictions separately, preserving recovery access. Keep the build usable with Play omitted throughout.
+The baseline showed SELinux enforcing and no Play services, Store or Google Services Framework in Owner. After the port require Store and services in Owner with neither SYSTEM nor PRIVILEGED flags. Check the active package, original factory status, signer lineage, runtime grants, app-ops, roles, allowlists and SELinux domains independently. This probe alone cannot establish isolation. Verify user consent for installs, denial of silent privileged operations, notification delivery and a clean uninstall path. Keep Play optional at every build.
