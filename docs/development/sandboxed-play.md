@@ -1,5 +1,9 @@
 # One Owner, sandboxed Play and app permissions on tiro
 
+[Android 16 metadata checks](play-sdk-bound-state.md) distinguish a fresh Play services install from a retained shared identity. [Upstream startup and update tests](../../scripts/play-merge/sdk-release-policy/) show why the project keeps a separate release gate. The [Core flag replay](play-sdk-core-flags.md) stops before broadcasting. Google Play remains unavailable for daily use.
+
+For Instagram, [one-picture sharing](pixel-share.md) passed a synthetic device test with separate app UIDs and explicit revocation. Instagram itself and the full chooser path remain untested.
+
 [The Android 16 startup test](play-sdk-startup-device.md) rejected a different caller and untrusted configuration replacements over a live Binder connection. The [catalog checkpoint](play-catalog-checkpoint.md) remembers verified release metadata between reviews. Neither test enables the Store.
 
 The [Owner authenticator preflight](play-sdk-account-check.md) can check the historical Core package, authenticator metadata and service declaration without accessing accounts. A match cannot authorize sign-in.

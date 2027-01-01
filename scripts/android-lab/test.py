@@ -18,6 +18,51 @@ def reject(a, path):
     raise AssertionError("invalid artifact accepted")
 
 
+def cluster_tests(root):
+    base = root / "base.apk"
+    other = root / "split_config.en.apk"
+
+    def refused(path=root, name="example.cluster"):
+        try:
+            host.apk_options({name: path})
+        except ValueError:
+            return
+        raise AssertionError("accepted invalid cluster")
+
+    refused()
+    base.write_bytes(b"")
+    base.chmod(0o600)
+    refused()
+    base.write_bytes(b"fixture")
+    refused(name="example/cluster")
+    refused(name="../other")
+    refused(name="local")
+    other.write_bytes(b"split")
+    other.chmod(0o600)
+    require(host.apk_options({"example.cluster": root}) == [
+        "--ro-bind", base, "/candidate/example.cluster/base.apk",
+        "--ro-bind", other, "/candidate/example.cluster/split_config.en.apk",
+    ], "unexpected APK exposure")
+    other.chmod(0o644)
+    refused()
+    other.unlink()
+    other.symlink_to(base)
+    refused()
+    other.unlink()
+    other.hardlink_to(base)
+    refused()
+    other.unlink()
+    other.mkdir()
+    refused()
+    other.rmdir()
+    for name in ("unexpected.apk", "split_..apk", "split_app.jar", "secret.txt"):
+        item = root / name
+        item.write_bytes(b"x")
+        refused()
+        item.unlink()
+    print("Rejected 13 malformed APK inputs.")
+
+
 def main():
     if len(sys.argv) != 4:
         sys.exit("test.py FROZEN HOST_DEPS SCRATCH")
@@ -25,6 +70,8 @@ def main():
     frozen, deps, scratch = [Path(p).resolve(strict=True) for p in sys.argv[1:]]
     with TemporaryDirectory(dir=private(scratch)) as tmp:
         root = Path(tmp)
+        (root / "test").mkdir(mode=0o700)
+        cluster_tests(root / "test")
         archives = list(pinned())
         require(len(archives) == 30, "artifact count")
         for a in archives:

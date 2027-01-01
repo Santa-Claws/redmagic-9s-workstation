@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat;
+
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningDetails;
+import android.content.pm.SigningInfo;
+import android.content.pm.parsing.ApkLiteParseUtils;
+import android.content.pm.parsing.result.ParseTypeImpl;
+import android.content.res.TypedArray;
+
+import com.android.internal.pm.parsing.pkg.PackageImpl;
+import com.android.internal.pm.pkg.parsing.ParsingPackage;
+import com.android.internal.pm.pkg.parsing.ParsingPackageUtils;
+import com.android.server.pm.PackageSetting;
+import com.android.server.pm.parsing.PackageInfoUtils;
+import com.android.server.pm.pkg.PackageUserStateInternal;
+
+import java.io.File;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.Implements;
+
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(shadows=BoundStateTest.PlatformSigningInfo.class, sdk=36, manifest=Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+public class BoundStateTest {
+    @Implements(SigningInfo.class)
+    public static class PlatformSigningInfo {} // Call through to Android's actual SigningInfo.
+
+    private static final String CORE = "com.google.android.gms";
+    private static final String STORE = "com.android.vending";
+
+    static final class Parser implements ParsingPackageUtils.Callback {
+        public boolean hasFeature(String name) { return false; }
+        public Set<String> getHiddenApiWhitelistedApps() { return Set.of(); }
+        public Set<String> getInstallConstraintsAllowlist() { return Set.of(); }
+        public ParsingPackage startParsingPackage(String pkg, String base, String path,
+                TypedArray values, boolean core) {
+            return PackageImpl.forParsing(pkg, base, path, values, core, this);
+        }
+    }
+
+    private static SigningDetails details(Signature... lineage) throws Exception {
+        return new SigningDetails(new Signature[]{lineage[lineage.length - 1]},
+                SigningDetails.SignatureSchemeVersion.SIGNING_BLOCK_V3, lineage);
+    }
+
+    private static final class Fixture {
+        final int uid;
+        final String name;
+        final String[] peers;
+        final PackageImpl parsed;
+        final PackageSetting state;
+        final Signature[] certs;
+        final ApplicationInfo bound;
+        final ApplicationInfo loaded;
+        final PackageInfo installed;
+
+        Fixture(String name) throws Exception {
+            this.name = name;
+            boolean core = name.equals(CORE);
+            uid = core ? 10255 : 10256;
+            peers = new String[]{name};
+            File f = new File("/candidate", name);
+            var lite = ApkLiteParseUtils.parseClusterPackageLite(
+                    ParseTypeImpl.forParsingWithoutPlatformCompat(), f, 0);
+            if (!lite.isSuccess()) fail(lite.getErrorMessage());
+            var result = ParsingPackageUtils.parseDefault(
+                    ParseTypeImpl.forParsingWithoutPlatformCompat(), f, 0, List.of(), false, new Parser());
+            if (!result.isSuccess()) fail(result.getErrorMessage());
+            parsed = (PackageImpl) result.getResult();
+            String[] pem = core ? new String[]{"@com.google.android.gms@"} :
+                    new String[]{"@com.android.vending@"};
+            certs = Arrays.stream(pem).map(v -> new Signature(Base64.getDecoder().decode(v)))
+                    .toArray(Signature[]::new);
+            SigningDetails sd = details(certs);
+            parsed.setUid(uid);
+            parsed.setSigningDetails(sd);
+            parsed.hideAsFinal();
+            state = new PackageSetting(name, null, f, 0, 0, new UUID(1, 2)).setAppId(uid)
+                    .setPkg(parsed).setSigningDetails(sd).setPrimaryCpuAbi("arm64-v8a");
+            installed = query();
+            bound = copy(installed.applicationInfo);
+            loaded = copy(installed.applicationInfo);
+            assertEquals(name, lite.getResult().getPackageName());
+            assertArrayEquals(lite.getResult().getSplitNames(), bound.splitNames);
+            assertEquals(core ? 11 : 6, bound.splitNames.length);
+            assertEquals(core, parsed.isLeavingSharedUser());
+            assertEquals(core ? "com.google.uid.shared" : null, parsed.getSharedUserId());
+            assertNull(installed.sharedUserId);
+            assertEquals(core ? 3 : 2, installed.signingInfo.getSigningCertificateHistory().length);
+            assertTrue(parsed.getActivities().stream().anyMatch(a -> name.equals(a.getProcessName()))
+                    || parsed.getServices().stream().anyMatch(s -> name.equals(s.getProcessName())));
+            if (core) {
+                assertTrue(parsed.getReceivers().stream().anyMatch(
+                        r -> (CORE + ".persistent").equals(r.getProcessName())));
+            } else {
+                assertFalse(parsed.getRequestedPermissions().contains("android.permission.REQUEST_INSTALL_PACKAGES"));
+            }
+            assertTrue("fresh process snapshot " + name, matches(installed));
+        }
+
+        PackageInfo query() {
+            return PackageInfoUtils.generate(parsed, null, PackageManager.GET_SIGNING_CERTIFICATES,
+                    1, 2, Set.of(), Set.of(), PackageUserStateInternal.DEFAULT, 0, state);
+        }
+
+        boolean matches(PackageInfo pkg) {
+            return OwnerSnapshot.matches(uid, name, peers, bound, loaded, pkg);
+        }
+
+        static ApplicationInfo copy(ApplicationInfo source) {
+            var temp = new ApplicationInfo(source);
+            temp.splitNames = temp.splitNames.clone();
+            temp.splitSourceDirs = temp.splitSourceDirs.clone();
+            temp.splitPublicSourceDirs = temp.splitPublicSourceDirs.clone();
+            return temp;
+        }
+
+        void refuse(Consumer<ApplicationInfo> change) {
+            ApplicationInfo other = copy(bound);
+            change.accept(other);
+            assertFalse(OwnerSnapshot.matches(uid, name, peers, other, loaded, installed));
+            assertFalse(OwnerSnapshot.matches(uid, name, peers, bound, other, installed));
+            PackageInfo pkg = query();
+            pkg.applicationInfo = other;
+            assertFalse(matches(pkg));
+        }
+    }
+
+    @Test public void freshAndRetained() throws Exception {
+        Fixture c = new Fixture(CORE);
+        Fixture s = new Fixture(STORE);
+        assertFalse(c.matches(s.installed));
+        assertFalse(s.matches(c.installed));
+        assertTrue(OwnerSnapshot.matches(c.uid, CORE + ".persistent", c.peers, c.bound, c.loaded, c.installed));
+        c.state.setSharedUserAppId(c.uid);
+        PackageInfo retained = c.query();
+        assertEquals("com.google.uid.shared", retained.sharedUserId);
+        assertFalse(c.matches(retained));
+    }
+
+    @Test public void identitiesAndProcesses() throws Exception {
+        for (String name : List.of(CORE, STORE)) {
+            Fixture f = new Fixture(name);
+            for (String process : new String[]{null, "", name + ":isolated_service",
+                    name + ".ui", name + ".unstable", name + ":background", name + ".learning",
+                    name.equals(STORE) ? STORE + ".persistent" : STORE}) {
+                assertFalse(OwnerSnapshot.matches(f.uid, process, f.peers, f.bound, f.loaded, f.installed));
+            }
+            for (String[] peers : new String[][]{null, {}, {null}, {name, name}, {"other"}, {name, "other"}}) {
+                assertFalse(OwnerSnapshot.matches(f.uid, name, peers, f.bound, f.loaded, f.installed));
+            }
+            assertFalse(OwnerSnapshot.matches(f.uid, name, f.peers, null, f.loaded, f.installed));
+            assertFalse(OwnerSnapshot.matches(f.uid, name, f.peers, f.bound, null, f.installed));
+            assertFalse(f.matches(null));
+            for (int uid : new int[]{0, 1000, 2000, 9999, 20000, 20256, 99000, 110255}) {
+                // Matching metadata in the wrong user or UID range.
+                PackageInfo other = f.query();
+                other.applicationInfo = Fixture.copy(f.bound);
+                other.applicationInfo.uid = uid;
+                assertFalse(OwnerSnapshot.matches(uid, name, f.peers, other.applicationInfo,
+                        other.applicationInfo, other));
+            }
+        }
+    }
+
+    @Test public void applicationDrift() throws Exception {
+        for (String name : List.of(CORE, STORE)) {
+            Fixture f = new Fixture(name);
+            f.refuse(a -> a.uid++);
+            f.refuse(a -> a.packageName += "x");
+            f.refuse(a -> a.processName += ".persistent");
+            f.refuse(a -> a.enabled = false);
+            f.refuse(a -> a.versionCode++);
+            f.refuse(a -> a.longVersionCode += 1L << 32);
+            f.refuse(a -> a.targetSdkVersion--);
+            f.refuse(a -> a.primaryCpuAbi = "armeabi-v7a");
+            f.refuse(a -> a.sourceDir = null);
+            f.refuse(a -> a.sourceDir = a.publicSourceDir = "/new/base.apk");
+            f.refuse(a -> a.publicSourceDir = "");
+            f.refuse(a -> a.splitNames = null);
+            f.refuse(a -> a.splitNames[0] = a.splitNames[1]);
+            f.refuse(a -> a.splitSourceDirs = null);
+            f.refuse(a -> a.splitPublicSourceDirs = null);
+            f.refuse(a -> a.splitSourceDirs[0] = a.splitPublicSourceDirs[0] = a.splitSourceDirs[1]);
+            f.refuse(a -> a.splitSourceDirs = a.splitPublicSourceDirs = new String[0]);
+            f.refuse(a -> a.flags &= ~ApplicationInfo.FLAG_INSTALLED);
+            f.refuse(a -> a.flags &= ~ApplicationInfo.FLAG_HAS_CODE);
+            for (int flag : new int[]{ApplicationInfo.FLAG_DEBUGGABLE, ApplicationInfo.FLAG_SYSTEM,
+                    ApplicationInfo.FLAG_UPDATED_SYSTEM_APP, ApplicationInfo.FLAG_TEST_ONLY,
+                    ApplicationInfo.FLAG_STOPPED, ApplicationInfo.FLAG_PERSISTENT, ApplicationInfo.FLAG_SUSPENDED})
+                f.refuse(a -> a.flags |= flag);
+            for (int flag : new int[]{ApplicationInfo.PRIVATE_FLAG_PRIVILEGED,
+                    ApplicationInfo.PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY,
+                    ApplicationInfo.PRIVATE_FLAG_HIDDEN, ApplicationInfo.PRIVATE_FLAG_INSTANT,
+                    ApplicationInfo.PRIVATE_FLAG_STATIC_SHARED_LIBRARY})
+                f.refuse(a -> a.privateFlags |= flag);
+            assertTrue(f.matches(f.installed));
+        }
+    }
+
+    @Test public void signaturesAndInstalledPackage() throws Exception {
+        for (String name : List.of(CORE, STORE)) {
+            Fixture f = new Fixture(name);
+            Signature first = f.certs[0];
+            Signature last = f.certs[f.certs.length - 1];
+            for (SigningInfo info : new SigningInfo[]{
+                    null, new SigningInfo(), new SigningInfo(details(last)),
+                    new SigningInfo(details(last, first)), new SigningInfo(details(first, first, last)),
+                    new SigningInfo(new SigningDetails(new Signature[]{first, last}, 3)),
+                    new SigningInfo(new SigningDetails(new Signature[]{first}, 3, f.certs))}) {
+                PackageInfo pkg = f.query();
+                pkg.signingInfo = info;
+                assertFalse(f.matches(pkg));
+            }
+            PackageInfo pkg = f.query();
+            pkg.applicationInfo = null;
+            assertFalse(f.matches(pkg));
+            pkg = f.query();
+            pkg.setLongVersionCode(pkg.getLongVersionCode() + 1);
+            assertFalse(f.matches(pkg));
+            pkg = f.query();
+            pkg.splitNames = null;
+            assertFalse(f.matches(pkg));
+            pkg = f.query();
+            pkg.packageName = null;
+            assertFalse(f.matches(pkg));
+            assertTrue(f.matches(f.installed));
+        }
+    }
+}

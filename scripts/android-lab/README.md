@@ -19,6 +19,7 @@ The 30 dependencies occupy about 42 MiB. They come from [Maven Central](https://
 
 * Python prepares fixtures on the host. Use reviewed code and a trusted frozen JDK 21. The module export for Robolectric’s file descriptor handling applies only to that test JVM.
 * Compilation and JUnit run in a fresh user, PID, IPC, network and UTS namespace with a cleared environment. The read-only inputs are /usr, the frozen JDK, one checked android-all archive, the verified classpath and the prepared fixture. The guest has a temporary home and no host USB or ADB mount. Never put credentials in these inputs.
+* The optional [package cluster test](../../docs/development/play-sdk-bound-state.md) binds each verified APK read-only under /candidate, outside the classpath. Callers verify contents before using this option. The host checks private file modes, filenames and links. Thirteen invalid inputs are covered. No package data is mounted by default.
 * The [offline configuration](https://robolectric.org/configuring/) selects API 36, the local non-preinstrumented Android archive and legacy graphics. The smoke test checks the environment, network interfaces, Parcel round trip and 120 invalid cache cases.
 * Robolectric substitutes parts of Android, including native Parcel operations. Use it to exercise Java control flow, data handling and callbacks. Kernel Binder bytes, VPN enforcement, package installation, SELinux and real user interaction still need separate device checks.
 

@@ -23,7 +23,33 @@ exec java --add-exports=java.base/jdk.internal.access=ALL-UNNAMED \
 """
 
 
-def run(frozen, cache, scratch, populate, *tests):
+def apk_options(clusters):
+    """Expose only explicitly supplied, preverified APKs as data, outside all classpaths."""
+    if clusters is None:
+        return []
+    require(isinstance(clusters, dict) and 0 < len(clusters) <= 8, "expected package clusters")
+    args = []
+    for package, source in clusters.items():
+        require(isinstance(package, str) and re.fullmatch(
+                r"[a-zA-Z]\w*(?:\.[a-zA-Z]\w*)+", package, re.ASCII), "invalid package")
+        require(isinstance(source, Path) and source.is_absolute() and source.resolve() == source,
+                "expected physical absolute directory")
+        directory = private(source)
+        files = sorted(directory.iterdir())
+        require(0 < len(files) <= 100 and directory / "base.apk" in files, "missing base or too many splits")
+        for item in files:
+            require(re.fullmatch(r"(?:base|split_[A-Za-z0-9_]+(?:[.][A-Za-z0-9_]+)*)[.]apk",
+                                 item.name)
+                    and not item.is_symlink() and item.is_file(), "invalid split input")
+            st = item.stat()
+            require(st.st_uid == directory.stat().st_uid and st.st_nlink == 1
+                    and not st.st_mode & 0o077 and 0 < st.st_size <= 512 * 1024**2,
+                    "invalid split size or permissions")
+            args.extend(["--ro-bind", item, f"/candidate/{package}/{item.name}"])
+    return args
+
+
+def run(frozen, cache, scratch, populate, *tests, apk_clusters=None):
     require(tests and all(re.fullmatch(r"[a-zA-Z_][A-Za-z0-9_.]+", t) for t in tests),
             "expected test class names")
     cache, scratch = private(cache), private(scratch)
@@ -49,7 +75,8 @@ def run(frozen, cache, scratch, populate, *tests):
                 "--setenv", "HOME", "/tmp", "--setenv", "JAVA_HOME", "/jdk",
                 "--setenv", "PATH", "/jdk/bin:/usr/bin", "--setenv", "LANG", "C.UTF-8",
                 "--ro-bind", jdk, "/jdk", "--ro-bind", platform, "/sdk/" + ALL,
-                "--ro-bind", repo, "/repo", "--ro-bind", source, "/src", "--chdir", "/tmp",
+                "--ro-bind", repo, "/repo", "--ro-bind", source, "/src",
+                *apk_options(apk_clusters), "--chdir", "/tmp",
                 "--", "/usr/bin/bash", "-c", RUN, "offline", *tests]
         done = subprocess.run(args, check=False, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
