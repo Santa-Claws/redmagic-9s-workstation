@@ -2,6 +2,8 @@
 
 The [fresh socket trials](app-routing.md) left a separate question open. Does data still flow over an existing connection after the test UID loses VPN access? This probe measures round trips on one TCP connection to a laptop on the same tailnet. It cannot establish public egress, zero packet leakage or a general kill-switch guarantee. A tailnet peer can disappear simply because its route disappeared, regardless of policy.
 
+Use the [policy observer](routing-trial.md) to time a controlled change, sample only the test UID and check restoration. Live verification is pending.
+
 ## Host results
 
 The disposable API 36 build passed signature checks and declares only INTERNET and ACCESS_NETWORK_STATE. Eight loopback protocol cases passed. Android route selection and a real transition remain untested. This panel requires Android 13 or later and rejects any matching throw or unreachable route. Both checks precede the connection. A policy change between the checks and the TCP handshake remains possible.
