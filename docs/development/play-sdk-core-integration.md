@@ -22,3 +22,18 @@ The adapter checks the existing provider and receipt bodies before insertion, pi
 The enabled comparison checked the order of package lookup, validation and receipt creation in compiled code. Both lookup results use the same matching routine. No change to the Android cross-user permission is part of this proposal.
 
 This is a Java compilation and disassembly check. It cannot show which Binder identity a live call sees, invalidate a previously returned reference, or establish safety across package replacement. Neither comparison was deployed. Keep the default disabled pending those checks and a bootable isolated image.
+
+## ARM64 runtime check
+
+Using the [existing guest prerequisites](play-services-arm-guest.md), run the baseline and extension separately from scripts/play-merge.
+
+```sh
+python3 -IB sdk-core-provider/guest/test.py "$FROZEN" "$STOCK_OUT" "$CATALOG" "$SCRATCH"
+python3 -IB sdk-core-integration/guest.py "$FROZEN" "$STOCK_OUT" "$CATALOG" "$SCRATCH"
+```
+
+Both independently pinned DEX files passed on the stock ARM64 interpreter. Each replay checked both 42-entry provider lists, ordinary singleton denial and Owner-specific metadata. The extension also ran eight admission cases on the signed Core 264032035 package metadata.
+
+Only the consistent pair passed. Stock flags or a missing answer on either lookup, a stopped state, a different update time and an exported authority all failed. The test also checks that a failed first answer prevents the second lookup. The two replies are injected by [AdmissionTrial](../../scripts/play-merge/sdk-core-integration/AdmissionTrial.java) using generated metadata and a copy for the second answer. This checks the validator on ART. It does not exercise live package indexes, caller identity, an installed companion, or Google executable code.
+
+The [replacement experiment](play-sdk-guest-probe.md#replacing-a-running-package) shows why even valid metadata cannot prove a successful restart.

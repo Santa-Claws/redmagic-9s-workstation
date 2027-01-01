@@ -60,17 +60,17 @@ def verify(lines):
     print(*trace[1:-1], sep="\n")
 
 
-def run(frozen, out, catalog, work):
+def run(frozen, out, catalog, work, prepare=sources, inspect=verify, digest=DEX):
     trial["flag_classes"](out / "soong/.intermediates", work / "classes")
-    src, extra = sources(frozen, work)
+    src, extra = prepare(frozen, work)
     cp = trial["server"]["service_path"](out, out / "soong/.intermediates")
     execute = scan["stage"](frozen, out, catalog, work, source=src, extra=extra,
-                            dex=DEX, dependencies=cp.split(os.pathsep))
+                            dex=digest, dependencies=cp.split(os.pathsep))
     scan["boot"](execute, work)
-    verify((work / "console.log").read_text(errors="replace").splitlines())
+    inspect((work / "console.log").read_text(errors="replace").splitlines())
 
 
-if __name__ == "__main__":
+def main(prepare=sources, inspect=verify, digest=DEX):
     if len(sys.argv) != 5:
         sys.exit("test.py FROZEN STOCK_OUT CATALOG PRIVATE_SCRATCH")
     os.umask(0o077)
@@ -83,7 +83,11 @@ if __name__ == "__main__":
     work = Path(mkdtemp(dir=scratch, prefix="router."))
     print("Private run", work.name, flush=True)
     try:
-        run(frozen, out, catalog, work)
+        run(frozen, out, catalog, work, prepare, inspect, digest)
     finally:
         for name in ("ramfs", "kernel"):
             (work / name).unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()
