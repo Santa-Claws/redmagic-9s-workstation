@@ -6,6 +6,10 @@ import android.content.*;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.*;
+import android.system.ErrnoException;
+import android.system.OsConstants;
+import org.robolectric.shadows.ShadowSystemClock;
+import java.util.concurrent.TimeUnit;
 import java.io.*;
 import java.util.*;
 import org.junit.*;
@@ -103,5 +107,51 @@ public class LiveTest {
         assertThrows(RuntimeException.class, () -> Witness.probe(new Intent(i).putExtra("other", uri)));
         i.setClipData(ClipData.newRawUri(null, uri));
         assertThrows(RuntimeException.class, () -> Witness.probe(i));
+    }
+
+    @Test public void providerDeadlineWithoutHandler() throws Exception {
+        assertEquals(120000, CopyProvider.TTL);
+        Uri u = CopyProvider.publish(ctx, new byte[]{7});
+        try {
+            CopyProvider.Read held = new CopyProvider.Read(u);
+            // Advance elapsed time only. The paused main looper cannot run stop().
+            ShadowSystemClock.advanceBy(CopyProvider.TTL - 1, TimeUnit.MILLISECONDS);
+            assertEquals(1, CopyProvider.size(u));
+            assertEquals(1, held.onRead(0, 1, new byte[1]));
+            ShadowSystemClock.advanceBy(1, TimeUnit.MILLISECONDS);
+            assertEquals(-1, CopyProvider.size(u));
+            assertEquals(OsConstants.ENOENT, assertThrows(ErrnoException.class,
+                    () -> held.onRead(0, 1, new byte[1])).errno);
+            assertThrows(FileNotFoundException.class, () -> new CopyProvider().openFile(u, "r"));
+        } finally {
+            CopyProvider.stop(ctx, u);
+        }
+    }
+
+    @Test public void expiryIsExplicit() {
+        assertFalse(Donor.timed(new Intent()));
+        assertTrue(Donor.timed(new Intent().putExtra("trial", "expiry")));
+        assertThrows(IllegalStateException.class, () ->
+                Donor.timed(new Intent().putExtra("trial", "other")));
+    }
+
+    @Test public void distinguishRetainedBytesAndErrors() {
+        assertEquals(HELD_BYTES, Reader.observe(() -> 1));
+        assertEquals(HELD_EOF, Reader.observe(() -> 0));
+        assertThrows(IllegalStateException.class, () -> Reader.observe(() -> -1));
+        assertEquals(HELD_IO, Reader.observe(() -> { throw new IOException(); }));
+        assertEquals(HELD_IO, Reader.observe(() -> { throw new ErrnoException("read", OsConstants.EIO); }));
+        for (int errno : new int[]{OsConstants.ENOENT, OsConstants.EACCES, OsConstants.EPERM}) {
+            assertEquals(HELD_DENIED, Reader.observe(() -> { throw new ErrnoException("read", errno); }));
+        }
+        for (boolean timed : new boolean[]{false,true}) {
+            String prefix = (timed ? "EXPIRY" : "REVOKE") + "_FRESH_DENIED_HELD_";
+            assertEquals(prefix + "BYTES", outcome(timed, HELD_BYTES));
+            assertEquals(prefix + "DENIED", outcome(timed, HELD_DENIED));
+            assertEquals(prefix + "EOF", outcome(timed, HELD_EOF));
+            assertEquals(prefix + "IO", outcome(timed, HELD_IO));
+            assertThrows(IllegalStateException.class, () -> outcome(timed, -1));
+            assertThrows(IllegalStateException.class, () -> outcome(timed, 0));
+        }
     }
 }

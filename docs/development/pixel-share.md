@@ -40,12 +40,17 @@ Two public SDK 36 builds produced identical unsigned APK SHA-256 `bbaf50f2c5c4cf
 
 ## Android 16 device result
 
-On the December 25 tiro build, the [disposable trial](../../scripts/privacy/pixel-share-live/) reached `PIXEL_LIVE PASS` using three distinct Owner application UIDs, the same one-use test signer and no requested permissions. All three unsigned builds reproduced, six host tests passed and installed hashes matched the signed copies. The trial used a generated image and explicit offline recipient. No gallery, accounts or real sharing targets were opened.
+On the December 25 tiro build, the [disposable trial](../../scripts/privacy/pixel-share-live/) used three distinct Owner application UIDs, a shared one-use test signer and zero requested permissions. All three unsigned builds reproduced, nine host tests passed and installed hashes matched the signed copies. Only the generated image and an explicit offline recipient were used. No gallery, accounts or real sharing targets were opened.
 
-* The donor ran Android ImageDecoder and the production encoder. An independent check confirmed the exact RGB pixels, including transparent and partially transparent cases, and removal of the sample comment.
-* The reader opened the copy, the witness could not open the same URI without a grant, and the reader opened it again. Only the reader had a temporary read grant.
-* After explicit revocation, Android denied a new open by the same reader before the activity finished. All three packages were removed and their absence checked. SELinux remained enforcing.
+The donor ran Android ImageDecoder and the production encoder. An independent check confirmed the exact RGB pixels, including transparent and partially transparent cases, and removal of the sample comment. The reader opened the copy, a witness could not open the same URI without a grant and the reader opened it again. Only the reader had a temporary read grant. It then opened another descriptor and left it unread.
 
-This does not establish how a recipient handles data already read, retained file descriptors, automatic expiry, chooser cancellation, JPEG orientation, maximum-size photos or Instagram imports. A later test should use a known synthetic photo and check that the original and sibling items remain private. Never post the trial image or substitute private media.
+| End of access | New open in the same reader | First one-byte read on the held descriptor |
+| --- | --- | --- |
+| Explicit Stop | Denied | Denied |
+| Automatic two-minute expiry | Denied | Denied |
+
+The reader also opened and verified the image shortly before expiry. After the deadline it issued the same two tests before finishing the activity. The donor reported the expiry result at 121 seconds. The trial packages were removed and their absence verified. SELinux remained enforcing.
+
+These measurements concern a single image and descriptor pattern on this build. A recipient can read, cache, forward or save bytes before expiry. There is no way to retract those bytes. The real picker, chooser, JPEG orientation, maximum-size photos and Instagram import remain untested. A subsequent end-to-end test should use a generated photo and verify that the original and its siblings remain private.
 
 See the [Lineage ownership check](../../scripts/privacy/scope-enforcement/) for a separate case in which an app already created a photo.

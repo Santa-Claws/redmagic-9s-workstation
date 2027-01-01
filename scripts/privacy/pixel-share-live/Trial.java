@@ -19,7 +19,20 @@ abstract class Trial extends Activity {
     static final int WRITE = Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     static final int MASK = READ | WRITE | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
             | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
-    static final int REQUEST = 1, REVOKE = 2, STOPPED = 3;
+    static final int REQUEST = 1, READY = 2, STOPPED = 3, NEAR = 4, EXPIRED = 5;
+    static final int HELD_DENIED = 51, HELD_EOF = 52, HELD_BYTES = 53, HELD_IO = 54;
+
+    static String outcome(boolean expiry, int result) {
+        String prefix = (expiry ? "EXPIRY" : "REVOKE") + "_FRESH_DENIED_HELD_";
+        switch (result) {
+            case HELD_DENIED: return prefix + "DENIED";
+            case HELD_EOF: return prefix + "EOF";
+            case HELD_BYTES: return prefix + "BYTES";
+            case HELD_IO: return prefix + "IO";
+            default: throw new IllegalStateException();
+        }
+    }
+
     final Handler main = new Handler(Looper.getMainLooper());
     String status = "INIT";
     TextView label;
