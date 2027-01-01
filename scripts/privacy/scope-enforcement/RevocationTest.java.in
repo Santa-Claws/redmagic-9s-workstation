@@ -1,0 +1,142 @@
+package com.android.providers.media;
+
+import static android.provider.MediaStore.*;
+import static android.os.UserHandle.PER_USER_RANGE;
+import static org.junit.Assert.*;
+
+import android.annotation.NonNull;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.content.pm.PackageManager.NameNotFoundException;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.*;
+import android.provider.MediaStore;
+import android.util.Log;
+import java.util.*;
+import java.util.function.Function;
+import org.json.JSONArray;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowContentResolver;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+public class RevocationTest {
+    static final int UID = 10234;
+    static final String[] NAMES = {"test.owner", "test.peer"};
+    final Context context = RuntimeEnvironment.getApplication();
+    final Endpoint endpoint = new Endpoint();
+
+    @Before public void setup() {
+        Shadows.shadowOf(context.getPackageManager()).setPackagesForUid(UID, NAMES);
+        endpoint.attachInfo(context, null);
+        ShadowContentResolver.registerProviderInternal(AUTHORITY, endpoint);
+    }
+
+    static List<Uri> items(int count) {
+        List<Uri> list = new ArrayList<>();
+        for (int i = 1; i <= count; i++) {
+            list.add(ContentUris.withAppendedId(Images.Media.EXTERNAL_CONTENT_URI, i));
+        }
+        return list;
+    }
+
+    @Test public void unrelatedCallerDenied() {
+        endpoint.picker = false;
+        assertThrows(SecurityException.class, () ->
+                Endpoint.revokeMediaReadForPackages(context, UID, items(1)));
+        assertEquals(List.of(), endpoint.events);
+    }
+
+    @Test public void preChangeDeselectOnlyRemovesGrants() {
+        Endpoint.revokeMediaReadForPackages(context, UID, items(1));
+        Endpoint.revokeAllMediaReadForPackages(context, UID);
+        assertEquals(List.of("selected:1", "all"), endpoint.events);
+    }
+
+    @Test public void enabledRequiresExplicitDeselection() {
+        endpoint.enabled = true;
+        Endpoint.revokeMediaReadForPackages(context, UID, items(0));
+        assertEquals(0, endpoint.calls);
+        Endpoint.revokeAllMediaReadForPackages(context, UID);
+        assertEquals(1, endpoint.calls);
+        assertEquals(List.of(), endpoint.events);
+    }
+
+    @Test public void explicitDeselectionClearsOwnershipInBatches() {
+        endpoint.enabled = true;
+        Endpoint.revokeMediaReadForPackages(context, UID, items(51));
+        assertEquals(List.of("selected:51", "update"), endpoint.events);
+    }
+
+    static class Endpoint extends ContentProvider {
+        final List<String> events = new ArrayList<>();
+        boolean picker = true, enabled;
+        int calls;
+        final Endpoint mMediaGrants = this;
+        final FilesOwnershipUtils mFilesOwnershipUtils =
+                new FilesOwnershipUtils(new DatabaseHelper(events));
+        final String TAG = "trial";
+        PackageManager mPackageManager;
+        boolean isCallerPhotoPicker() { return picker; }
+        boolean checkPermissionShell(int uid) { return false; }
+        boolean checkPermissionSelf(int uid) { return false; }
+        boolean isOwnedPhotosEnabled(int uid) { assertEquals(UID, uid); return enabled; }
+        String getSecurityExceptionMessage(String action) { return action; }
+        void removeMediaGrantsForPackage(String[] packages, List<Uri> uris, int user) {
+            assertArrayEquals(NAMES, packages);
+            assertEquals(0, user);
+            assertEquals(items(uris.size()), uris);
+            events.add("selected:" + uris.size());
+        }
+        void removeAllMediaGrantsForPackages(String[] packages, String reason, int user) {
+            assertArrayEquals(NAMES, packages);
+            assertEquals(0, user);
+            events.add("all");
+        }
+        static class MediaProviderStatsLog {
+            static final int OWNED_PHOTOS_REVOKED_FROM_APP_REPORTED = 0;
+            static void write(int event, int count, int uid) {}
+        }
+
+        // METHODS
+
+        @Override public Bundle call(String method, String arg, Bundle extras) {
+            assertEquals(REVOKE_READ_GRANT_FOR_PACKAGE_CALL, method);
+            calls++;
+            return getResultForRevokeReadGrantForPackage(extras);
+        }
+        @Override public boolean onCreate() { return true; }
+        @Override public String getType(Uri uri) { throw new AssertionError(); }
+        @Override public Uri insert(Uri uri, ContentValues values) { throw new AssertionError(); }
+        @Override public int update(Uri uri, ContentValues v, String s, String[] a) { throw new AssertionError(); }
+        @Override public int delete(Uri uri, String s, String[] a) { throw new AssertionError(); }
+        @Override public Cursor query(Uri uri, String[] p, String s, String[] a, String o) {
+            throw new AssertionError();
+        }
+    }
+}
+
+class DatabaseHelper {
+    final List<String> events;
+    DatabaseHelper(List<String> events) { this.events = events; }
+    int runWithTransaction(Function<DatabaseHelper, Integer> action) { return action.apply(this); }
+    static long getGeneration(DatabaseHelper db) { return 42L; }
+    void execSQL(String sql, Object... args) {
+        System.out.println("SQL_TRIAL " + new JSONArray().put(sql).put(new JSONArray(Arrays.asList(args))));
+    }
+    int update(String table, ContentValues values, String where, String[] args) {
+        assertEquals("files", table);
+        assertEquals(2, values.size());
+        assertTrue(values.containsKey("owner_package_name"));
+        assertNull(values.get("owner_package_name"));
+        assertEquals((Long) 42L, values.getAsLong("generation_modified"));
+        events.add("update");
+        execSQL("UPDATE files SET owner_package_name=NULL, generation_modified=42 WHERE " + where,
+                (Object[]) args);
+        return 0; // Actual affected rows checked by SQLite replay.
+    }
+}
