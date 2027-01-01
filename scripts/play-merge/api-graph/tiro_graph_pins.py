@@ -1,0 +1,29 @@
+"""Reviewed Soong module block and raw manifest SHA-256, then stock dependency set."""
+PINS = {
+    "public": (
+        ("af7455ec376ecf261f76aaf9a44cd49bf1eb7a1cfa5da5a6cfa4f3628886776b",
+         "440f4d0bc1e8cf1eb998f79151ea0b386fdd75b6e6e15c3f4ac7c7a346b1e3b8"),
+        ("20220aa5b3acf0e50b0f7b242d204670b61bb79c7334ebb6a0815048ee5de5dc",
+         "20287c152a6428cc51694791456eee30e2ecef11e7faeabd760a28f148fabc09"),
+    ),
+    "system": (
+        ("aa9bc3cdc97b4f7a47ddd04d64fdaabb914a7824f5ff3d905fbf1ce2dc7269d9",
+         "4fd3dcbe3f67ca3b97448f1d38f751cf97f1f948538067b4a701c4003910acda"),
+        ("537d585314e33998c11fc83085b1ec193c16d7439b4cf142abc99a118dd7b8f4",
+         "7d12aa0258d982bd5489c3f73b738ae03a1d47227b3ab98dc42d7977539ff07d"),
+    ),
+    "module-lib": (
+        ("a7b7eb01cb340fb724f30bc0bd44b0425b77be1d60d34f27ae76f0e839b0652c",
+         "1b9dd3b42b7a9434c12fc1123b0c44549963d8c3bc6dc71ffe8db87112495e36"),
+        ("7a9006d51248d26f6033d805703e84861de9b7c7bc03e802420e099c7ce29035",
+         "aee568f87cffae6efe1daa8e2c53418513a879a5aed364aea6b5c63a5f058098"),
+    ),
+    "test": (
+        ("2953882465aee13452d1b74596bbb330b411b29981a5502a5856a6addd724109",
+         "ef8ce94487553e98ab65db7b95411a37b49d1ff2dc3c89e27d261bcd6d34e13d"),
+        ("6ae855b325c8183fa24b23852c62344cc771130c03b6d69d96a7520f817b8740",
+         "fe0cb3a83600f363b2bc8ab1ede0246c91590a6d7ee3fb2dfacf789e8d65896e"),
+    ),
+}
+STOCK = "8eef4905df5461d2386a4750606fe667d86ddd0024f40686fbfe6a658b85096b"
+SOURCE = "3f5beba13032403c7138fbfe74ef8396c14ab52c5d0e1a6bf13a8aaae48aad48"
