@@ -1,6 +1,6 @@
 # Android default network in App data usage
 
-**Experimental. The route extension has passed host tests.** The read-only row reports the default that Android assigns to the displayed app UID. This overlay keeps the existing Lineage controls, Android VPN shortcut and optional Tailscale link independent.
+**Experimental. The route extension passed the full unsigned Settings build.** The read-only row reports the default that Android assigns to the displayed app UID. This overlay keeps the existing Lineage controls, Android VPN shortcut and optional Tailscale link independent.
 
 Only Settings running as the system UID in Owner is eligible. The target must be one ordinary installed non-system app, with no shared UID or instant app status, matching package identity and Internet permission. The row starts hidden. On resume it registers one default callback for the target on the main thread. On pause it drops the preference reference and current network before unregistering. It neither polls nor requests a network. There is no network log, endpoint probe, traffic interception or storage.
 
@@ -10,11 +10,12 @@ The frozen Android 16 module exposes registerDefaultNetworkCallbackForUid. Conne
 
 * **VPN** requires the VPN transport and no NOT_VPN capability. A VPN can also advertise its underlying Wi-Fi or cellular transport. Its default does not establish the route to a specific address or the use of an exit node.
 * **VPN default routes** reports IPv4 only, IPv6 only, both or neither once Android supplies link properties. Unknown means there is no current route result. A subnet route or even two complementary /1 routes do not constitute a /0. A VPN without a default route can still handle specific destinations. A VPN with a default route can still have exclusions.
+* **VPN routes** shows more detail when the link has additional routes. For each family, the summary prefers a unicast /0, then complementary low and high /1 halves, then specific unicast prefixes, then no forwarding route shown. A lone /1 or two copies of one half count as specific. There is no attempt to infer coverage by combining smaller subnets. A listed throw route can cause lookup to continue elsewhere and an unreachable route can reject a destination. These indicators describe entries in the table. They do not say which entry wins or whether any packet leaves the VPN.
 * **No VPN on the default network** requires NOT_VPN and no VPN transport. Sockets may still use different networks.
 * **Blocked** requires a positive callback for the current network. It takes priority over route changes. When Android clears the block, the latest summary returns. No claim is made that negative callbacks cover every Lineage firewall rule.
 * Missing, contradictory or lost signals leave no confirmed default. A failure to register reports status unavailable. Old-network callbacks are ignored. There is no fallback to the Settings process’s default.
 
-The row uses the [link properties callback](https://developer.android.com/reference/android/net/ConnectivityManager.NetworkCallback#onLinkPropertiesChanged(android.net.Network,%20android.net.LinkProperties)) without synchronous lookups. In the frozen Android 16 Connectivity module, LinkProperties.java lines 1120 and 1163 inspect the current link’s route list. RouteInfo.java lines 426, 444 and 460 require a [unicast route](https://developer.android.com/reference/android/net/RouteInfo#getType()) with a zero-length prefix and the corresponding address family. Throw and unreachable routes never count. Only the summary ID is retained. Switching networks, loss and a conflicting transport signal clear stale route results. This check cannot establish reachability or whether a given socket is protected.
+The row uses the [link properties callback](https://developer.android.com/reference/android/net/ConnectivityManager.NetworkCallback#onLinkPropertiesChanged(android.net.Network,%20android.net.LinkProperties)) without synchronous lookups. In the frozen Android 16 Connectivity module, LinkProperties.java lines 1120 and 1163 inspect the current link’s route list. RouteInfo.java lines 426, 444 and 460 require a [unicast route](https://developer.android.com/reference/android/net/RouteInfo#getType()) with a zero-length prefix and the corresponding address family. Throw and unreachable routes never count as defaults. LinkProperties.getRoutes at line 750 can filter non-unicast routes under the platform compatibility change EXCLUDED_ROUTES. Missing indicators cannot rule out exclusions. Only per-family category bits survive the route callback. No destination, interface or address is displayed or saved. Switching networks, loss and a conflicting transport signal clear stale route results. This check cannot establish reachability or whether a given socket is protected.
 
 ## Build and check
 
@@ -26,24 +27,25 @@ python3 -IB "$p/test.py" "$FROZEN"
 python3 -IB "$p/stage.py" "$MERGED_SETTINGS" "$NEW_OVERLAY"
 ```
 
-Merge the four output files over the staged Settings sources. If using the [Owner shortcuts](../../../docs/development/owner-settings.md), merge those too. Regenerate source and resource lists and build the matching Settings target. For a full build with Owner, Tailscale and default network, compare against the previously verified aligned APK containing the original default network row. This mode expects four additional string names and unchanged DEX types, definitions, ZIP inventory, manifest and checked layouts. The fallback VPN summary also changes wording.
+Merge the four output files over the staged Settings sources. If using the [Owner shortcuts](../../../docs/development/owner-settings.md), merge those too. Regenerate source and resource lists and build the matching Settings target.
+
+The current overlay adds eight prefix strings. With Owner, Tailscale and saved policy summaries already present, compare the rebuilt aligned APK to the prior retained-policy APK.
 
 ```sh
-python3 -IB "$p/verify_apk.py" "$PREVIOUS_DEFAULT_APK" "$CANDIDATE" --tools "$TOOLS" --previous-default
+python3 -IB "$p/verify_apk.py" "$PREVIOUS_RETAINED_APK" "$CANDIDATE" --tools "$TOOLS" --previous-retained --prefixes
 ```
 
-For the original routing-only baseline use `"$ROUTING_APK"` and omit `--previous-default`. This expects 28 additional resource names and five rows.
+Choose flags by baseline. Use all flags in the applicable row for a candidate including [saved policy summaries](../../../modules/nubia-settings/README.md).
 
-Both supported inputs, four source drift refusals, pinned SDK compilation and 89 simulated callback and eligibility checks passed. Host tests execute five digest-pinned Android route methods using synthetic route data. The APK comparison test uses synthetic inventories with four route and six retained-policy negative cases. Verify the rebuilt APK and its signature separately and keep the previous signed APK for rollback. Inventory checks cannot establish authenticity, arbitrary method equivalence or runtime behavior.
+| Aligned baseline | Flags | Added resource names | Added rows |
+|---|---|---:|---:|
+| Original routing only | `--retained --prefixes` | 43 | 5 |
+| Original default network row | `--previous-default --retained --prefixes` | 19 | 0 |
+| Default route summaries | `--previous-routes --retained --prefixes` | 15 | 0 |
+| Saved policy summaries | `--previous-retained --prefixes` | 8 | 0 |
 
-For candidates with the [retained network policy summaries](../../../modules/nubia-settings/README.md), add `--retained` to the relevant command above. If the baseline includes all four route summaries already, use the following instead.
+The first two comparisons also support candidates without saved policy summaries by omitting `--retained` and subtracting seven names. To replay historical APK comparisons before prefix support, omit `--prefixes` in the first three rows and subtract eight names. The verifier checks normalized layouts, manifest, ZIP inventory, DEX types and definitions. Wording of existing strings can change. Verify signatures separately and keep the previous signed APK for rollback.
 
-```sh
-python3 -IB "$p/verify_apk.py" "$PREVIOUS_ROUTES_APK" "$CANDIDATE" --tools "$TOOLS" --previous-routes --retained
-```
-
-This last comparison expects seven new resource names and unchanged preference rows. It compares normalized layouts and inventory, and permits changes to the wording of existing strings. On the phone, a saved switch describes what will be allowed after unblocking. It cannot predict the path of a live socket.
-
-The aligned, unsigned comparison build passed all three comparisons on the frozen source. The installed routing baseline gained 35 string names and five rows. The default-network baseline gained 11 string names and the four-route baseline gained seven, both with unchanged rows. These results cover the archive and compiled resources. They give no assurance about signing, installation or traffic on hardware.
+Both supported input layouts, four source drift refusals, pinned Android 36 module SDK compilation and 101 synthetic callback and eligibility checks passed. Tests exercise five digest-pinned platform method bodies, synthetic route lists, real Java address objects and staged format strings. The simulated inventories include four route, six saved policy and six prefix negative cases. AAPT2 compiled and linked all 18 row strings against the public API 36 SDK in an isolated resource package. The earlier aligned unsigned route and retained-policy APKs still pass their seven-name comparison. The separate Android 16 Settings build finished all 79 final steps. Its aligned unsigned APK passed both comparisons, with eight additional strings and no new rows over the saved policy candidate, and 43 strings and five rows over the installed routing version. These checks cover package content and alignment. Signing and live verification remain pending.
 
 On an approved test installation, compare against the [routing trial](../../../docs/development/app-routing.md) across VPN and non-VPN states. Include repeated Back navigation and network changes with the page paused. Confirm no retained callback, unchanged app policies and unchanged Nubia and VPN controls. Omit this four-file overlay to build the previous variant.

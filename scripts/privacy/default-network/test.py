@@ -1,5 +1,6 @@
 """Compile against the frozen packages, then exercise the helper with local stand-ins."""
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import runpy
@@ -53,6 +54,23 @@ def check_delta(v):
     retained = names | v["RETAINED"]
     v["compare_tables"](before, (retained, trees), True, retained=True)
     v["compare_tables"]((names, trees), (retained, trees), retained=True, previous_routes=True)
+    prefix = retained | v["PREFIXES"]
+    v["compare_tables"]((retained, trees), (prefix, trees), previous_retained=True, prefixes=True)
+    v["compare_tables"]((names, trees), (prefix, trees), previous_routes=True, retained=True, prefixes=True)
+    v["compare_tables"](before, (prefix, trees), True, retained=True, prefixes=True)
+    for old, new, rows, options in [
+        (names, prefix, trees, {}),
+        (retained, prefix - {min(v["PREFIXES"])}, trees, {}),
+        (retained, prefix | {"string/unrelated"}, trees, {}),
+        (retained, prefix, ["changed", *trees[1:]], {}),
+        (retained, prefix, trees, {"retained": True}),
+        (prefix, prefix, trees, {}),
+    ]:
+        try:
+            v["compare_tables"]((old, trees), (new, rows), previous_retained=True, prefixes=True, **options)
+        except ValueError:
+            continue
+        raise ValueError("unexpected prefix delta accepted")
     for old, new, rows in [
         (names, retained - {min(v["RETAINED"])}, trees),
         (names, retained | {"string/new"}, trees),
@@ -136,8 +154,8 @@ def run(tree, tmp):
     names = sorted(n.attrib["name"] for n in ET.parse(out / own["STRINGS"]).iter("string") if n.text)
     verifier = runpy.run_path(str(HERE / "verify_apk.py"))
     check_delta(verifier)
-    check(len(set(names)) == len(names) == 10 and
-          {"string/" + key for key in names} == verifier["STRINGS"], "string table")
+    check(len(set(names)) == len(names) == 18 and
+          {"string/" + key for key in names} == verifier["STRINGS"] | verifier["PREFIXES"], "string table")
     r = tmp / "R.java"
     r.write_text("package com.android.settings; public class R { public static class string {"
                  + "".join(f"public static final int {n}={i};" for i, n in enumerate(names, 1)) + "}}")
@@ -148,6 +166,10 @@ def run(tree, tmp):
     src = helper.read_text()
     fixture = tmp / "Fixture.java"
     model = (HERE / "Fixture.java.in").read_text()
+    model = model.replace("// REAL_STRINGS", "\n".join(
+        "case R.string.%s: return String.format(%s, args);" %
+        (n.attrib["name"], json.dumps(n.text.replace("\\n", "\n")))
+        for n in ET.parse(out / own["STRINGS"]).iter("string")))
     model = model.replace("// ROUTE_METHODS", platform_methods(cm, "RouteInfo.java",
         "b0af1a0789e86101376475616ebe1dae241e1c703d06a22f0ebe2be255992356",
         ["isDefaultRoute", "isIPv4Default", "isIPv6Default"]))

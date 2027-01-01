@@ -1,3 +1,6 @@
+import java.net.InetAddress;
+import java.net.Inet4Address;
+import java.net.Inet6Address;
 import com.android.settings.R;
 
 class Manifest { static class permission { static String INTERNET = "net"; } }
@@ -37,6 +40,12 @@ class PackageManager {
     }
 }
 class Context {
+    String getString(int id, Object... args) {
+        switch (id) {
+            // REAL_STRINGS
+            default: throw new AssertionError(id);
+        }
+    }
     PackageManager pm = new PackageManager();
     ConnectivityManager cm = new ConnectivityManager();
     Context getApplicationContext() { return this; }
@@ -46,7 +55,14 @@ class Context {
 class Preference {
     boolean visible = true;
     Integer text = -1;
-    void setSummary(Integer s) { text = s; }
+    String detail;
+    void setSummary(int s) { text = s; detail = null; }
+    void setSummary(CharSequence s) { text = null; detail = s == null ? null : s.toString(); }
+    Context getContext() { return new Context(); }
+    boolean routes(String four, String six) {
+        return text == null && ("VPN routes\nIPv4 · " + four + "\nIPv6 · " + six
+                + "\nActual paths can differ.").equals(detail);
+    }
     void setVisible(boolean v) { visible = v; }
 }
 class Looper {
@@ -70,22 +86,23 @@ class NetworkCapabilities {
     boolean hasCapability(int n) { Fixture.assertThat(n == NET_CAPABILITY_NOT_VPN); return nonVpn; }
 }
 // Host-only route models. test.py inserts the five pinned platform method bodies.
-class Inet4Address {}
-class Inet6Address {}
-record Destination(Object getAddress, int getPrefixLength) {}
+record Destination(InetAddress getAddress, int getPrefixLength) {}
 class RouteInfo {
     static final int RTN_UNICAST = 1, RTN_UNREACHABLE = 7, RTN_THROW = 9;
     final Destination mDestination;
     final int mType;
-    RouteInfo(Object family, int prefix, int type) {
+    RouteInfo(InetAddress family, int prefix, int type) {
         mDestination = new Destination(family, prefix);
         mType = type;
     }
+    Destination getDestination() { return mDestination; }
+    int getType() { return mType; }
     // ROUTE_METHODS
 }
 class LinkProperties {
     final RouteInfo[] mRoutes;
     LinkProperties(RouteInfo... routes) { mRoutes = routes; }
+    java.util.List<RouteInfo> getRoutes() { return java.util.Arrays.asList(mRoutes); }
     // LINK_METHODS
 }
 class ConnectivityManager {
@@ -128,7 +145,7 @@ public class Fixture {
     }
     static void denied(java.util.function.Consumer<Context> edit) { denied(edit, 12345, "test"); }
     static void target(int uid, String name) { denied(c -> {}, uid, name); }
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         result(TiroDefaultNetwork.start(new Context(), null, 12345, "test") == null);
         target(12345, null);
         target(12345, "spoof");
@@ -152,8 +169,14 @@ public class Fixture {
         denied(c -> c.pm.permission = -1);
         denied(c -> c.cm = null);
         Network first = new Network(1), next = new Network(2);
-        var v4 = new Inet4Address();
-        var v6 = new Inet6Address();
+        var v4 = InetAddress.getByAddress(new byte[4]);
+        var v6 = InetAddress.getByAddress(new byte[16]);
+        var high = new byte[16];
+        high[0] = -128;
+        var low4 = new RouteInfo(v4, 1, RouteInfo.RTN_UNICAST);
+        var low6 = new RouteInfo(v6, 1, RouteInfo.RTN_UNICAST);
+        var high4 = new RouteInfo(InetAddress.getByAddress(new byte[]{-128,0,0,0}), 1, RouteInfo.RTN_UNICAST);
+        var high6 = new RouteInfo(InetAddress.getByAddress(high), 1, RouteInfo.RTN_UNICAST);
         var default4 = new RouteInfo(v4, 0, RouteInfo.RTN_UNICAST);
         var default6 = new RouteInfo(v6, 0, RouteInfo.RTN_UNICAST);
         var both = new LinkProperties(default4, default6);
@@ -187,21 +210,35 @@ public class Fixture {
             result(p.text == R.string.tiro_default_vpn);
             t.onLinkPropertiesChanged(first, new LinkProperties());
             result(p.text == R.string.tiro_default_vpn_neither);
+            t.onLinkPropertiesChanged(first, new LinkProperties(default4));
+            result(p.text == R.string.tiro_default_vpn_ipv4);
+            t.onLinkPropertiesChanged(first, new LinkProperties(default6));
+            result(p.text == R.string.tiro_default_vpn_ipv6);
+            t.onLinkPropertiesChanged(first, new LinkProperties(high4, high4, low6, low6));
+            result(p.routes("specific routes", "specific routes"));
+            t.onLinkPropertiesChanged(first, new LinkProperties(high4, low4, low6, high6));
+            result(p.routes("both /1 halves", "both /1 halves"));
+            t.onLinkPropertiesChanged(first, new LinkProperties(low4, default4, high4,
+                    new RouteInfo(v6, 32, RouteInfo.RTN_THROW),
+                    new RouteInfo(v6, 0, RouteInfo.RTN_UNREACHABLE)));
+            result(p.routes("default /0", "no forwarding route shown, throw and unreachable listed"));
+            t.onLinkPropertiesChanged(first, new LinkProperties(low4, new RouteInfo(v6, 32, 123)));
+            result(p.text == R.string.tiro_default_vpn);
             t.onLinkPropertiesChanged(first, partial);
-            result(p.text == R.string.tiro_default_vpn_neither);
+            result(p.routes("specific routes, throw listed", "specific routes, unreachable listed"));
             t.onLinkPropertiesChanged(first, new LinkProperties(default6, default6,
                     new RouteInfo(v4, 0, RouteInfo.RTN_UNREACHABLE)));
-            result(p.text == R.string.tiro_default_vpn_ipv6);
+            result(p.routes("no forwarding route shown, unreachable listed", "default /0"));
             t.onLinkPropertiesChanged(first, new LinkProperties(default4,
                     new RouteInfo(v6, 0, RouteInfo.RTN_THROW)));
-            result(p.text == R.string.tiro_default_vpn_ipv4);
+            result(p.routes("default /0", "no forwarding route shown, throw listed"));
             t.onLinkPropertiesChanged(new Network(1), both);
             result(p.text == R.string.tiro_default_vpn_both);
             t.onBlockedStatusChanged(first, true);
             t.onLinkPropertiesChanged(first, partial);
             result(p.text == R.string.tiro_default_blocked);
             t.onBlockedStatusChanged(first, false);
-            result(p.text == R.string.tiro_default_vpn_neither);
+            result(p.routes("specific routes, throw listed", "specific routes, unreachable listed"));
             t.onBlockedStatusChanged(first, true);
             result(p.text == R.string.tiro_default_blocked);
             t.onCapabilitiesChanged(first, direct);

@@ -7,7 +7,15 @@
     <string name="tiro_default_vpn_both">VPN has IPv4 and IPv6 default routes. Individual connections can differ.</string>
     <string name="tiro_default_vpn_ipv4">VPN has an IPv4 default route only. Individual connections can differ.</string>
     <string name="tiro_default_vpn_ipv6">VPN has an IPv6 default route only. Individual connections can differ.</string>
-    <string name="tiro_default_vpn_neither">VPN has no IPv4 or IPv6 default route. Specific destinations may still use it.</string>
+    <string name="tiro_default_vpn_neither">VPN shows no IPv4 or IPv6 forwarding routes. Actual paths can differ.</string>
     <string name="tiro_default_non_vpn">No VPN on the default network. Individual connections can differ.</string>
     <string name="tiro_default_blocked">Android reports that access to this default network is blocked.</string>
+    <string name="tiro_prefix_summary">VPN routes\nIPv4 · %1$s\nIPv6 · %2$s\nActual paths can differ.</string>
+    <string name="tiro_prefix_default">default /0</string>
+    <string name="tiro_prefix_split">both /1 halves</string>
+    <string name="tiro_prefix_specific">specific routes</string>
+    <string name="tiro_prefix_none">no forwarding route shown</string>
+    <string name="tiro_prefix_throw">%1$s, throw listed</string>
+    <string name="tiro_prefix_unreachable">%1$s, unreachable listed</string>
+    <string name="tiro_prefix_both">%1$s, throw and unreachable listed</string>
 </resources>
