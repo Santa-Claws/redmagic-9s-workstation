@@ -1,0 +1,266 @@
+    void once() {
+        check(!queue.isEmpty(), "expected a pending callback");
+        queue.remove(0).run();
+    }
+
+    void waiting(int key) {
+        check(result == Result.QUEUED && posted == 1 && queue.size() == 1
+                && mLocalPending.containsKey(APP), "one retry");
+        check(appOk == (key != APP) && sdkOk == (key != SDK), "per-key result");
+        check(mLocalPairs.contains(APP), "retain pair");
+    }
+
+    void insert(int key, boolean persistent) {
+        map.failAdd = new U32(key);
+        active(APP, "a");
+        waiting(key);
+        checkPair(APP, key != APP, key != SDK, "first add failed");
+        if (!persistent) map.failAdd = null;
+        once();
+        check(attempts == 2 && result == (persistent ? Result.EXHAUSTED : Result.CHECKED),
+                "bounded add retry");
+        checkPair(APP, !persistent || key != APP, !persistent || key != SDK, "add result");
+    }
+
+    void grant(boolean revoke) {
+        active(APP, "a");
+        mPermissionManager.state = PermissionManager.PERMISSION_GRANTED;
+        map.failDelete = new U32(APP);
+        setLocalNetworkPermissions(APP, null);
+        waiting(APP);
+        checkPair(APP, true, true, "grant failed to remove block");
+        if (revoke) mPermissionManager.state = -1;
+        map.failDelete = null;
+        once();
+        check(result == Result.CHECKED && attempts == 3, "new Nearby preflight");
+        checkPair(APP, revoke, true, "permission recomputed, sandbox still blocked");
+    }
+
+    void retiring(int key) {
+        active(APP, "a");
+        members.remove(APP);
+        packages.remove("a");
+        optedIn.remove("a");
+        map.failDelete = new U32(key);
+        localUidRemoved(APP, false, false);
+        once();
+        waiting(key);
+        checkPair(APP, key == APP, key == SDK, "one orphaned key");
+    }
+
+    void retire(int key, boolean persistent) {
+        retiring(key);
+        if (!persistent) map.failDelete = null;
+        once();
+        check(attempts == 3 && result == (persistent ? Result.EXHAUSTED : Result.CHECKED)
+                && mLocalPairs.contains(APP) == persistent, "retire only after two acknowledgments");
+        checkPair(APP, persistent && key == APP, persistent && key == SDK, "retirement result");
+        if (persistent) {
+            check(queue.isEmpty(), "failed retry did not reschedule");
+            map.failDelete = null;
+            localUidRemoved(APP, false, false);
+            once();
+            check(!mLocalPairs.contains(APP), "fresh retirement repairs orphan");
+            checkPair(APP, false, false, "fresh event");
+        }
+    }
+
+    enum Risk { REUSED, SHARED, DECLARED_SHARED, WRONG_USER, CHANGED, UNAVAILABLE, INACTIVE }
+    void moved(Risk risk) {
+        map.failAdd = new U32(APP);
+        active(APP, "a");
+        waiting(APP);
+        map.failAdd = null;
+        switch (risk) {
+            case REUSED -> owner(APP, "b", true);
+            case SHARED -> members.put(APP, new String[]{"a", "b"});
+            case DECLARED_SHARED -> packages.put("a", new PackageInfo("a", new ApplicationInfo(APP), "group"));
+            case WRONG_USER -> packages.put("a", new PackageInfo("a", new ApplicationInfo(OTHER), null));
+            case CHANGED -> swap = true;
+            case UNAVAILABLE -> unavailable = true;
+            case INACTIVE -> optedIn.remove("a");
+        }
+        once();
+        check(attempts == 1 && result == Result.UNCERTAIN, "no retry on " + risk);
+        checkPair(APP, false, true, "preserve partial state");
+    }
+
+    enum Occupancy { NAME, NEW_OWNER, UNAVAILABLE, INTERRUPTED, SDK }
+    void occupied(Occupancy reason) {
+        retiring(SDK);
+        map.failDelete = null;
+        switch (reason) {
+            case NAME -> knownName = "b";
+            case NEW_OWNER -> owner(APP, "b", true);
+            case UNAVAILABLE -> unavailable = true;
+            case INTERRUPTED -> swap = true; // callback while unlocked in getNameForUid
+            case SDK -> owner(SDK, "sandbox", true);
+        }
+        once();
+        check(attempts == 2, "vacancy retry stopped on " + reason);
+        checkPair(APP, false, true, "no old deletion");
+    }
+
+    void superseded() {
+        map.failAdd = new U32(APP);
+        active(APP, "a");
+        waiting(APP);
+        active(APP, "b");
+        Object replacement = mLocalPending.get(APP);
+        map.failAdd = null;
+        once();
+        check(attempts == 2 && posted == 1 && replacement != null
+                && replacement == mLocalPending.get(APP), "old ticket cannot cancel new ticket");
+        checkPair(APP, false, true, "old callback skipped");
+        once();
+        check(attempts == 3 && result == Result.CHECKED, "current callback applied");
+        checkPair(APP, true, true, "current pair");
+    }
+
+    enum Event { USER, PACKAGE, REPLACE, ARCHIVE }
+    void invalidated(Event event) {
+        map.failAdd = new U32(APP);
+        active(APP, "a");
+        map.failAdd = null;
+        switch (event) {
+            case USER -> {
+                UserHandle user = UserHandle.getUserHandleForUid(APP);
+                removedUser(user);
+                mUsers.add(user);
+            }
+            case PACKAGE -> {
+                members.clear();
+                removed(APP);
+                owner(APP, "a", true);
+            }
+            case REPLACE, ARCHIVE -> localUidRemoved(APP, event == Event.REPLACE, event == Event.ARCHIVE);
+        }
+        once();
+        if (event == Event.USER) once();
+        check(attempts == 1, "stale token after " + event);
+        checkPair(APP, false, true, "unchanged through reuse");
+    }
+
+    void capacity(int free, boolean release) {
+        for (int i = free; i < LIMIT; i++) mBpfNetMaps.addUidToLocalNetBlockMap(30000 + i);
+        active(APP, "a");
+        checkPair(APP, free >= 1, free >= 2, "near capacity");
+        if (free < 2) {
+            check(result == Result.QUEUED && mBpfNetMaps.errors == 2 - free, "insert failures");
+            if (release) for (int i = free; i < 2; i++) mBpfNetMaps.removeUidFromLocalNetBlockMap(30000 + i);
+            once();
+        }
+        boolean ok = free >= 2 || release;
+        check(result == (ok ? Result.CHECKED : Result.EXHAUSTED), "capacity outcome");
+        checkPair(APP, ok || free == 1, ok, "bound on capacity repair");
+        check(map.entries.size() == LIMIT && map.entries.containsKey(new U32(30002)), "no eviction");
+    }
+
+    void refused(boolean busy) {
+        map.failAdd = new U32(APP);
+        reject = !busy;
+        if (busy) {
+            for (int i = 0; i < MAX_POSTS; i++) active(APP, "a");
+            check(posted == MAX_POSTS && queue.size() == MAX_POSTS, "retry budget");
+        }
+        active(APP, "a");
+        check(result == Result.REJECTED && mLocalPending.isEmpty(), "no dangling token");
+        if (busy) for (int i = 0; i < MAX_POSTS; i++) once();
+        check(attempts == (busy ? MAX_POSTS + 1 : 1), "no stale retries");
+        checkPair(APP, false, true, "unresolved on rejection");
+    }
+
+    void acknowledged(int key) {
+        active(APP, "a");
+        map.failAdd = new U32(key);
+        setLocalNetworkPermissions(APP, "a");
+        waiting(key);
+        checkPair(APP, true, true, "cached values match despite a failed update");
+        once();
+        check(result == Result.EXHAUSTED && attempts == 3, "no success from cache alone");
+    }
+
+    void shared() {
+        owner(APP, "a", true);
+        owner(APP, "b", true);
+        members.put(APP, new String[]{"a", "b"});
+        setLocalNetworkPermissions(APP, null);
+        check(attempts == 0 && result == Result.UNCERTAIN, "shared UID kept out of the trial");
+        checkPair(APP, true, true, "existing shared owner path retained");
+    }
+
+    void grantRace() {
+        active(APP, "a");
+        mPermissionManager.state = PermissionManager.PERMISSION_GRANTED;
+        map.pauseDelete = new U32(APP);
+        map.writer = () -> mPermissionManager.state = -1;
+        setLocalNetworkPermissions(APP, null);
+        check(appOk && sdkOk && result == Result.UNCERTAIN, "post-check saw revoked permission");
+        checkPair(APP, false, true, "detecting the race did not undo the delete");
+        setLocalNetworkPermissions(APP, null);
+        checkPair(APP, true, true, "fresh preflight recovered");
+    }
+
+    void lateOwner() {
+        owner(APP, "b", true);
+        setLocalNetworkPermissions(APP, "a");
+        check(attempts == 0 && result == Result.UNCERTAIN, "stale package event");
+        checkPair(APP, false, false, "no write for former owner");
+        setLocalNetworkPermissions(APP, "b");
+        checkPair(APP, true, true, "current package event");
+    }
+
+    void race(int key, boolean verify) {
+        retiring(key);
+        postCheck = verify;
+        map.failDelete = null;
+        map.pauseDelete = new U32(key);
+        map.writer = () -> owner(APP, "new", true);
+        once();
+        check(map.pauseDelete == null && shouldEnforceLocalNetRestrictions(APP),
+                "simulated UID reuse inside final delete");
+        check(appOk && sdkOk && result == (verify ? Result.UNCERTAIN : Result.CHECKED),
+                "post-check vetoes stale success");
+        check(mLocalPairs.contains(APP) == verify, "veto retains tracking");
+        checkPair(APP, false, false, "counterexample, new owner missing both blocks");
+        setLocalNetworkPermissions(APP, "new");
+        checkPair(APP, true, true, "fresh callback repairs the new pair");
+    }
+
+    static int checks, cases;
+    static void run(java.util.function.Consumer<Replay> task) {
+        Replay r = new Replay();
+        task.accept(r);
+        r.check(r.posted == 0 && r.queue.isEmpty() && r.mLocalPending.isEmpty(), "no pending retry");
+        checks += r.count;
+        cases++;
+    }
+
+    public static void main(String[] args) {
+        for (int key : PAIR) {
+            for (boolean persistent : new boolean[]{false, true}) {
+                run(r -> r.insert(key, persistent));
+                run(r -> r.retire(key, persistent));
+            }
+            run(r -> r.acknowledged(key));
+            run(r -> r.race(key, false));
+            run(r -> r.race(key, true));
+        }
+        for (boolean b : new boolean[]{false, true}) {
+            run(r -> r.grant(b));
+            run(r -> r.refused(b));
+            run(r -> r.capacity(0, b));
+            run(r -> r.capacity(1, b));
+        }
+        run(r -> r.capacity(2, false));
+        run(Replay::superseded);
+        run(Replay::shared);
+        run(Replay::grantRace);
+        run(Replay::lateOwner);
+        for (Risk risk : Risk.values()) run(r -> r.moved(risk));
+        for (Event event : Event.values()) run(r -> r.invalidated(event));
+        for (Occupancy reason : Occupancy.values()) run(r -> r.occupied(reason));
+        System.out.println("bounded retry: " + cases + " cases, " + checks
+                + " assertions, including ownership and permission race controls");
+    }
+}

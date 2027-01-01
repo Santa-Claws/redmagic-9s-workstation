@@ -1,0 +1,121 @@
+    // Host trial. Observe only the last transaction for assertions.
+    enum Result { CHECKED, QUEUED, EXHAUSTED, REJECTED, UNCERTAIN }
+    Result result;
+    boolean appOk, sdkOk;
+    boolean postCheck = true;
+    int attempts;
+    static final int MAX_POSTS = 16;
+    int posted;
+
+    private static final class Ticket {
+        final String owner;  // null only for a verified UID retirement
+        final String attribution;
+        Ticket(String owner, String attribution) {
+            this.owner = owner;
+            this.attribution = attribution;
+        }
+    }
+
+    private String singleOwner(int uid, String expected) {
+        final UserHandle user = UserHandle.getUserHandleForUid(uid);
+        if (!hasSdkSandbox(uid) || !mUsers.contains(user)) return null;
+        final String[] names = mPackageManager.getPackagesForUid(uid);
+        if (names == null || names.length != 1 || names[0] == null) return null;
+        final String name = names[0];
+        if (expected != null && !expected.equals(name)) return null;
+        final PackageInfo info = getPackageInfoAsUser(name, user);
+        if (info == null || info.applicationInfo == null || info.applicationInfo.uid != uid
+                || !name.equals(info.packageName) || info.sharedUserId != null
+                || !CompatChanges.isChangeEnabled(RESTRICT_LOCAL_NETWORK, name, user)
+                || !mDeps.shouldEnforceLocalNetRestrictions(uid)) return null;
+        final String[] current = mPackageManager.getPackagesForUid(uid);
+        return current != null && current.length == 1 && name.equals(current[0]) ? name : null;
+    }
+
+    // Preserve initial multi-package callbacks. Never delegate a stale retry.
+    private boolean refreshPair(int uid, String expected, String packageName, boolean retry) {
+        result = Result.UNCERTAIN;
+        if (!mUsers.contains(UserHandle.getUserHandleForUid(uid))) return true;
+        final String name;
+        final boolean deny;
+        try {
+            if (!retry) {
+                final String[] current = mPackageManager.getPackagesForUid(uid);
+                if (current != null && current.length > 1) return false;
+            }
+            name = singleOwner(uid, expected);
+            if (name == null) return true;
+            deny = denied(uid, packageName);
+            if (!name.equals(singleOwner(uid, name))) return true;
+        } catch (RuntimeException unavailable) {
+            return true;
+        }
+        mLocalPairs.add(uid);
+        writePair(uid, name, packageName, deny, retry);
+        return true;
+    }
+
+    private boolean denied(int uid, String packageName) {
+/*PREFLIGHT*/        return permissionState != PermissionManager.PERMISSION_GRANTED;
+    }
+
+    private boolean stillMatches(int uid, String owner, String attribution, boolean deny) {
+        try {
+            if (owner != null) {
+                return owner.equals(singleOwner(uid, owner)) && denied(uid, attribution) == deny;
+            }
+            // Only a veto. A missing entry in this lookup cannot prove vacancy.
+            final String[] current = mPackageManager.getPackagesForUid(uid);
+            return (current == null || current.length == 0)
+                    && !mDeps.shouldEnforceLocalNetRestrictions(uid)
+                    && !mDeps.shouldEnforceLocalNetRestrictions(sProcessShim.toSdkSandboxUid(uid));
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    private void writePair(int uid, String owner, String attribution, boolean deny, boolean retry) {
+        attempts++;
+        final int sdk = sProcessShim.toSdkSandboxUid(uid);
+        final boolean appAck = deny ? mBpfNetMaps.attemptAdd(uid) : mBpfNetMaps.attemptRemove(uid);
+        final boolean sdkAck = owner != null ? mBpfNetMaps.attemptAdd(sdk) : mBpfNetMaps.attemptRemove(sdk);
+        appOk = appAck && Boolean.valueOf(deny).equals(mBpfNetMaps.readBlocked(uid));
+        sdkOk = sdkAck && Boolean.valueOf(owner != null).equals(mBpfNetMaps.readBlocked(sdk));
+        if (appOk && sdkOk) {
+            if (postCheck && !stillMatches(uid, owner, attribution, deny)) {
+                result = Result.UNCERTAIN;
+                return;
+            }
+            if (owner == null) mLocalPairs.remove(uid);
+            result = Result.CHECKED;
+            return;
+        }
+        if (retry) {
+            result = Result.EXHAUSTED;
+            return;
+        }
+        result = Result.REJECTED;
+        if (posted >= MAX_POSTS) return;
+        final Ticket token = new Ticket(owner, attribution);
+        mLocalPending.put(uid, token);
+        if (!new Handler(mThread.getLooper()).postDelayed(() -> retryPair(uid, token), 1000)) {
+            mLocalPending.remove(uid);
+            return;
+        }
+        posted++;
+        result = Result.QUEUED;
+    }
+
+    private void retryPair(int uid, Ticket token) {
+        synchronized (this) {
+            posted--;
+            if (mLocalPending.get(uid) != token) return;
+            if (token.owner != null) {
+                mLocalPending.remove(uid);
+                refreshPair(uid, token.owner, token.attribution, true);
+                return;
+            }
+        }
+        // Reuse the two token comparisons around the unlocked name lookup.
+        recheckLocalUid(uid, token, true);
+    }
