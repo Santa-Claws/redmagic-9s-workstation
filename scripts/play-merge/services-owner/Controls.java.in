@@ -1,0 +1,169 @@
+// Synthetic PM and process state. The signer DER comes from the verified base APK.
+package com.android.internal.gmscompat.review;
+
+import android.app.Application;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
+import android.os.Build;
+import android.os.Process;
+import com.android.apksig.SigningCertificateLineage;
+
+import java.io.File;
+import java.util.Arrays;
+import java.util.function.Consumer;
+
+final class Controls {
+    private static int checks;
+    private final String name;
+    private final long version, old;
+    private final String[] parts;
+    private final Signature[] certs;
+
+    Controls(String[] args, int i) throws Exception {
+        name = args[i];
+        version = Long.parseLong(args[i + 1]);
+        old = Long.parseLong(args[i + 2]);
+        parts = args[i + 4].split(",");
+        var chain = SigningCertificateLineage.readFromApkFile(new File(args[i + 3]))
+                .getCertificatesInLineage();
+        certs = new Signature[chain.size()];
+        for (int j = 0; j < certs.length; j++) certs[j] = new Signature(chain.get(j).getEncoded());
+    }
+
+    private ApplicationInfo app(String dir) {
+        var a = new ApplicationInfo();
+        a.uid = Process.self;
+        a.packageName = a.processName = name;
+        a.targetSdkVersion = 37;
+        a.flags = 0x800004;
+        a.sourceDir = a.publicSourceDir = dir + "base.apk";
+        a.splitNames = parts.clone();
+        a.splitSourceDirs = Arrays.stream(parts).map(s -> dir + "split_" + s + ".apk").toArray(String[]::new);
+        a.splitPublicSourceDirs = a.splitSourceDirs.clone();
+        return a;
+    }
+
+    private Context fresh(int uid, char generation) {
+        Process.self = uid;
+        Build.VERSION.SDK_INT = 36;
+        Build.SUPPORTED_64_BIT_ABIS = new String[]{"arm64-v8a"};
+        Process.narrow = Process.sandbox = Process.isolated = false;
+        var c = new Context();
+        var p = c.pm.p;
+        c.pm.names = new String[]{name};
+        Application.name = Process.name = c.name = c.op = c.pm.name = p.packageName = name;
+        String dir = "/data/app/~~" + String.valueOf(generation).repeat(22) + "==/" + name
+                + "-" + "A".repeat(22) + "==/";
+        c.loaded = app(dir);
+        c.path = c.loaded.sourceDir;
+        p.applicationInfo = app(dir);
+        p.splitNames = parts.clone();
+        p.version = version;
+        p.firstInstallTime = 100;
+        p.lastUpdateTime = 120;
+        p.signingInfo = new SigningInfo();
+        p.signingInfo.history = certs.clone();
+        p.signingInfo.current = new Signature[]{certs[certs.length - 1]};
+        return c;
+    }
+
+    private static void check(boolean valid) {
+        if (!valid) throw new AssertionError("check " + checks);
+        checks++;
+    }
+
+    private void reject(int uid, String process, Consumer<Context> mutate) {
+        Context c = fresh(uid, 'A');
+        mutate.accept(c);
+        try {
+            OwnerCaller.snapshot(c, process);
+            throw new AssertionError("allowed " + checks);
+        } catch (SecurityException expected) {
+            check(expected.getMessage() == null && expected.getCause() == null);
+        }
+    }
+
+    private void reject(Consumer<Context> mutate) {
+        reject(10101, name, mutate);
+    }
+
+    private void test() {
+        var c = fresh(10101, 'A');
+        String first = OwnerCaller.snapshot(c, name);
+        check(first.matches("[0-9a-f]{64}"));
+        check(first.equals(OwnerCaller.snapshot(fresh(10101, 'A'), name)));
+        c.loaded.flags |= 0x200000;
+        check(first.equals(OwnerCaller.snapshot(c, name)));
+        c.pm.p.lastUpdateTime++;
+        check(!first.equals(OwnerCaller.snapshot(c, name)));
+        c.pm.p.lastUpdateTime--;
+        c.pm.p.firstInstallTime++;
+        check(!first.equals(OwnerCaller.snapshot(c, name)));
+        check(!first.equals(OwnerCaller.snapshot(fresh(10101, 'Q'), name)));
+        check(!first.equals(OwnerCaller.snapshot(fresh(10102, 'A'), name)));
+
+        for (int id : new int[]{0, 1000, 9999, 20000, 99000, 110101}) reject(id, name, x -> {});
+        for (String s : new String[]{null, "other", name + ".persistent", name + ":background"}) {
+            reject(10101, s, x -> {});
+        }
+        reject(x -> Build.VERSION.SDK_INT = 37);
+        reject(x -> Build.SUPPORTED_64_BIT_ABIS = new String[]{"x86_64"});
+        reject(x -> Process.isolated = true);
+        reject(x -> Process.sandbox = true);
+        reject(x -> Process.narrow = true);
+        reject(x -> Process.name = "other");
+        reject(x -> Application.name = "other");
+        reject(x -> x.name = "other");
+        reject(x -> x.op = "other");
+        reject(x -> x.path = null);
+        reject(x -> x.path = x.path.replace("base.apk", "../base.apk"));
+        reject(x -> x.path = fresh(10101, 'Q').path);
+        reject(x -> x.pm.absent = true);
+        reject(x -> x.pm.instant = true);
+        reject(x -> x.pm.name = "shared:10101");
+        reject(x -> x.pm.names = new String[]{name, "peer"});
+        reject(x -> x.pm.names = null);
+        reject(x -> x.pm.p.sharedUserId = "com.google.uid.shared");
+        reject(x -> x.pm.p.packageName = "other");
+        reject(x -> x.pm.p.signingInfo = null);
+        reject(x -> x.pm.p.signingInfo.multiple = true);
+        reject(x -> x.pm.p.signingInfo.current[0] = certs[0]);
+        reject(x -> x.pm.p.signingInfo.current = certs);
+        reject(x -> x.pm.p.signingInfo.history[0] = certs[1]);
+        reject(x -> x.pm.p.signingInfo.history = x.pm.p.signingInfo.current);
+        reject(x -> x.pm.p.signingInfo.history[1] = null);
+        reject(x -> x.pm.p.splitNames[0] = "unknown");
+        reject(x -> x.pm.p.firstInstallTime = 0);
+        reject(x -> x.pm.p.lastUpdateTime = -1);
+        reject(x -> x.pm.p.version = old);
+        reject(x -> x.pm.p.version += 1L << 32);
+        reject(x -> x.pm.p.applicationInfo.flags |= 0x200000);
+        for (boolean loaded : new boolean[]{true, false}) {
+            Consumer<Consumer<ApplicationInfo>> bad = change -> reject(x ->
+                    change.accept(loaded ? x.loaded : x.pm.p.applicationInfo));
+            bad.accept(a -> a.enabled = false);
+            bad.accept(a -> a.isArchived = true);
+            bad.accept(a -> a.uid++);
+            bad.accept(a -> a.packageName = "other");
+            bad.accept(a -> a.processName += ":other");
+            bad.accept(a -> a.targetSdkVersion--);
+            bad.accept(a -> a.sourceDir = "other");
+            bad.accept(a -> a.publicSourceDir = "other");
+            bad.accept(a -> a.splitNames[0] = parts[1]);
+            bad.accept(a -> a.splitSourceDirs = null);
+            bad.accept(a -> a.splitPublicSourceDirs[0] = null);
+            bad.accept(a -> a.splitSourceDirs[0] = a.splitPublicSourceDirs[0] = a.sourceDir);
+            for (int bit : new int[]{1, 2, 4, 8, 16, 128, 256, 0x40000, 0x800000, 0x1000000, 0x40000000})
+                bad.accept(a -> a.flags ^= bit);
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length != 10) throw new AssertionError();
+        new Controls(args, 0).test();
+        new Controls(args, 5).test();
+        System.out.println(checks + " caller snapshot controls passed");
+    }
+}
