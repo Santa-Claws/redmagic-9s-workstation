@@ -6,6 +6,8 @@
 
 The [UID reuse test](app-routing-lifecycle.md) reproduced a stale VPN requirement in a host model. Clear any temporary test policy before deleting its test app. Keep existing protections on daily apps.
 
+After a full Instagram reinstall, review its settings again before first launch. Android can allocate a different UID. Check the VPN client’s app list too. In [eleven host tests](network-reuse.md), stale network rules could also reach an unrelated app after a failed policy save and a restart. An old UID is never sufficient evidence for changing a rule.
+
 ## What Android reports for this app
 
 The [optional Settings row](../../scripts/privacy/default-network/) shows **Current default network** on the app’s data usage page. This is separate from the configured access switches. A VPN default can coexist with a direct route for some destinations, and an app can be blocked even if a VPN is selected. A missing report leaves the route unknown. Android can report a blocked default, but absence of that signal cannot prove connectivity. No client name, addresses, network identifiers or connection history are shown.

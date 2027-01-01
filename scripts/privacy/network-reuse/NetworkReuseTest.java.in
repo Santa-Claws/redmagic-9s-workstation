@@ -1,0 +1,222 @@
+package org.example.reuse;
+
+import static android.net.NetworkCapabilities.*;
+import static com.android.internal.util.XmlUtils.*;
+import static org.example.reuse.Replay.*;
+import static org.junit.Assert.*;
+
+import android.content.pm.PackageManager;
+import android.os.Process;
+import android.util.AtomicFile;
+import android.util.Xml;
+import com.android.modules.utils.TypedXmlPullParser;
+import com.android.modules.utils.TypedXmlSerializer;
+import java.io.*;
+import java.util.*;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.xmlpull.v1.XmlPullParser;
+
+// Only identities are needed. A distinct object stands for each installed package.
+class SettingBase {}
+class PackageManagerService {
+    static void reportSettingsProblem(int severity, String message) {
+        throw new AssertionError(message);
+    }
+}
+class PackageSetting extends SettingBase {
+    boolean otherData;
+    boolean hasDataOnAnyOtherUser(int[] users, int id) { return otherData; }
+}
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=36, manifest=Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+public class NetworkReuseTest {
+    @Rule public TemporaryFolder sandbox = new TemporaryFolder();
+    private final PackageSetting original = new PackageSetting();
+    private final PackageSetting other = new PackageSetting();
+
+    /*DELETE*/
+
+    static class Store extends Replay {
+        /*KEYS*/
+        /*TRANSPORTS*/
+        boolean transport(int uid, int type) {
+            int mask = mUidPolicy.getOrDefault(uid, POLICY_NONE);
+            return (getAllowedTransportsPackedForUidPolicy(mask) & (1 << type)) != 0;
+        }
+        final AtomicFile mPolicyFile;
+        boolean fail;
+        boolean injected;
+        Store(File path) { mPolicyFile = new AtomicFile(path); }
+        static class Slog {
+            static void v(String tag, String s) {}
+            static void w(String tag, String s) { throw new AssertionError(s); }
+        }
+        static final boolean LOGV = false;
+        String getPackageForUid(int uid) { throw new AssertionError("backup"); }
+        int getUidForPackage(String name, int userId) { throw new AssertionError("restore"); }
+        /*WRITE*/
+            out.startTag(null, "fixture");
+            /*SERIALIZE*/
+            out.endTag(null, "fixture");
+            out.endDocument();
+            if (fail) {
+                injected = true;
+                throw new IOException("before commit");
+            }
+        }
+        /*READ_UID*/
+        void read() throws Exception {
+            try (InputStream stream = mPolicyFile.openRead()) {
+                TypedXmlPullParser in = Xml.resolvePullParser(stream);
+                final boolean forRestore = false;
+                int userId = -1;
+                while (in.next() != XmlPullParser.END_DOCUMENT) {
+                    if (in.getEventType() != XmlPullParser.START_TAG ||
+                            !TAG_UID_POLICY.equals(in.getName())) continue;
+                    /*RESTORE*/
+                }
+            }
+        }
+    }
+
+    AppIdSettingMap map(boolean fresh) {
+        AppIdSettingMap map = new AppIdSettingMap();
+        for (int i = Process.FIRST_APPLICATION_UID; i < UID; i++) {
+            assertTrue(map.registerExistingAppId(i, new PackageSetting(), "lower"));
+        }
+        if (fresh) {
+            assertTrue(map.registerExistingAppId(UID + 1, new PackageSetting(), "neighbor"));
+        } else {
+            assertEquals(UID, map.acquireAndRegisterNewAppId(original));
+            assertEquals(UID + 1, map.acquireAndRegisterNewAppId(new PackageSetting()));
+        }
+        return map;
+    }
+
+    void remove(AppIdSettingMap map) {
+        assertSame(original, map.getSetting(UID));
+        assertTrue(shouldDeletePackageSetting(original, 0, new int[]{0}, 0));
+        map.removeSetting(UID);
+        assertNull(map.getSetting(UID));
+    }
+
+    @Test public void allocatorFloorNeverMovesBackOnLowerRemoval() {
+        AppIdSettingMap map = map(false);
+        remove(map);
+        map.removeSetting(UID - 1);
+        assertEquals(UID + 2, map.acquireAndRegisterNewAppId(other));
+        assertNull(map.getSetting(UID));
+    }
+
+    @Test public void explicitRegistrationCanBypassFloor() {
+        AppIdSettingMap map = map(false);
+        remove(map);
+        assertTrue(map.registerExistingAppId(UID, original, "existing"));
+        assertSame(original, map.getSetting(UID));
+    }
+
+    @Test public void retainedDataProtectsSetting() {
+        assertFalse(shouldDeletePackageSetting(original, 0, new int[]{0},
+                PackageManager.DELETE_KEEP_DATA));
+        original.otherData = true;
+        assertFalse(shouldDeletePackageSetting(original, 0, new int[]{0, 10}, 0));
+        assertTrue(shouldDeletePackageSetting(original, android.os.UserHandle.USER_ALL,
+                new int[]{0, 10}, 0));
+    }
+
+    enum Cleanup { COMMIT, FAIL, MISSED, RETRY }
+    void cold(Cleanup cleanup, int mask) throws Exception {
+        File file = new File(sandbox.getRoot(), "uid-policy.xml");
+        AppIdSettingMap running = map(false);
+        Store state = new Store(file);
+        state.install(UID);
+        state.policy(mask);
+        assertEquals(mask, (int) state.mUidPolicy.get(UID));
+        state.writePolicyAL();
+        remove(running);
+        state.packageRemoved(UID);
+        int count = mask == POLICY_LOCKDOWN_VPN ? 1 : 0;
+        if (cleanup != Cleanup.MISSED) {
+            state.uidRemoved(UID);
+            state.check("deleted", POLICY_NONE, count, false);
+            state.fail = cleanup != Cleanup.COMMIT;
+            state.writePolicyAL();
+            assertEquals(state.fail, state.injected);
+            if (cleanup == Cleanup.RETRY) {
+                state.fail = false;
+                state.writePolicyAL();
+            }
+        }
+        // Same-boot allocation skips the hole. Old singleton cannot cover the new UID.
+        int next = running.acquireAndRegisterNewAppId(new PackageSetting());
+        assertEquals(UID + 2, next);
+        state.install(next);
+        assertFalse(state.ruleRequests.contains(next));
+        assertFalse(state.mUidPolicy.containsKey(next));
+
+        // Represent an independent package-settings commit followed by a fresh service start.
+        AppIdSettingMap restarted = map(true);
+        Store fresh = new Store(file);
+        fresh.read();
+        boolean stale = cleanup == Cleanup.FAIL || cleanup == Cleanup.MISSED;
+        assertEquals(stale ? mask : POLICY_NONE, (int) fresh.mUidPolicy.getOrDefault(UID, POLICY_NONE));
+        fresh.restore();
+        fresh.check("boot", stale ? mask : POLICY_NONE, stale ? count : 0, false);
+        int reused = restarted.acquireAndRegisterNewAppId(other);
+        assertEquals(UID, reused);
+        assertSame(other, restarted.getSetting(UID));
+        fresh.install(reused);
+        fresh.check("new owner", stale ? mask : POLICY_NONE, stale ? count : 0,
+                stale && count == 1);
+        // The master switch uses a separate path. Inspect only this mask producer.
+        assertEquals(!stale || mask != POLICY_LOCKDOWN_VPN, fresh.transport(reused, TRANSPORT_WIFI));
+        assertEquals(!stale || mask != POLICY_LOCKDOWN_VPN, fresh.transport(reused, TRANSPORT_CELLULAR));
+        assertEquals(!stale || mask != POLICY_REJECT_VPN, fresh.transport(reused, TRANSPORT_VPN));
+        assertTrue(fresh.transport(UID + 1, TRANSPORT_WIFI));
+        assertTrue(fresh.transport(UID + 1, TRANSPORT_VPN));
+    }
+
+    @Test public void committedDeletion() throws Exception { cold(Cleanup.COMMIT, POLICY_LOCKDOWN_VPN); }
+    @Test public void failedCommit() throws Exception { cold(Cleanup.FAIL, POLICY_LOCKDOWN_VPN); }
+    @Test public void missedCallback() throws Exception { cold(Cleanup.MISSED, POLICY_LOCKDOWN_VPN); }
+    @Test public void laterWriteRepairsDeletion() throws Exception { cold(Cleanup.RETRY, POLICY_LOCKDOWN_VPN); }
+    @Test public void rejectAllIsDistinct() throws Exception { cold(Cleanup.FAIL, POLICY_REJECT_ALL); }
+
+    @Test public void rejectVpnCanAlsoPersist() throws Exception { cold(Cleanup.FAIL, POLICY_REJECT_VPN); }
+
+    @Test public void anOlderHoleCanBeSkippedUntilReconstruction() {
+        AppIdSettingMap preexistingHole = map(true);
+        preexistingHole.removeSetting(UID + 1);
+        assertEquals(UID + 2, preexistingHole.acquireAndRegisterNewAppId(other));
+        assertNull(preexistingHole.getSetting(UID));
+    }
+
+    static class BpfNetMaps {
+        static boolean isAtLeast25Q2() { return true; }
+        final Set<Integer> sLocalNetBlockedUidMap = new HashSet<>();
+        final BpfNetMaps mBpfNetMaps = this, sProcessShim = this;
+        void removeUidFromLocalNetBlockMap(int uid) { sLocalNetBlockedUidMap.remove(uid); }
+        boolean hasSdkSandbox(int uid) { return uid == UID; }
+        int toSdkSandboxUid(int uid) { return Process.toSdkSandboxUid(uid); }
+        void removed(int uid) { /*LAN_REMOVE*/ }
+        void boot() { /*LAN_CLEAR*/ }
+    }
+
+    @Test public void lanRemovalAndInitializationHaveDifferentScopes() {
+        BpfNetMaps bpf = new BpfNetMaps();
+        int sandboxUid = bpf.toSdkSandboxUid(UID);
+        bpf.sLocalNetBlockedUidMap.addAll(Set.of(UID, sandboxUid, UID + 1));
+        bpf.removed(UID);
+        assertEquals(Set.of(UID + 1), bpf.sLocalNetBlockedUidMap);
+        bpf.boot();
+        assertTrue(bpf.sLocalNetBlockedUidMap.isEmpty());
+    }
+}
