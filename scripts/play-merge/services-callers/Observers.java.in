@@ -1,0 +1,72 @@
+// Host substitutes for the platform types used in the two extracted observer paths.
+import java.util.*;
+
+class Observers {
+    static class GmsCompat {
+        static boolean enabled;
+        static boolean isEnabled() { return enabled; }
+    }
+    static class Settings {
+        static class Global { static boolean isKnownKey(String key) { return "known".equals(key); } }
+        static class Secure extends Global {}
+    }
+    static class ArrayMap<K,V> extends LinkedHashMap<K,V> {
+        V valueAt(int idx) { return new ArrayList<>(values()).get(idx); }
+    }
+    static class ArraySet<T> extends HashSet<T> {}
+    static class GmcPrivSettingsHooks {
+        static ArrayMap<String,ArrayMap<String,ArraySet<ContentObserver>>> registeredContentObservers = new ArrayMap<>();
+        /* private observer methods */
+    }
+    record Uri(String text) {
+        public String toString() { return text; }
+        String getAuthority() { return java.net.URI.create(text).getAuthority(); }
+    }
+    static class RemoteException extends RuntimeException {
+        RuntimeException rethrowFromSystemServer() { throw this; }
+    }
+    interface IContentObserver {}
+    static class ContentObserver implements IContentObserver {
+        boolean active;
+        IContentObserver getContentObserver() { active = true; return this; }
+        IContentObserver releaseContentObserver() { boolean was = active; active = false; return was ? this : null; }
+    }
+    static final int mTargetSdkVersion = 36;
+    static final Observers service = new Observers();
+    static Observers getContentService() { return service; }
+    static int registered, removed;
+    void registerContentObserver(Uri uri, boolean descendants, IContentObserver observer, int user, int target) {
+        if (user != 0 || target != 36 || descendants) throw new AssertionError();
+        if (uri.text.endsWith("/deny")) throw new SecurityException();
+        ++registered;
+    }
+    void unregisterContentObserver(IContentObserver observer) { ++removed; }
+    static void register(Uri uri, boolean notifyForDescendants, ContentObserver observer, int userHandle) {
+        /* resolver register */
+    }
+    static void unregister(ContentObserver observer) {
+        /* resolver unregister */
+    }
+    public static void main(String[] args) {
+        var map = GmcPrivSettingsHooks.registeredContentObservers;
+        var observer = new ContentObserver();
+        var unfamiliar = new Uri("content://settings/global/example");
+        register(unfamiliar, false, observer, 0);
+        unregister(observer);
+        if (registered != 1 || removed != 1 || !map.isEmpty()) throw new AssertionError();
+        GmsCompat.enabled = true;
+        register(unfamiliar, false, observer, 0);
+        register(new Uri("content://settings/secure/example"), false, observer, 0);
+        if (registered != 1 || map.size() != 2) throw new AssertionError();
+        for (var entries : map.values()) if (!entries.get("example").contains(observer)) throw new AssertionError();
+        for (var path : List.of("settings/secure/known", "settings/global/known", "settings/system/k", "other/k"))
+            register(new Uri("content://" + path), false, observer, 0);
+        if (registered != 5) throw new AssertionError();
+        unregister(observer);
+        unregister(observer);
+        if (removed != 2) throw new AssertionError();
+        for (var entries : map.values()) if (!entries.get("example").isEmpty()) throw new AssertionError();
+        try { register(new Uri("content://other/deny"), false, observer, 0); throw new AssertionError(); }
+        catch (SecurityException expected) {}
+    }
+}

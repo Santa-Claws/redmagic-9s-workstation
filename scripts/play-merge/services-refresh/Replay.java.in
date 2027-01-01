@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat;
+
+import android.content.pm.PackageInstaller.SessionParams;
+import com.android.internal.gmscompat.SessionReview.*;
+import static com.android.internal.gmscompat.GmsInfo.PACKAGE_GMS_CORE;
+import static com.android.internal.gmscompat.GmsInfo.PACKAGE_PLAY_STORE;
+
+final class Replay {
+    private static final long BASE = 1797878545000L;
+    private static final Caller STORE = new Caller(10500, PACKAGE_PLAY_STORE);
+    private static final Clock START = new Clock(BASE, 1000);
+    private static final Clock END = new Clock(BASE + 100, 1100);
+    private static int checks;
+
+    private static Holder verified() {
+        // Host verifies the exact archive first. Insert the authenticated version map rows
+        // and the four pinned lines that assign the limits. No other config rules run.
+        long selfVersionCode = 1011;
+        var res = new GmsCompatConfig();
+        res.version = 179;
+        for (String row : new String[] { @ROWS@ }) {
+            var lineParser = java.util.Arrays.asList(row.split(" ")).iterator();
+            long targetGmsCompatVersion = Long.parseLong(lineParser.next());
+@SELECT@
+        }
+        var snapshot = Limits.copy(res);
+        res.version = res.maxGmsCoreVersion = res.maxPlayStoreVersion = 0;
+        if (!snapshot.equals(new Limits(179, 245099999, 84459999))) throw new AssertionError();
+        return new Holder("@DIGEST@", snapshot);
+    }
+
+    private final Holder holder = verified();
+    private final Limits current = holder.limits();
+    private final Limits conflict = new Limits(179, current.core(), current.store() + 1);
+    private final String target;
+    private final long proposed;
+    private SessionReview gate;
+    private Ticket ticket;
+
+    private Replay(String name, long version) {
+        target = name;
+        proposed = version;
+    }
+
+    private void start() {
+        gate = new SessionReview(STORE, holder, BASE);
+        ticket = gate.begin(STORE, target, START, current);
+    }
+
+    private static void rejected(String reason, Runnable call) {
+        try {
+            call.run();
+        } catch (SecurityException e) {
+            if (!reason.equals(e.getMessage())) throw new AssertionError(reason, e);
+            checks++;
+            return;
+        }
+        throw new AssertionError(reason);
+    }
+
+    private void hook(String reason, String pkg, Result result) {
+        var params = new SessionParams(SessionParams.MODE_FULL_INSTALL);
+        params.appPackageName = pkg;
+        params.maxAllowedVersion = 73;
+        params.setRequireUserAction(SessionParams.USER_ACTION_REQUIRED);
+        rejected(reason, () -> {
+            if (result == null) PlayStoreHooks.adjustSessionParams(params);
+            else PlayStoreHooks.adjustSessionParams(params, result);
+        });
+        if (params.maxAllowedVersion != 73 || params.requireUserAction != SessionParams.USER_ACTION_REQUIRED)
+            throw new AssertionError();
+    }
+
+    private Result reply(Clock time, Holder seen, Limits wire, long version) {
+        return new Result(gate, ticket, STORE, time, seen, wire, version);
+    }
+
+    private void run() {
+        hook("no authority", target, null);
+        start();
+        var lookalike = new Caller(STORE.uid(), STORE.process());
+        for (Caller who : new Caller[] {null, lookalike, new Caller(110500, STORE.process()),
+                new Caller(10500, PACKAGE_GMS_CORE), new Caller(10500, PACKAGE_PLAY_STORE + ":background")}) {
+            rejected("caller", () -> gate.begin(who, target, START, current));
+            hook("caller", target, new Result(gate, ticket, who, END, holder, current, proposed));
+        }
+        rejected("cache", () -> gate.begin(STORE, target, START, conflict));
+        rejected("target", () -> gate.begin(STORE, "other", START, current));
+        start();
+        hook("target", target.equals(PACKAGE_GMS_CORE) ? PACKAGE_PLAY_STORE : PACKAGE_GMS_CORE,
+                reply(END, holder, current, proposed));
+        start();
+        Result old = reply(END, holder, current, proposed);
+        ticket = gate.begin(STORE, target, START, current);
+        hook("expired ticket", target, old);
+        hook("above cap", target, reply(END, holder, current, proposed));
+        hook("expired ticket", target, reply(END, holder, current, proposed));
+        for (Holder seen : new Holder[] {null, new Holder("other", current),
+                new Holder(holder.apkDigest(), conflict)}) {
+            start();
+            hook("holder", target, reply(END, seen, current, proposed));
+        }
+        for (Limits wire : new Limits[] {null, conflict, new Limits(170, current.core(), current.store()),
+                new Limits(179 + (1L << 32), current.core(), current.store()),
+                new Limits(179, current.core() + 1, current.store())}) {
+            start();
+            hook(wire == null ? "refresh failed" : "reply", target, reply(END, holder, wire, proposed));
+            hook("expired ticket", target, reply(END, holder, current, proposed));
+        }
+        start();
+        hook("timeout", target, reply(new Clock(BASE + 100, 1501), holder, current, proposed));
+        for (Clock end : new Clock[] {null, new Clock(BASE - 1, 1100), new Clock(BASE + 1, 999),
+                new Clock(BASE + 1001, 1100), new Clock(Long.MAX_VALUE, 1100)}) {
+            start();
+            hook("clock", target, reply(end, holder, current, proposed));
+            rejected("clock", () -> gate.begin(STORE, target, END, current));
+        }
+        start();
+        hook("refresh failed", target, reply(END, holder, null, proposed));
+        rejected("clock", () -> gate.begin(STORE, target, new Clock(BASE + 99, 1101), current));
+
+        start();
+        hook("above cap", target, reply(END, holder, current, proposed));
+        rejected("clock", () -> gate.begin(STORE, target, new Clock(END.wallMs(), 2001), current));
+        start();
+        var stale = ticket;
+        start();
+        hook("expired ticket", target, new Result(gate, stale, STORE, END, holder, current, proposed));
+
+        long cap = target.equals(PACKAGE_GMS_CORE) ? current.core() : current.store();
+        for (long version : new long[] {-1, 0, cap - 1, cap, cap + 1, Long.MAX_VALUE}) {
+            start();
+            hook(version <= 0 ? "missing version" : version > cap ? "above cap" : "release blocked",
+                    target, reply(END, holder, current, version));
+        }
+    }
+
+    public static void main(String[] args) {
+        new Replay(PACKAGE_GMS_CORE, 264032035).run();
+        new Replay(PACKAGE_PLAY_STORE, 85354840).run();
+        var params = new SessionParams(SessionParams.MODE_FULL_INSTALL);
+        params.appPackageName = "unrelated";
+        PlayStoreHooks.adjustSessionParams(params);
+        if (params.maxAllowedVersion != Long.MAX_VALUE) throw new AssertionError();
+        System.out.println(checks + " expected refusals. Unrelated target unchanged.");
+    }
+}
