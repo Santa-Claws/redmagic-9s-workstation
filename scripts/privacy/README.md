@@ -10,6 +10,8 @@ From the repository root, select the RedMagic transport from `adb devices -l` an
 adb -t ID shell -T sh -s < scripts/privacy/instagram-review.sh
 ```
 
+If **App info → Wi-Fi & mobile data → Allow network access** is off, the helper previews the saved Wi-Fi, mobile data and VPN switches without unblocking Instagram. Wi-Fi or mobile data could allow direct traffic. With only VPN enabled, Lineage requests a VPN but cannot guarantee coverage. With all three off, Ethernet could still allow direct traffic. Keep access off if even a brief direct connection is unacceptable.
+
 To open App info after the audit, unlock the screen and use the explicit launch command.
 
 ```sh
@@ -49,13 +51,13 @@ Implement provider enforcement before any compatibility UI. Neither scope port i
 
 Run the same helper again after a full reinstall and before launching Instagram. It compares the current Owner package path, version, UID and exclusive ownership twice, with a third comparison before the optional App info launch. These identifiers stay on the phone. A new install can receive a different UID. The helper keeps no prior number and never reapplies an old rule.
 
-The helper reads the Lineage data policy twice, around the permission checks. Incomplete dumps, unsupported policy values and mismatched observations cannot establish unrestricted data access. On this build the Wi-Fi and mobile data controls together request VPN when VPN data is allowed. Turning off VPN data does not select a direct route. Check the VPN client’s app list, exit node and actual route coverage separately. Read the [policy ownership tests](../../docs/development/network-reuse.md) and [routing limitations](../../docs/development/app-routing.md).
+The helper reads the Lineage data policy twice, around the permission checks. Incomplete dumps, unsupported values and mismatched observations suppress the preview. Turning off VPN data does not select a direct route. Check the VPN client’s app list, exit node and actual route coverage separately. Read the [policy ownership tests](../../docs/development/network-reuse.md) and [routing limitations](../../docs/development/app-routing.md).
 
 These are separate snapshots. They can miss a change and reversal between reads. The helper cannot prove the package publisher, whether current connections are blocked, or whether a VPN covers public addresses. If the phone reports an unknown state, check the system pages. Installed applications outside the ordinary data app directory and shared UIDs are unsupported.
 
 ## Offline tests
 
-`python3 scripts/privacy/test_instagram.py` runs simulated shell responses without ADB. Tests cover Owner filtering, redaction, launch gating, device checks, malformed data, missing packages, identity changes, 30 UID and package AppOps combinations, operation history and 48 combinations of network and metered background policy. The section parser must match the routing trial. On the RedMagic running LineageOS 23.2, the missing Instagram case passed. The network-only checks also read two stable snapshots of the project desktop app. Instagram remains untested while installed.
+`python3 scripts/privacy/test_instagram.py` runs simulated shell responses without ADB. Tests cover Owner filtering, redaction, launch gating, device checks, malformed data, missing packages, identity changes, 30 UID and package AppOps combinations, operation history and 48 network policies including all eight saved switch combinations while blocked. The section parser must match the routing trial. On the RedMagic running LineageOS 23.2, the missing Instagram case passed. The network-only checks also read two stable snapshots of the project desktop app. Instagram remains untested while installed.
 
 ## Choosing a contact
 

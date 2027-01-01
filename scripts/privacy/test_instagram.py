@@ -166,6 +166,16 @@ class Review(unittest.TestCase):
                 bits = combination * wifi
                 out = self.simulate(NET=policy(bits + background))
                 self.assertEqual("master setting" in out, bool(bits & block))
+                self.assertEqual("Saved switches" in out, bool(bits & block))
+                self.assertEqual("Restoring access" in out, bool(bits & block))
+                if bits & block:
+                    switches = ", ".join(f"{name} {'off' if bits & flag else 'on'}"
+                                         for name, flag in (("Wi-Fi", wifi), ("mobile data", mobile),
+                                                            ("VPN", vpn)))
+                    self.assertIn(f"Saved switches if restored — {switches}.", out)
+                    self.assertEqual("would request a VPN" in out, bits == block + wifi + mobile)
+                    self.assertEqual("over Ethernet" in out, bits == block + wifi + mobile + vpn)
+                    self.assertEqual("could allow direct traffic" in out, bits != block + wifi + mobile)
                 self.assertEqual("Wi-Fi denied" in out, bool(bits & wifi and not bits & block))
                 self.assertEqual("Mobile data denied" in out, bool(bits & mobile and not bits & block))
                 self.assertEqual("VPN data denied" in out, bool(bits & vpn and not bits & block))
@@ -183,20 +193,26 @@ class Review(unittest.TestCase):
                          dict(ROW=ROW.replace("12345", "999")),
                          dict(ROW=ROW.replace("android ", "android2 ")),
                          dict(ROW=ROW.replace("17 ", "NaN "))):
-            self.assertEqual(self.simulate("open", success=False, **override), "")
+            self.assertEqual(self.simulate("open", success=False, NET=policy(262144), **override), "")
 
     def test_missing_or_ambiguous_policy(self):
         self.assertIn("No Wi-Fi", self.simulate())
         for net in ("hidden-error", policy(5), policy(8), policy(131072).split("Status")[0],
+                    policy(262144 + 5), policy(262144 + 8), policy(262144).split("Status")[0],
                     policy(-2), policy("01"), policy("1+2"), policy("9" * 50),
                     policy(32768).replace("11222", "12345"), policy(4) * 2):
             out = self.simulate(NET=net)
             self.assertIn("restrictions unknown", out)
             self.assertNotIn("No Wi-Fi", out)
+            self.assertNotIn("Saved switches", out)
+            self.assertNotIn("Restoring access", out)
             self.assertIn("READ_CONTACTS  denied", out)
-        out = self.simulate(NET=policy(None), NET2=policy(262144))
-        self.assertIn("policy changed", out)
-        self.assertNotIn("master setting", out)
+        for earlier in (None, 262144 + 32768):
+            out = self.simulate(NET=policy(earlier), NET2=policy(262144))
+            self.assertIn("policy changed", out)
+            self.assertNotIn("master setting", out)
+            self.assertNotIn("Saved switches", out)
+            self.assertNotIn("Restoring access", out)
 
     def test_explicit_launch(self):
         self.assertIn("Opened App info", self.simulate("open"))

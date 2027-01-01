@@ -101,7 +101,18 @@ network_report() {
     case "$1" in ''|*[!0-9]*|???????*) return 1 ;; esac
     [ "$(($1 & ~0x78005))" = 0 ] && [ "$(($1 & 5))" != 5 ] || return 1
     if [ "$(($1 & 0x40000))" != 0 ]; then
-        echo 'All networks blocked by the master setting.'
+        # Lineage masks the switches while blocked but retains their denial bits.
+        wifi=on mobile=on vpn=on
+        if [ "$(($1 & 0x8000))" != 0 ]; then wifi=off; fi
+        if [ "$(($1 & 0x10000))" != 0 ]; then mobile=off; fi
+        if [ "$(($1 & 0x20000))" != 0 ]; then vpn=off; fi
+        echo 'Network access is off at the master setting.'
+        echo "Saved switches if restored — Wi-Fi $wifi, mobile data $mobile, VPN $vpn."
+        case "$wifi $mobile $vpn" in
+            'off off on') echo 'Restoring access would request a VPN. Check tunnel coverage and the VPN app list.' ;;
+            'off off off') echo 'Restoring access could allow direct traffic over Ethernet.' ;;
+            *) echo 'Restoring access could allow direct traffic. Keep access off if you need to prevent it.' ;;
+        esac
     else
         if [ "$(($1 & 0x38000))" = 0 ]; then
             echo 'No Wi-Fi, mobile data or VPN denial in the app policy.'

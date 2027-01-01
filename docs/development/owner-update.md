@@ -2,6 +2,12 @@
 
 The offline comparison passed from the saved routing update to the aligned [Owner summary build](owner-summary.md) with SHA-256 `c7e667e48858a771782755b307027bea550e0cf2bf8389a14c86021046bad119`. The candidate was unsigned. No new component, manifest permission or policy writer appeared. Settings still runs under the highly privileged `android.uid.system` identity.
 
+## Before changing access
+
+The saved routing build hides the individual network choices while access is off. The candidate previews them. On either build, the [read-only Instagram helper](../../scripts/privacy/README.md) can show the saved switches without unblocking the app. Neither preview tests connectivity.
+
+Record the original switches and Tailscale list mode and membership privately. Restoring the previous Settings APK restores the interface only. It does not undo app policy or VPN changes. **Clear access** revokes grants immediately on the earlier build. The candidate asks first. Reopening shared items may require selecting them again.
+
 ## What changed
 
 | Area | Comparison |
