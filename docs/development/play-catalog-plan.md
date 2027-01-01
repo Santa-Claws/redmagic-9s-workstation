@@ -2,6 +2,8 @@
 
 **Blocked for first install and updates.** The historical Core and Store both exceed the [reviewed version limits](play-update-policy.md). The pinned framework preview also denies an ordinary installer. A successful host run means those denials still reproduce. There is no installer, phone connection, permission grant or authorization token here.
 
+Our review applies the limits at both entry points. The [upstream comparison](play-process-generation.md) separates that decision from Android 16's origin-specific update policy and the process transition in Play services 26.33.31.
+
 [plan.py](../../scripts/play-merge/catalog-plan/plan.py) joins a locked, pre-existing [signed checkpoint](play-catalog-checkpoint.md), the [cache audit](play-catalog-trial.md) and the [signed split and ABI checks](play-sdk-split-plan.md). One reviewed catalog timestamp and digest must match the entire selection, including the separate v179 holder. The holder is an external prerequisite. It never becomes an install child.
 
 The empty parent has two full children for Owner. Each requires user action. Each starts with its base and lists the remaining splits in filename order. There is no inheritance of old files.

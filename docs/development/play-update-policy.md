@@ -2,6 +2,8 @@
 
 **Blocked for the reviewed pair.** No compatible Core candidate survives the pinned caps on this device. The disabled preview also rejects every ordinary installer for Core and Store. This is a host assessment of a disabled preview. It establishes nothing about installed packages or current phone behavior.
 
+The caps below are local release requirements for this port. Android 16 upstream uses them for [Store-origin version changes](play-process-generation.md) with a same-version exception. It handles its trusted distribution channel separately. The startup predicate is independent. [Later upstream changes](https://github.com/GrapheneOS/platform_frameworks_base/commit/c595e3dfa34d0cf4d612caad7e3e80cc71d2057f) do not qualify either historical pair for this build.
+
 The [exact catalog trial](play-catalog-trial.md) verifies the signed historical selection and all 20 cached APKs together. It reproduces this refusal even with a complete matching local set.
 
 ## Reproduce offline
