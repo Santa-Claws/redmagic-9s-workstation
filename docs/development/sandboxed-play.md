@@ -4,7 +4,7 @@
 
 The [server-side observer](play-sdk-bound-server.md) now checks an independent process and package snapshot in the test build. The [newer Play services generation](play-process-generation.md) needs coordinated changes to process selection and communication with the system companion. Upgrading just the companion would break the Android 16 reference path.
 
-For Instagram, [one-picture sharing](pixel-share.md) passed a synthetic device test with separate app UIDs and explicit revocation. Instagram itself and the full chooser path remain untested.
+For Instagram, [one-picture sharing](pixel-share.md) passed a synthetic device test with separate app UIDs and explicit revocation. Instagram itself and the full chooser path remain untested. The [saved file access review](instagram-review.md) covers grants that are separate from photo permissions.
 
 [The Android 16 startup test](play-sdk-startup-device.md) rejected a different caller and untrusted configuration replacements over a live Binder connection. The [catalog checkpoint](play-catalog-checkpoint.md) remembers verified release metadata between reviews. Neither test enables the Store.
 

@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+import java.util.*;
+
+// Host-only stand-ins. The permission sink records targeting and cannot change any grant.
+final class Review {
+    @interface Nullable {}
+    record ParceledListSlice<T>(List<T> list) {}
+    record Uri(String getAuthority) {}
+    record GrantedUriPermission(Uri uri) {}
+    record GrantUri(Uri uri) {}
+    static class ArrayMap<K,V> extends LinkedHashMap<K,V> {
+        K keyAt(int i) { return new ArrayList<>(keySet()).get(i); }
+        V valueAt(int i) { return new ArrayList<>(values()).get(i); }
+    }
+    static final class UserHandle {
+        static final int USER_ALL = -1;
+        static int getUserId(int uid) { return uid / 100000; }
+    }
+    static final class Downloads { static final class Impl { static final String AUTHORITY = "downloads"; } }
+    static final class Intent { static final int FLAG_GRANT_PERSISTABLE_URI_PERMISSION = 64; }
+    static final String GET_APP_GRANTED_URI_PERMISSIONS = "read", CLEAR_APP_GRANTED_URI_PERMISSIONS = "clear";
+    final Object mLock = new Object();
+    final Review mAmInternal = this;
+    final List<String> checks = new ArrayList<>();
+    void enforceCallingPermission(String name, String operation) { checks.add(name); }
+    void schedulePersistUriGrants() { throw new AssertionError(); }
+    final ArrayMap<Integer, ArrayMap<GrantUri, UriPermission>> mGrantedUriPermissions = new ArrayMap<>();
+    final Set<String> targets = new TreeSet<>();
+    final class UriPermission {
+        final String sourcePkg, targetPkg;
+        final int targetUserId, persistedModeFlags, modeFlags = 1;
+        final GrantUri uri;
+        UriPermission(int uid, String source, String target, String authority, boolean persisted) {
+            sourcePkg = source;
+            targetPkg = target;
+            targetUserId = UserHandle.getUserId(uid);
+            persistedModeFlags = persisted ? 1 : 0;
+            uri = new GrantUri(new Uri(authority));
+            mGrantedUriPermissions.computeIfAbsent(uid, key -> new ArrayMap<>()).put(uri, this);
+        }
+        GrantedUriPermission buildGrantedUriPermission() { return new GrantedUriPermission(uri.uri); }
+        boolean revokeModes(int flags, boolean owners) {
+            assert flags == ~0 && owners;
+            targets.add(uri.uri.getAuthority());
+            return false;
+        }
+    }
+
+    // METHODS
+
+    static class MutableInt { int value; MutableInt(int v) { value = v; } }
+    static class ProviderInfo {
+        ProviderInfo applicationInfo = this;
+        String loadLabel(Review pm) { return "Same provider label"; }
+    }
+    ProviderInfo resolveContentProvider(String authority, int flags) {
+        return "unresolved".equals(authority) ? null : new ProviderInfo();
+    }
+    void run() {
+        String receiver = "test.receiver";
+        new UriPermission(10001, "a", receiver, "first", true);
+        new UriPermission(10001, "b", receiver, "second", true);
+        new UriPermission(10001, "c", receiver, "unresolved", true);
+        new UriPermission(10001, "d", receiver, "temporary", false);
+        new UriPermission(10001, "e", receiver, "downloads", false);
+        new UriPermission(10002, receiver, "other", "outbound", true);
+        new UriPermission(1010001, "a", receiver, "anotherUser", true);
+        List<GrantedUriPermission> perms = getGrantedUriPermissions(receiver, 0).list();
+        assert perms.size() == 3 && targets.isEmpty();
+        Review pm = this;
+        // GROUP
+        assert uriCounters.size() == 1 && uriCounters.get("Same provider label").value == 2;
+        assert checks.equals(List.of("read")) && targets.isEmpty();
+        clearGrantedUriPermissions(receiver, 0);
+        assert checks.equals(List.of("read", "clear"));
+        assert targets.equals(Set.of("first", "second", "unresolved", "temporary", "downloads"));
+        System.out.println("PASS synthetic 7 records, 3 listed, 1 label counting 2, 5 clear targets, zero mutations");
+    }
+    public static void main(String[] args) { new Review().run(); }
+}
