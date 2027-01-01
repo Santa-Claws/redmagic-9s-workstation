@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat;
+
+import android.app.compat.gms.GmsCompat;
+
+// Host only. No Binder, Android lifecycle or policy sink.
+final class Witness {
+    static void consume(long word) {
+        EXPRESSION;
+    }
+
+    static void reject(long word) {
+        try {
+            consume(word);
+        } catch (SecurityException expected) {
+            return;
+        }
+        throw new AssertionError("unexpected fallback");
+    }
+
+    public static void main(String[] args) {
+        long word = TOKEN179;
+        consume(word);
+        reject(0);
+        reject(TOKEN170);
+        for (int i = 0; i < 64; i++) reject(word ^ (1L << i));
+        if (GmsCompat.instance != null || GmsCompat.calls != 0) throw new AssertionError();
+    }
+}
