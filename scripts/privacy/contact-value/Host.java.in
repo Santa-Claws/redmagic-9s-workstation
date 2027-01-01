@@ -1,0 +1,89 @@
+// Synthetic collaborators for the five extracted TextView methods.
+final class Host {
+    private static final int SHARE_CONFIG = 1;
+    private final StringBuilder mText = new StringBuilder();
+    private final Object mSpannable = new Object();
+    private Object mEditor = new Object();
+    private boolean provisioned = true, enabled = true, activity = true, password;
+    private int start, end, launches;
+    private Intent sent;
+
+    int getSelectionStart() { return start; }
+    int getSelectionEnd() { return end; }
+    boolean hasPasswordTransformationMethod() { return password; }
+    boolean isDeviceProvisioned() { return provisioned; }
+    Host getContext() { return this; }
+    boolean canStartActivityForResult() { return activity; }
+    Host getResources() { return this; }
+    boolean getBoolean(int code) { return enabled; }
+    static final class TextUtils {
+        static String trimToParcelableSize(String text) {
+            if (text.length() > 100) throw new AssertionError();
+            return text;
+        }
+    }
+    static final class Selection {
+        static void setSelection(Object buffer, int pos) {}
+    }
+    static final class Intent {
+        static final String ACTION_SEND = "send", EXTRA_TEXT = "text";
+        final String action;
+        String type, value;
+        Intent(String action) { this.action = action; }
+        void setType(String type) { this.type = type; }
+        void removeExtra(String key) { if (!EXTRA_TEXT.equals(key)) throw new AssertionError(); }
+        void putExtra(String key, String value) {
+            if (!EXTRA_TEXT.equals(key) || this.value != null) throw new AssertionError();
+            this.value = value;
+        }
+        static Intent createChooser(Intent target, String title) {
+            if (title != null) throw new AssertionError();
+            return target;
+        }
+    }
+    void startActivity(Intent target) { launches++; sent = target; }
+
+    // METHODS
+
+    private void exercise(int a, int b, String expected) {
+        start = a;
+        end = b;
+        launches = 0;
+        sent = null;
+        if (canShare() != (expected != null)) throw new AssertionError();
+        if (canShare()) shareSelectedText();
+        if (expected == null) {
+            if (launches != 0) throw new AssertionError();
+        } else if (launches != 1 || !Intent.ACTION_SEND.equals(sent.action)
+                || !"text/plain".equals(sent.type) || !expected.equals(sent.value)) {
+            throw new AssertionError();
+        }
+    }
+
+    public static void main(String[] args) {
+        Host h = new Host();
+        for (String field : new String[]{"+1 202 555 0100", "example@invalid.example"}) {
+            h.mText.setLength(0);
+            h.mText.append(field);
+            h.exercise(0, field.length(), field);
+            h.exercise(field.length(), 0, field);
+            h.exercise(3, 7, field.substring(3, 7));
+            h.exercise(1, 1, null);
+            h.exercise(-1, -1, null);
+        }
+        h.password = true;
+        h.exercise(1, 2, null);
+        h.password = h.activity = false;
+        h.exercise(1, 2, null);
+        h.activity = true;
+        h.provisioned = false;
+        h.exercise(1, 2, null);
+        h.provisioned = true;
+        h.enabled = false;
+        h.exercise(1, 2, null);
+        h.enabled = true;
+        h.mEditor = null;
+        h.exercise(1, 2, null);
+        System.out.println("15 synthetic selection and share menu checks passed");
+    }
+}
