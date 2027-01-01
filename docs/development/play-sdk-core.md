@@ -37,3 +37,5 @@ Veridex labels 38 links invalid in the app-only pass, where the Kotlin definitio
 This subset drops ten configuration and navigation sources and the foreground notification’s Settings action. The RCS configuration entry checks the caller’s role and then refuses the request. The [full build](play-sdk-runtime.md) still reproduces 26 restricted reflective names. Its UI dependencies cannot be added back on the strength of this narrower result.
 
 The resource shell is disabled and has no code, permissions or components. The DEX stays separate. No package is signed, installed or assigned any role. The [metadata codec](play-sdk-config.md) still rejects version metadata as a complete policy. A reviewed manifest, authenticated config delivery, real process and lifecycle tests, trusted upgrades and the ordinary Store install flow remain prerequisites for use.
+
+The [offline policy comparison](play-local-policy.md) identifies the compatibility rules that could mask denied operations. All remain disabled.

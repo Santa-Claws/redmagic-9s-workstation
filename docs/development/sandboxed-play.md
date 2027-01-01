@@ -70,3 +70,5 @@ See the [upstream baseline](gmscompat-port.md), [merged framework and package ma
 * **Google Play.** Both the [signed Store split set](play-installer-identity.md) and a [newer publisher-signed base](play-installer-options.md) lack the ordinary install request declaration. Stock Lineage cannot offer a normal install confirmation from that package. Play activation stays blocked. Require verified committed package identity, Owner-only opt-in, an Android-controlled prompt and independent checks of every session before considering an installer. Preserve existing PackageInstaller and system security decisions.
 
 The [restricted Android build](play-restricted.md) passed the 35 host API comparisons. A [second profile](play-standalone.md) removed the client loader and also matched all 35. Both profiles stay disabled pending runtime, install and update checks.
+
+The [offline policy comparison](play-local-policy.md) identifies the compatibility rules that could mask denied operations. All remain disabled.

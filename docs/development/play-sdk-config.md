@@ -48,3 +48,5 @@ The host fixture executes the shared codec and framework rejection path. It chec
 The companion's own DEX drops from nine to six referenced platform types absent from SDK 36. The remaining types are `GmsCompat`, `GosPackageState` and its editor, `AppInfoExt`, `SettingsIntents` and `AswBlockPlayIntegrityApi`. The test pins stock Veridex output with 402 SDK links and 184 invalid links. The partial classpath lacks dependencies, so these counts do not establish runtime compatibility. Retiring the legacy parser in this temporary copy also removes its behavior. A usable port still needs an independently reviewed policy for each required field and a safe startup and rollback design.
 
 The [startup experiment](play-sdk-policy.md) extends the comparison to the pinned flag and component data. Connection requests still fail closed.
+
+The [offline policy comparison](play-local-policy.md) identifies the compatibility rules that could mask denied operations. All remain disabled.
