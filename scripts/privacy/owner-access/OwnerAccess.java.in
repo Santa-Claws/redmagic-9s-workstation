@@ -1,6 +1,6 @@
     // The list shows persisted grants only. Clearing also affects temporary grants.
     private static final String OWNER_INSTAGRAM = "com.instagram.android";
-    private DialogInterface mOwnerAccessDialog;
+    private AlertDialog mOwnerAccessDialog;
 
     private boolean isOwnerInstagram() {
         return mUserId == 0 && OWNER_INSTAGRAM.equals(mPackageName);
@@ -39,9 +39,13 @@
         mOwnerAccessDialog = new AlertDialog.Builder(getActivity())
                 .setTitle(R.string.tiro_owner_access_title)
                 .setMessage(R.string.tiro_owner_access_message)
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> {
+                    if (dialog == mOwnerAccessDialog) mOwnerAccessDialog = null;
+                })
                 .setPositiveButton(R.string.clear_uri_btn_text, (dialog, which) -> {
-                    if (dialog != mOwnerAccessDialog) return;
+                    // The button callback can already be queued when cancel() dismisses the dialog.
+                    if (mOwnerAccessDialog == null || dialog != mOwnerAccessDialog
+                            || !mOwnerAccessDialog.isShowing()) return;
                     mOwnerAccessDialog = null;
                     if (which == DialogInterface.BUTTON_POSITIVE
                             && canReviewOwnerAccess(uid, installed, updated)) {
@@ -51,6 +55,8 @@
                 .setOnDismissListener(dialog -> {
                     if (dialog == mOwnerAccessDialog) mOwnerAccessDialog = null;
                 }).show();
+        mOwnerAccessDialog.getButton(DialogInterface.BUTTON_POSITIVE)
+                .setFilterTouchesWhenObscured(true);
     }
 
     @Override

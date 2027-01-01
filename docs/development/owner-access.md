@@ -39,6 +39,8 @@ A private overlay on the expanded Settings build compiled and aligned successful
 python3 -IB scripts/privacy/owner-access/verify_apk.py "$EXPANDED_APK" "$CANDIDATE" --tools "$HOST_BIN"
 ```
 
-The unsigned candidate matched 48 default strings. Exactly three resource names and two compiler-generated dialog callback types were added. ZIP payload names, the manifest and the selected App info, data usage and Nubia XML layouts matched. This checks inventory and selected markers. It does not establish method equivalence across the whole package.
+The unsigned candidate matched 48 default strings. Exactly three resource names and three compiler-generated dialog callback types were added. ZIP payload names, the manifest and the selected App info, data usage and Nubia XML layouts matched. This checks inventory and selected markers. It does not establish method equivalence across the whole package.
 
-**Still untested** are rendered text, actual lifecycle callbacks and device behavior. Before deployment, use a disposable test environment with synthetic files to check navigation, policy, cancellation, rotation, normal confirmation and refresh. Verify unrelated apps retain their grants. Keep testing separate from personal shares.
+[Twelve Android 16 host cases](owner-access-runtime.md) now cover stale positive and negative button events, policy changes, refresh and grant isolation. The corrected unsigned package adds a dedicated negative-button callback. The verifier rejects the earlier two-callback build.
+
+**Still untested** are rendered text, installed AppCompat callbacks and device behavior. Before deployment, use a disposable test environment with synthetic files to check navigation, policy, cancellation, rotation, normal confirmation and refresh. Verify unrelated apps retain their grants. Keep testing separate from personal shares.

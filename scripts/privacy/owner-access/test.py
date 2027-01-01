@@ -27,6 +27,8 @@ def classpath(tmp):
     for group, name, version, digest in [
         ("appcompat", "appcompat", "1.8.0-alpha01",
          "a1dc83cac66b68849b3d96bf7f9f2eb3a5e06380b599e58ba27b4dd33c7059a9"),
+        ("navigationevent", "navigationevent-android", "1.0.0-alpha08",
+         "0e7aa27312d8f2ae2a515fcbe0d671694ea17ee7f51495902165a50243df1f66"),
         ("activity", "activity", "1.12.0-alpha08",
          "7cf1248d525f0127196b6426a03c1343880a911e301ac86b263e266733a74b86"),
         ("savedstate", "savedstate-android", "1.4.0-alpha03",

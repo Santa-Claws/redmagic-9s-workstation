@@ -12,7 +12,7 @@ wrap = run_path(str(HERE.parent / "settings-wrap/verify_apk.py"))
 owner, check = wrap["owner"], wrap["check"]
 review = run_path(str(HERE.parent / "vpn-require/verify_apk.py"))
 ADDED = {b"Lcom/android/settings/applications/AppStorageSettings$$ExternalSyntheticLambda"
-         + str(n).encode() + b";" for n in (3, 4)}
+         + str(n).encode() + b";" for n in (3, 4, 5)}
 
 
 def compare(previous, candidate, tools):
@@ -27,6 +27,7 @@ def compare(previous, candidate, tools):
         data = apk.read("classes2.dex")
         check(all(name in data for name in (b"mOwnerAccessDialog", b"canReviewOwnerAccess",
                   b"isOwnerInstagram", b"reviewOwnerAccess", b"lambda$reviewOwnerAccess",
+                  b"setFilterTouchesWhenObscured", b"isShowing",
                   b"clearUriPermissions", b"tiro_owner_access_title")), "missing dialog markers")
     print("Matched class inventory and dialog markers", flush=True)
     strings = wrap["expected_strings"]()

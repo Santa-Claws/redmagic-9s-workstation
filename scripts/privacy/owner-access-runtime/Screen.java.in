@@ -1,0 +1,84 @@
+package com.android.settings.applications;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.*;
+import android.os.*;
+import android.util.Log;
+import android.util.MutableInt;
+import android.view.*;
+import android.widget.Button;
+import java.util.*;
+
+// Host-only scaffolding. Real Android views and lifecycle. Settings widgets record rendered rows.
+public class Screen extends Fragment implements View.OnClickListener {
+    static final String TAG = "OwnerAccessTest";
+    static class R {
+        static class string {
+            static final int tiro_owner_access_title = android.R.string.dialog_alert_title;
+            static final int tiro_owner_access_message = android.R.string.selectAll;
+            static final int clear_uri_btn_text = android.R.string.ok;
+            static final int uri_permissions_text = 0;
+        }
+        static class layout {static int horizontal_preference;}
+    }
+    static class RestrictedLockUtils {
+        static void sendShowAdminSupportDetailsIntent(Activity a, Object admin) {
+            throw new AssertionError("unplanned admin redirect");
+        }
+    }
+    static class StringUtil {
+        static String getIcuPluralsString(Context c, int n, int id) {return Integer.toString(n);}
+    }
+    static class Preference {
+        Context context;
+        String summary;
+        ArrayList<Preference> rows = new ArrayList<>();
+        Preference(Context c) {context = c;}
+        Context getContext() {return context;}
+        void setTitle(CharSequence t) {}
+        void setSummary(String s) {summary = s;}
+        void setSelectable(boolean b) {}
+        void setLayoutResource(int l) {}
+        void setOrder(int i) {}
+        int getPreferenceCount() {return rows.size();}
+        Preference getPreference(int i) {return rows.get(i);}
+        void addPreference(Preference p) {rows.add(p);}
+        void removePreference(Preference p) {rows.remove(p);}
+    }
+    Context getPrefContext() {return getActivity();}
+    boolean isMoveInProgress() {return false;}
+    static class Entry {ApplicationInfo info;}
+    Entry mAppEntry = new Entry();
+    int mUserId;
+    String mPackageName;
+    Object mAppsControlDisallowedAdmin;
+    boolean mFinishing, mAppsControlDisallowedBySystem;
+    Button mClearUriButton, mChangeStorageButton;
+    AlertDialog.Builder mDialogBuilder;
+    PackageInfo mPackageInfo;
+    UserManager mUserManager;
+    PackageManager mPm;
+    Preference mUri, mClearUri;
+
+    @Override public View onCreateView(LayoutInflater inflater, ViewGroup parent, Bundle state) {
+        mPackageName = getArguments().getString("pkg");
+        mPm = getActivity().getPackageManager();
+        mUserManager = getActivity().getSystemService(UserManager.class);
+        try {
+            mPackageInfo = mPm.getPackageInfo(mPackageName, 0);
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new AssertionError(e);
+        }
+        mAppEntry.info = mPackageInfo.applicationInfo;
+        mUri = new Preference(getActivity());
+        mClearUri = new Preference(getActivity());
+        mUri.addPreference(mClearUri);
+        mClearUriButton = new Button(getActivity());
+        mClearUriButton.setOnClickListener(this);
+        refreshGrantedUriPermissions();
+        return mClearUriButton;
+    }
+
+    // STAGED
+}

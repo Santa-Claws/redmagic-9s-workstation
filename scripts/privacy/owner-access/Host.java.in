@@ -59,7 +59,10 @@ class Host extends Base {
     static class AlertDialog implements DialogInterface {
         interface Click {void accept(DialogInterface d, int which);}
         interface Dismiss {void accept(DialogInterface d);}
-        Click confirm;
+        Click confirm, cancel;
+        boolean isShowing() {return !dismissed;}
+        AlertDialog getButton(int which) {assert which == BUTTON_POSITIVE; return this;}
+        void setFilterTouchesWhenObscured(boolean filter) {assert filter;}
         Dismiss close;
         boolean dismissed;
         public void dismiss() {dismissed = true; close.accept(this);}
@@ -69,7 +72,7 @@ class Host extends Base {
             Builder(Host h) {}
             Builder setTitle(int id) {return this;}
             Builder setMessage(int id) {return this;}
-            Builder setNegativeButton(int id, Click c) {assert c == null; return this;}
+            Builder setNegativeButton(int id, Click c) {dialog.cancel = c; return this;}
             Builder setPositiveButton(int id, Click c) {dialog.confirm = c; return this;}
             Builder setOnDismissListener(Dismiss c) {dialog.close = c; return this;}
             AlertDialog show() {return dialog;}
@@ -96,7 +99,7 @@ class Host extends Base {
 
     AlertDialog click() {
         onClick(mClearUriButton);
-        return (AlertDialog) mOwnerAccessDialog;
+        return mOwnerAccessDialog;
     }
     static void stale(java.util.function.Consumer<Host> change) {
         Host h = new Host();
@@ -109,6 +112,9 @@ class Host extends Base {
         Host h = new Host();
         AlertDialog old = h.click();
         assert old != null && old == h.click() && h.cleared == 0;
+        old.cancel.accept(old, -2);
+        old.positive();
+        assert h.cleared == 0;
         old.dismiss();
         AlertDialog next = h.click();
         old.positive();
