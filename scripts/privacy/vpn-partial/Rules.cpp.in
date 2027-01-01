@@ -1,0 +1,122 @@
+// In-memory endpoint for the pinned RouteController excerpts. No netlink socket.
+#include <algorithm>
+#include <cassert>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <linux/fib_rules.h>
+#include <linux/rtnetlink.h>
+#include <net/if.h>
+#include <sys/socket.h>
+#include <sys/uio.h>
+#include <vector>
+#include "Fwmark.h"
+
+#ifdef NDEBUG
+#error This test requires assertions
+#endif
+
+struct UidRangeParcel { uid_t start, stop; };
+struct UidRanges {
+    std::vector<UidRangeParcel> ranges;
+    const auto& getRanges() const { return ranges; }
+};
+struct Rule {
+    fib_rule_hdr header;
+    int32_t priority;
+    uint32_t table, mark, mask;
+    fib_rule_uid_range uids;
+};
+static std::vector<Rule> rules;
+static bool failV6;
+
+template<typename T> T readField(const iovec& field) {
+    assert(field.iov_len == sizeof(T));
+    return *static_cast<const T*>(field.iov_base);
+}
+
+static int sendNetlinkRequest(uint16_t action, uint16_t flags, iovec* v, int n, const void*) {
+    assert(action == RTM_NEWRULE && (flags & NLM_F_CREATE) && n == 18);
+    auto hdr = readField<fib_rule_hdr>(v[1]);
+    assert(hdr.family == AF_INET || hdr.family == AF_INET6);
+    assert(hdr.action == FR_ACT_PROHIBIT || hdr.action == FR_ACT_TO_TBL);
+    auto attr = [&](int i) { return readField<rtattr>(v[i]).rta_type; };
+    assert(attr(2) == FRA_PRIORITY && attr(6) == FRA_FWMARK && attr(8) == FRA_FWMASK);
+    assert(attr(10) == FRA_UID_RANGE && attr(12) == FRA_IIFNAME && !v[15].iov_len);
+    assert(v[13].iov_len == 3 && !std::memcmp(v[13].iov_base, "lo", 3));
+    if (failV6 && hdr.family == AF_INET6 && hdr.action == FR_ACT_PROHIBIT) return -EIO;
+    uint32_t table = 0;
+    if (hdr.action == FR_ACT_TO_TBL) {
+        assert(attr(4) == FRA_TABLE);
+        table = readField<uint32_t>(v[5]);
+    }
+    rules.push_back({hdr, readField<int32_t>(v[3]), table, readField<uint32_t>(v[7]),
+                     readField<uint32_t>(v[9]), readField<fib_rule_uid_range>(v[11])});
+    return 0;
+}
+#define ALOGE(...) ((void)0)
+#include "rules.inc"
+
+constexpr uid_t app = 10123, other = app + 1;
+constexpr unsigned physicalId = 101, physicalTable = 1101, vpnTable = 1102;
+enum class Winner { Forward, Miss, Throw, Unreachable };
+enum class Result { Tunnel, Physical, Prohibited, Unreachable, NoRule };
+
+// Model the relevant rule walk for a locally generated ordinary connection.
+// A table miss or throw continues. An unreachable winner terminates the lookup.
+static Result lookup(int family, uid_t uid, Winner winner) {
+    Fwmark socketMark;
+    socketMark.netId = physicalId;
+    for (const Rule& r : rules) {
+        if (r.header.family != family || uid < r.uids.start || uid > r.uids.end) continue;
+        if ((socketMark.intValue ^ r.mark) & r.mask) continue;
+        if (r.header.action == FR_ACT_PROHIBIT) return Result::Prohibited;
+        if (r.table == physicalTable) return Result::Physical;
+        assert(r.table == vpnTable);
+        if (winner == Winner::Forward) return Result::Tunnel;
+        if (winner == Winner::Unreachable) return Result::Unreachable;
+    }
+    return Result::NoRule;
+}
+
+enum class Vpn { Included, Excluded, Bypassable };
+enum class Policy { Optional, Required, FailIPv6 };
+
+static void configure(Vpn vpn, Policy policy) {
+    rules.clear();
+    failV6 = policy == Policy::FailIPv6;
+    assert(modifyUidNetworkRule(physicalId, physicalTable, app, other,
+                                PREFERENCE_ORDER_LOWEST_WITH_DEFAULT, true, IMPLICIT) == 0);
+    assert(modifyVpnUidRangeRule(vpnTable, vpn == Vpn::Excluded ? other : app, other,
+                                 PREFERENCE_ORDER_VPN, vpn != Vpn::Bypassable, true, false) == 0);
+    if (policy != Policy::Optional) {
+        const UidRanges target{{{app, app}}};
+        assert(modifyRejectNonSecureNetworkRule(target, true) == (failV6 ? -EIO : 0));
+    }
+    std::stable_sort(rules.begin(), rules.end(), [](auto& a, auto& b) {
+        return a.priority < b.priority;
+    });
+}
+
+int main() {
+    for (int family : {AF_INET, AF_INET6}) {
+        for (auto policy : {Policy::Optional, Policy::Required}) {
+            const auto fallback = policy == Policy::Required ? Result::Prohibited : Result::Physical;
+            configure(Vpn::Included, policy);
+            assert(lookup(family, app, Winner::Forward) == Result::Tunnel);
+            assert(lookup(family, app, Winner::Miss) == fallback);
+            assert(lookup(family, app, Winner::Throw) == fallback);
+            assert(lookup(family, app, Winner::Unreachable) == Result::Unreachable);
+            assert(lookup(family, other, Winner::Miss) == Result::Physical);
+            configure(Vpn::Excluded, policy);
+            assert(lookup(family, app, Winner::Forward) == fallback);
+            assert(lookup(family, other, Winner::Forward) == Result::Tunnel);
+        }
+        configure(Vpn::Bypassable, Policy::Required);
+        assert(lookup(family, app, Winner::Forward) == Result::Prohibited);
+    }
+    configure(Vpn::Included, Policy::FailIPv6);
+    assert(lookup(AF_INET, app, Winner::Miss) == Result::Prohibited);
+    assert(lookup(AF_INET6, app, Winner::Miss) == Result::Physical);
+    puts("PASS 30 modeled lookups and 2 simulated partial-install lookups");
+}

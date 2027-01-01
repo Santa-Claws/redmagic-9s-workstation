@@ -46,6 +46,8 @@ The pinned [Lineage policy constants](https://github.com/LineageOS/android_frame
 
 This condition requires a qualifying VPN. It does not pin a provider, exit node or public IP. A VPN client can forward traffic outside the intended exit. Test loss of the exit while the VPN stays up. If that leaks, leave strict exit mode unavailable.
 
+A VPN default can coexist with failed public connections. The [split-tunnel replay](vpn-partial.md) shows why a missing route can lead to a prohibition before the physical network is tried. Check IPv4 and IPv6 separately. A displayed default alone cannot verify a kill switch.
+
 ## Tailscale and Linux
 
 The [optional Tailscale shortcut](tailscale-settings.md) opens the client’s settings from App info. It leaves app membership and Android network rules unchanged.
