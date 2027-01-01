@@ -1,6 +1,6 @@
 # One Owner, sandboxed Play and app permissions on tiro
 
-The [companion SDK experiment](play-sdk-app.md) builds on Android 16. Restricted calls in its UI libraries still block packaging. Keep Google Play disabled.
+The [smaller companion](play-sdk-core.md) passes Android 16 host linkage checks with 79 Kotlin dependencies. Restricted reflection in the [full UI build](play-sdk-app.md), config delivery and the Store install path still block daily use. Keep Google Play disabled.
 
 **Decision for LineageOS 23.2 / Android 16** — Run daily apps, official Google Play, Termux, Arch and Hyprland in Owner. Keep a single launcher, notification stream and account session. Instagram is the only app targeted for extra restrictions. No secondary user, work profile or Private Space setup. Play compatibility remains a source experiment. [Fresh-socket tests](app-routing.md) exercised per-app routing on the phone. [Existing TCP connections](app-routing-session.md) still need a live trial.
 

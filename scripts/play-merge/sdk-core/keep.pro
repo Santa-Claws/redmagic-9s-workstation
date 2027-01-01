@@ -1,0 +1,6 @@
+-dontoptimize
+-dontobfuscate
+-keepattributes *
+-keep class app.grapheneos.gmscompat.** { *; }
+-keep class com.google.android.gms.** { *; }
+-keep class com.android.server.location.fudger.LocationFudger { *; }

@@ -84,7 +84,14 @@ def build(frozen, stock, host, ref, work, variant=None, revision=6):
                    variant.java_base(work, sdk, cc, options)]
         kc += ["-no-jdk"]
         java = variant.sdk_sources(java, safe, ref, work, deps)
-    run([*kc, "-Xplugin=" + str(plugin), "-cp", cp, "-d", "kt",
+    if getattr(variant, "PROTOCOL_ONLY", False):
+        check(variant.PUBLIC_SDK, "protocol experiment requires SDK inputs")
+        java = variant.link_resources(java, ref, work, host, stock, sdk, options)
+        cp = ":".join(map(str, [sdk, annotation, stdlib]))
+        kc += ["-no-reflect", "-no-stdlib"]
+    else:
+        kc.append("-Xplugin=" + str(plugin))
+    run([*kc, "-cp", cp, "-d", "kt",
          *(src / n for n in files(src, "*.kt")), *java], **options)
     run([*cc, *sysargs,
          "-cp", f"kt:{stdlib}:{cp}", "-processorpath", processor,

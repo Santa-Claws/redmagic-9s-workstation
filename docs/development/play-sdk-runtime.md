@@ -1,6 +1,6 @@
 # SDK 36 companion dependency experiment
 
-Reproduce this audit as part of the [SDK app build](play-sdk-app.md).
+Reproduce this audit as part of the [SDK app build](play-sdk-app.md). The [protocol subset](play-sdk-core.md) has its own passing linkage check with a narrower dependency set.
 
 **Blocked for packaging.** The disabled companion passes a host-side direct reference check with a separate library DEX. Its libraries still contain reflective references to restricted Android APIs. No executable APK is produced. The disabled resource shell, production sources, boot classes and phone remain untouched.
 

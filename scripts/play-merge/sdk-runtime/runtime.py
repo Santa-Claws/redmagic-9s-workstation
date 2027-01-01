@@ -26,14 +26,19 @@ PROVIDERS = {
 
 
 def app_inputs(work):
-    for name, expected in JARS.items():
+    return checked_inputs(work, JARS, APP)
+
+
+def checked_inputs(work, jars, app):
+    for name, expected in jars.items():
         with ZipFile(regular(work, name)) as z:
             members = sorted(z.namelist())
+            check(len(members) == len(set(members)), "duplicate class entry")
             h = sha256()
             for n in members:
                 h.update(n.encode() + b"\0" + sha256(z.read(n)).digest())
             check(h.hexdigest() == expected, "changed app class files " + name)
-    return pinned(work, "compat.zip", APP)
+    return pinned(work, "compat.zip", app)
 
 
 def link_r(base, resources, jars, out):
@@ -100,8 +105,7 @@ def combine(jars, out, frozen):
             code.writestr(ZipInfo(n), f.read_bytes())
 
 
-def verify(frozen, stock, work, resources):
-    app = app_inputs(work)
+def toolchain(frozen, stock):
     sdk = pinned(frozen, "prebuilts/sdk/36/public/android.jar",
                  "d9eb9da824d9e247a352f570f01e1169e725b2954bca9e283a71786c59b59f9a")
     core = pinned(sdk.parent, "core-for-system-modules.jar",
@@ -114,6 +118,12 @@ def verify(frozen, stock, work, resources):
                 "2d2f525bac1c12f8f67fef2216d8333bb49333114a33820badc5d29ad7f42699")
     d8 = pinned(stock, "host/linux-x86/framework/d8.jar",
                 "a57e21de93a986056f4f3cfa185b4e0afe82e2ee5f57ef7737d7cf3bbc299dfc")
+    return sdk, core, java, javac, r8, d8
+
+
+def verify(frozen, stock, work, resources):
+    app = app_inputs(work)
+    sdk, core, java, javac, r8, d8 = toolchain(frozen, stock)
     pinned(stock, "soong/module_bp_java_deps.json",
            "dad86d461b3349a9eb569a5d722ac69cad2f3d9cf3047a2e7c5aa3ff708e4718")
     base = stock / "soong/.intermediates"
