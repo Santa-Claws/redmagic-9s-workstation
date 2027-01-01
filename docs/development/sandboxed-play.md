@@ -6,6 +6,8 @@ The [smaller companion](play-sdk-core.md) passes Android 16 host linkage checks 
 
 Android gives apps separate UIDs and private data by default. In Owner, apps can cooperate through Play APIs, exported components, shared content and user grants. Play can observe requests made to it. Restricting one UID does not constrain every service it can contact. Root and an unlocked bootloader further limit comparisons with a supported GrapheneOS phone.
 
+Two Android 16 [provider trials](play-sdk-provider.md) verified synthetic Binder transport and rejected malformed calls. The companion remains inactive.
+
 ## Everyday defaults
 
 * Keep SELinux enforcing. Audit the actual Magisk grants before testing. Allowlist only reviewed, necessary launchers with verified package identity and signer. Revoke stale grants after review. No automatic approvals, standing Shell grant, generic root command endpoint or root for Play, Instagram, Termux or VPN clients. Limit the existing Arch launcher to fixed operations and drop privileges before accepting input.

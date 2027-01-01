@@ -2,6 +2,8 @@
 
 The host build and three live checks on the RedMagic passed. These two disposable apps use the exact pinned [SdkIdentity source](../../scripts/play-merge/sdk-identity/SdkIdentity.java.in). Neither installs a companion, enables a role, requests permissions, accesses user content, or sends network traffic.
 
+The follow-up [provider trial](play-sdk-provider.md) checks caller binding and request validation across a ContentProvider boundary.
+
 ## Offline check
 
 From the repository root, with `FROZEN` pointing to the reviewed LineageOS 23.2 checkout, run

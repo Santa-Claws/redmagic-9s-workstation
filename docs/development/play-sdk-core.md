@@ -2,6 +2,8 @@
 
 **Host checks passed on the restricted and standalone source trees. Play remains disabled.** The Android 16 companion can now link its protocol code and Kotlin dependencies without any of the configuration UI libraries. Use this result when testing Binder and configuration changes. Continue to use the [full UI replay](play-sdk-app.md) when testing Settings or configuration screens.
 
+The [provider trial](play-sdk-provider.md) tests a separate, permission-free implementation of the initial call on a real device.
+
 ## Reproduce
 
 Set `FROZEN` to the reviewed read-only Android checkout, `STOCK_OUT` to its matching stock output, `BUILD` to the [standalone revision 7 build](play-standalone.md) and `SCRATCH` to a private temporary directory. Use absolute paths. Run from the repository root.
