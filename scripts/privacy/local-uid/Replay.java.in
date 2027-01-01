@@ -1,0 +1,228 @@
+import java.util.*;
+
+class Replay {
+    static final long RESTRICT_LOCAL_NETWORK = 365139289L;
+    static final String NEARBY_WIFI_DEVICES = "nearby";
+    static final int APP = 10123, SDK = APP + 10000, OTHER = APP + 100000;
+    static final Set<Integer> PAIR = Set.of(APP, SDK);
+    static boolean supported = true;
+    static class SdkLevel { static boolean isAtLeastT() { return true; } }
+    static class Process {
+        static boolean isApplicationUid(int uid) {
+            int id = uid % 100000;
+            return id >= 10000 && id < 20000;
+        }
+    }
+    record UserHandle(int user) {
+        static int getUserId(int uid) { return uid / 100000; }
+        static UserHandle getUserHandleForUid(int uid) { return new UserHandle(getUserId(uid)); }
+    }
+    final Set<UserHandle> mUsers = new HashSet<>(List.of(new UserHandle(0), new UserHandle(1)));
+    static class Shim { int toSdkSandboxUid(int uid) { return uid + 10000; } }
+    static final Shim sProcessShim = new Shim();
+    static class BpfNetMaps {
+        static boolean isAtLeast25Q2() { return supported; }
+        final Set<Integer> blocked = new HashSet<>();
+        final List<Integer> erased = new ArrayList<>();
+        void addUidToLocalNetBlockMap(int uid) { blocked.add(uid); }
+        void removeUidFromLocalNetBlockMap(int uid) { erased.add(uid); blocked.remove(uid); }
+        boolean isUidBlockedFromUsingLocalNetwork(int uid) { return blocked.contains(uid); }
+    }
+    final BpfNetMaps mBpfNetMaps = new BpfNetMaps();
+    final Set<Integer> blocked = mBpfNetMaps.blocked;
+
+    record ApplicationInfo(int uid) {}
+    record PackageInfo(String packageName, ApplicationInfo applicationInfo, String sharedUserId) {}
+    final Map<Integer, String[]> members = new HashMap<>();
+    final Map<String, PackageInfo> packages = new HashMap<>();
+    final Set<String> optedIn = new HashSet<>();
+    String knownName;
+    boolean swap, flip, disagree, unavailable;
+    class Manager {
+        String[] getPackagesForUid(int uid) { return members.get(uid); }
+        String getNameForUid(int uid) {
+            if (Thread.holdsLock(Replay.this)) throw new AssertionError("locked name query");
+            if (unavailable) throw new SecurityException();
+            if (swap) setLocalNetworkPermissions(uid, null);
+            return knownName;
+        }
+    }
+    final Manager mPackageManager = new Manager();
+    Manager getPackageManager() { return mPackageManager; }
+    final Replay mContext = this, mCompatConfig = this, mDeps = this;
+    PackageInfo getPackageInfoAsUser(String name, UserHandle user) {
+        if (unavailable) throw new SecurityException();
+        if (swap) members.put(APP, new String[]{"other"});
+        return packages.get(name);
+    }
+    boolean defaultChangeIdValue(long id) { return false; }
+    String getApplicationInfo(String name, int user) { return name; }
+    String fixTargetSdk(String name, int uid) { return name; }
+    boolean isChangeEnabledAndReportInternal(long id, String name, boolean report) {
+        return optedIn.contains(name);
+    }
+    /*COMPAT*/
+    class Changes {
+        boolean isChangeEnabled(long id, int uid) {
+            return isChangeEnabledByUidInternal(id, uid, false);
+        }
+        boolean isChangeEnabled(long id, String name, UserHandle user) {
+            if (flip) { optedIn.add(name); return false; }
+            return disagree || optedIn.contains(name);
+        }
+    }
+    final Changes CompatChanges = new Changes();
+    /*GATE*/
+    record AttributionSource(int getUid) {
+        record Builder(int uid) {
+            Builder setPackageName(String name) { return this; }
+            AttributionSource build() { return new AttributionSource(uid); }
+        }
+    }
+    static class PermissionManager {
+        static final int PERMISSION_GRANTED = 0;
+        int state = -1;
+        int checkPermissionForPreflight(String permission, AttributionSource source) { return state; }
+    }
+    final PermissionManager mPermissionManager = new PermissionManager();
+    final Replay mThread = this;
+    Object getLooper() { return this; }
+    final List<Runnable> queue = new ArrayList<>();
+    boolean dying, reject;
+    class Handler {
+        Handler(Object looper) {}
+        boolean postDelayed(Runnable task, long delay) {
+            if (delay != 1000 || reject) return false;
+            queue.add(task);
+            return true;
+        }
+    }
+    void drain() {
+        while (!queue.isEmpty()) queue.remove(0).run();
+    }
+    class UserManager {
+        long getSerialNumberForUser(UserHandle user) {
+            if (Thread.holdsLock(Replay.this)) throw new AssertionError("locked user query");
+            if (unavailable) throw new SecurityException();
+            return user.user == 0 ? 0 : dying ? 10 : -1;
+        }
+    }
+    UserManager getSystemService(Class<UserManager> type) { return new UserManager(); }
+    /*METHODS*/
+    synchronized void removed(int uid) { /*REMOVE*/ }
+    synchronized void removedUser(UserHandle user, int... networkUids) {
+        mUsers.remove(user);
+        /*DEFER*/
+        for (int uid : networkUids) if (user.equals(UserHandle.getUserHandleForUid(uid))) {
+            /*USER*/
+        }
+    }
+    void owner(int uid, String name, boolean enabled) {
+        members.put(uid, new String[]{name});
+        packages.put(name, new PackageInfo(name, new ApplicationInfo(uid), null));
+        if (enabled) optedIn.add(name); else optedIn.remove(name);
+    }
+    int count;
+    void check(boolean ok, String reason) {
+        if (!ok) throw new AssertionError(reason + " at " + count);
+        count++;
+    }
+    void noDelete(String label) {
+        check(blocked.equals(PAIR) && mBpfNetMaps.erased.isEmpty(), label);
+    }
+    void reset() {
+        /*RESET*/
+        dying = reject = false; queue.clear();
+        optedIn.clear(); members.clear(); packages.clear(); knownName = null;
+        swap = flip = disagree = unavailable = false;
+        mUsers.add(new UserHandle(0));
+        mBpfNetMaps.erased.clear(); blocked.clear(); blocked.addAll(PAIR);
+        mPermissionManager.state = -1;
+        owner(APP, "a", false);
+    }
+
+    void run(boolean candidate) {
+        reset(); blocked.clear(); optedIn.add("a");
+        setLocalNetworkPermissions(APP, "a");
+        noDelete("deny app and sandbox");
+        mPermissionManager.state = 0;
+        setLocalNetworkPermissions(APP, null);
+        check(blocked.equals(Set.of(SDK)), "Nearby granted, sandbox still blocked");
+        setLocalNetworkPermissions(SDK, null);
+        check(blocked.equals(Set.of(SDK)), "sandbox callback cannot retire parent protection");
+        optedIn.clear();
+        setLocalNetworkPermissions(APP, null);
+        check(candidate ? blocked.isEmpty() : blocked.equals(Set.of(SDK)), "sandbox only stale");
+        reset();
+        setLocalNetworkPermissions(APP, null);
+        check(candidate ? blocked.isEmpty() : blocked.equals(PAIR), "opt out and permission event");
+        reset(); owner(APP, "new", false);
+        setLocalNetworkPermissions(APP, "a"); noDelete("delayed add");
+        setLocalNetworkPermissions(APP, "new");
+        check(candidate ? blocked.isEmpty() : blocked.equals(PAIR), "verified reuse");
+        for (int i = 0; i < 15; i++) {
+            reset();
+            switch (i) {
+                case 0 -> members.clear();
+                case 1 -> members.put(APP, new String[]{});
+                case 2 -> { members.put(APP, new String[]{"a","b"}); optedIn.add("b"); }
+                case 3 -> packages.clear();
+                case 4 -> packages.put("a", new PackageInfo("a", null, null));
+                case 5 -> packages.put("a", new PackageInfo("a", new ApplicationInfo(OTHER), null));
+                case 6 -> packages.put("a", new PackageInfo("a", new ApplicationInfo(APP), "shared"));
+                case 7 -> packages.put("a", new PackageInfo("alias", new ApplicationInfo(APP), null));
+                case 8 -> swap = true;
+                case 9 -> flip = true;
+                case 10 -> disagree = true;
+                case 11 -> mUsers.clear();
+                case 12 -> supported = false;
+                case 13 -> owner(SDK, "sdk", true);
+                case 14 -> unavailable = true;
+            }
+            setLocalNetworkPermissions(APP, null); noDelete("ambiguous or ineligible state " + i);
+            supported = true;
+        }
+        for (String[] current : List.of(new String[]{"a"}, new String[]{"b"}, new String[]{"b","c"})) {
+            reset(); members.put(APP, current); optedIn.addAll(List.of("a","b","c"));
+            removed(APP);
+            if (candidate) noDelete("live owner");
+            else check(blocked.isEmpty(), "stock clear despite active owner");
+        }
+        reset(); members.put(APP, new String[]{"a","b"}); optedIn.add("b");
+        removed(APP);
+        check(candidate ? blocked.equals(PAIR) : blocked.isEmpty(), "mixed shared owners");
+        reset(); blocked.clear(); owner(APP,"survivor",true); removed(APP);
+        check(candidate ? blocked.equals(PAIR) : blocked.isEmpty(), "surviving owner newly eligible");
+        reset(); optedIn.add("a"); mPermissionManager.state = 0;
+        removed(APP);
+        check(candidate ? blocked.equals(Set.of(SDK)) : blocked.isEmpty(), "retained grant");
+        reset(); members.clear(); knownName = "active-elsewhere";
+        removed(APP);
+        check(candidate ? blocked.equals(PAIR) : blocked.isEmpty(), "appId survives");
+        reset(); members.clear(); removed(APP);
+        check(candidate ? blocked.equals(PAIR) : blocked.isEmpty(), "empty package event alone");
+        reset(); members.clear(); packages.put("hidden", new PackageInfo(
+                "hidden", new ApplicationInfo(APP), null)); optedIn.add("hidden");
+        removed(APP);
+        check(candidate ? blocked.equals(PAIR) : blocked.isEmpty(), "invisible owner, no UID event");
+        reset(); supported = false; removed(APP); noDelete("unsupported release");
+        supported = true;
+        reset(); owner(OTHER,"other",true); setLocalNetworkPermissions(OTHER,"other");
+        check(blocked.containsAll(Set.of(OTHER, OTHER+10000)), "other user");
+        removedUser(new UserHandle(1), APP, OTHER);
+        check(blocked.equals(PAIR), "only user 1 removed");
+        reset(); removedUser(new UserHandle(0), APP);
+        noDelete("known limitation, opt-out before user removal");
+        setLocalNetworkPermissions(APP, null);
+        noDelete("ignore retired user during inactive cleanup");
+        mUsers.add(new UserHandle(0)); owner(APP, "reused", false);
+        setLocalNetworkPermissions(APP, "reused");
+        check(candidate ? blocked.isEmpty() : blocked.equals(PAIR), "reused user and app ID");
+        reset(); optedIn.add("a"); removedUser(new UserHandle(0));
+        noDelete("known limitation, missing network permission index");
+        /*CASES*/
+        System.out.println("PASS " + count + (candidate ? " candidate" : " stock")
+                + " checks, includes known limitations");
+    }
+    public static void main(String[] args) { new Replay().run(args[0].equals("1")); }
+}

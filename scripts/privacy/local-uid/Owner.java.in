@@ -1,0 +1,109 @@
+    // Only an installed, unshared app can retire a stale app + SDK pair. The
+    // UID gate alone also returns false for an unknown or mixed-owner UID.
+    @GuardedBy("this")
+    private void clearInactiveLocalPair(int uid, @Nullable String expected) {
+        if (!BpfNetMaps.isAtLeast25Q2() || !hasSdkSandbox(uid)) return;
+        final UserHandle user = UserHandle.getUserHandleForUid(uid);
+        if (!mUsers.contains(user)) return;
+        final int sdk = sProcessShim.toSdkSandboxUid(uid);
+        final boolean blocked = mBpfNetMaps.isUidBlockedFromUsingLocalNetwork(uid);
+        final boolean sdkBlocked = mBpfNetMaps.isUidBlockedFromUsingLocalNetwork(sdk);
+        if (!blocked && !sdkBlocked) return;
+
+        final String[] owners = mPackageManager.getPackagesForUid(uid);
+        if (owners == null || owners.length != 1 || owners[0] == null) return;
+        final String name = owners[0];
+        if (expected != null && !expected.equals(name)) return;
+        final PackageInfo info = getPackageInfoAsUser(name, user);
+        if (info == null || info.applicationInfo == null || info.applicationInfo.uid != uid
+                || !name.equals(info.packageName) || info.sharedUserId != null) return;
+        if (CompatChanges.isChangeEnabled(RESTRICT_LOCAL_NETWORK, name, user)) return;
+        final String[] current = mPackageManager.getPackagesForUid(uid);
+        if (current == null || current.length != 1 || !name.equals(current[0])) return;
+        if (mDeps.shouldEnforceLocalNetRestrictions(sdk)
+                || mDeps.shouldEnforceLocalNetRestrictions(uid)) return;
+        if (blocked) mBpfNetMaps.removeUidFromLocalNetBlockMap(uid);
+        if (sdkBlocked) mBpfNetMaps.removeUidFromLocalNetBlockMap(sdk);
+    }
+
+    @GuardedBy("this")
+    private void localNetworkPackageRemoved(int uid) {
+        if (!BpfNetMaps.isAtLeast25Q2()) return;
+        final String[] current = mPackageManager.getPackagesForUid(uid);
+        if (current != null && current.length != 0) {
+            mLocalPending.remove(uid);
+            // May be a replacement, surviving shared owner, or already reused UID.
+            // Don't retire a block on the strength of an old removal broadcast.
+            if (mDeps.shouldEnforceLocalNetRestrictions(uid)) {
+                applyActiveLocalPermissions(uid, null);
+            }
+            return;
+        }
+        // An empty result is insufficient evidence of deletion.
+    }
+
+    @GuardedBy("this")
+    private final Set<Integer> mLocalPairs = new HashSet<>();
+    @GuardedBy("this")
+    private final Map<Integer, Object> mLocalPending = new ArrayMap<>();
+
+    private synchronized void localUidRemoved(int uid, boolean replacing, boolean archived) {
+        if (replacing || archived || !BpfNetMaps.isAtLeast25Q2()
+                || !mLocalPairs.contains(uid)
+                || !mUsers.contains(UserHandle.getUserHandleForUid(uid))) {
+            mLocalPending.remove(uid);
+            return;
+        }
+        final Object token = new Object();
+        mLocalPending.put(uid, token);
+        if (!new Handler(mThread.getLooper()).postDelayed(
+                () -> recheckLocalUid(uid, token), 1000)) {
+            mLocalPending.remove(uid);
+        }
+    }
+
+    private void recheckLocalUid(int uid, Object token) {
+        synchronized (this) {
+            if (mLocalPending.get(uid) != token) return;
+        }
+        boolean vacant = false;
+        try {
+            final String[] owners = mPackageManager.getPackagesForUid(uid);
+            vacant = (owners == null || owners.length == 0)
+                    && mPackageManager.getNameForUid(uid) == null
+                    && !mDeps.shouldEnforceLocalNetRestrictions(uid)
+                    && !mDeps.shouldEnforceLocalNetRestrictions(sProcessShim.toSdkSandboxUid(uid));
+        } catch (RuntimeException unavailable) {
+            // Retain both blocks on a service failure.
+        }
+        synchronized (this) {
+            if (mLocalPending.get(uid) != token) return;
+            mLocalPending.remove(uid);
+            if (vacant && mUsers.contains(UserHandle.getUserHandleForUid(uid))) {
+                retireLocalPair(uid);
+            }
+        }
+    }
+
+    private void recheckRemovedUser(UserHandle user) {
+        try {
+            // The helper-backed monitor has no cached UserManager. Keep a known serial.
+            if (mContext.getSystemService(UserManager.class).getSerialNumberForUser(user) != -1) return;
+        } catch (RuntimeException unavailable) {
+            return;
+        }
+        synchronized (this) {
+            if (mUsers.contains(user)) return;
+            for (int uid : new HashSet<>(mLocalPairs)) {
+                if (user.equals(UserHandle.getUserHandleForUid(uid))) retireLocalPair(uid);
+            }
+        }
+    }
+
+    @GuardedBy("this")
+    private void retireLocalPair(int uid) {
+        mLocalPending.remove(uid);
+        if (!mLocalPairs.remove(uid)) return;
+        mBpfNetMaps.removeUidFromLocalNetBlockMap(uid);
+        mBpfNetMaps.removeUidFromLocalNetBlockMap(sProcessShim.toSdkSandboxUid(uid));
+    }

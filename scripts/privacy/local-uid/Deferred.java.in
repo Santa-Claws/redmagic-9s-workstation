@@ -1,0 +1,66 @@
+        for (int i = 0; i < 16; i++) {
+            reset(); optedIn.add("a"); setLocalNetworkPermissions(APP, "a");
+            members.clear(); optedIn.clear();
+            removed(APP);
+            noDelete("empty membership alone " + i);
+            reject = i == 3;
+            localUidRemoved(i == 4 ? SDK : APP, i == 1, i == 2);
+            noDelete("deferred " + i);
+            switch (i) {
+                case 5 -> knownName = "other-user";
+                case 6 -> unavailable = true;
+                case 7 -> owner(APP, "reuse", true);
+                case 8 -> owner(APP, "reuse", false);
+                case 9 -> owner(SDK, "active", true);
+                case 10 -> mUsers.clear();
+                case 11 -> swap = true; // callback during unlocked query
+                case 12 -> localUidRemoved(APP, true, false);
+                case 13 -> {
+                    owner(APP, "reused", true);
+                    setLocalNetworkPermissions(APP, "reused");
+                    members.clear();
+                }
+                case 14 -> { localUidRemoved(APP, false, false); queue.remove(0).run();
+                    noDelete("superseded UID event"); }
+                case 15 -> packages.put("hidden-reuse", new PackageInfo(
+                        "hidden-reuse", new ApplicationInfo(APP), null));
+            }
+            drain();
+            if (i == 0 || i == 14 || i == 15) {
+                check(blocked.isEmpty() && mBpfNetMaps.erased.size() == 2,
+                        i == 15 ? "known limitation, missed reuse after true deletion"
+                                : "confirmed vacant pair");
+            } else noDelete("identity ambiguity " + i);
+            check(mLocalPending.isEmpty(), "token released " + i);
+        }
+        for (int i = 0; i < 7; i++) {
+            reset(); optedIn.add("a"); setLocalNetworkPermissions(APP,"a");
+            mUsers.add(new UserHandle(1));
+            owner(OTHER, "separate", true);
+            setLocalNetworkPermissions(OTHER, "separate");
+            final UserHandle retiring = new UserHandle(1);
+            if (i == 0) {
+                optedIn.remove("separate");
+                removedUser(retiring, OTHER);
+            } else removedUser(retiring);
+            check(blocked.size() == 4, "orphan held pending user check " + i);
+            switch (i) {
+                case 2 -> dying = true;
+                case 3 -> unavailable = true;
+                case 4 -> mUsers.add(retiring);
+                case 5 -> localUidRemoved(OTHER, false, false);
+                case 6 -> removedUser(retiring);
+            }
+            drain();
+            check(blocked.containsAll(PAIR), "other user retained " + i);
+            check(i >= 2 && i <= 4 ? blocked.size() == 4 : blocked.size() == 2
+                    && mBpfNetMaps.erased.size() == 2, "retired user " + i);
+        }
+
+        reset(); optedIn.add("a"); setLocalNetworkPermissions(APP, "a");
+        removedUser(new UserHandle(0)); drain();
+        noDelete("system user has a permanent serial");
+        reset(); mUsers.add(new UserHandle(1)); owner(OTHER, "separate", true);
+        setLocalNetworkPermissions(OTHER, "separate");
+        removedUser(new UserHandle(1), OTHER); drain();
+        check(blocked.equals(PAIR) && mBpfNetMaps.erased.size() == 2, "indexed cleanup once");
