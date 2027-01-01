@@ -1,0 +1,39 @@
+package com.android.internal.gmscompat;
+
+import java.util.ArrayDeque;
+
+// Use frozen Parcel method bodies. Only int storage and the Parcelable API are synthetic.
+final class Parcel {
+    interface Parcelable {
+        interface Creator<T> { T createFromParcel(Parcel in); }
+        void writeToParcel(Parcel p, int flags);
+    }
+    final ArrayDeque<Integer> words = new ArrayDeque<>();
+    void writeInt(int v) { words.addLast(v); }
+    int readInt() { return words.removeFirst(); }
+
+    METHOD_BODIES
+
+    public static void main(String[] args) {
+        Parcel p = new Parcel();
+        p.writeTypedObject(null, 1);
+        if (p.words.size() != 1) throw new AssertionError();
+        BinderUseReply.requireNoOverride(p.readInt());
+        p.writeInt(0);
+        if (p.readTypedObject(in -> { throw new AssertionError(); }) != null || !p.words.isEmpty()) {
+            throw new AssertionError();
+        }
+        p.writeTypedObject((out, flags) -> out.writeInt(123), 1);
+        reject(p.readInt());
+        if (p.readInt() != 123 || !p.words.isEmpty()) throw new AssertionError();
+        for (int bad : new int[] {1, 2, -1, Integer.MIN_VALUE, Integer.MAX_VALUE}) reject(bad);
+        System.out.println("Null marker in both directions and nonzero rejection passed");
+    }
+
+    static void reject(int marker) {
+        try {
+            BinderUseReply.requireNoOverride(marker);
+            throw new AssertionError();
+        } catch (SecurityException expected) {}
+    }
+}

@@ -1,0 +1,48 @@
+package app.grapheneos.gmscompat
+
+import java.util.concurrent.Executor
+
+private var delivered = 0
+private var prefsPresent = true
+private var stale = false
+
+fun verifyCallerPkg(pkg: String) { if (pkg != "fixture") throw SecurityException() }
+object Prefs {
+    fun contains(key: String): Boolean {
+        check(key == "old")
+        return stale
+    }
+}
+object App {
+    object MainProcessPrefs { const val LOCATION_REQUEST_REDIRECTION_ENABLED = "old" }
+    fun preferences() = if (prefsPresent) Prefs else null
+    fun bgExecutor() = Executor { it.run() }
+}
+enum class NotableInterface(val ifaceName: String) {
+    Test("test");
+    fun onAcquiredByClient(pkg: String, state: Int) {
+        check(pkg == "fixture" && state == 17)
+        delivered++
+    }
+}
+
+private fun denied(pkg: String = "fixture", iface: String = "test") {
+    try {
+        BinderUse.note(pkg, 17, iface)
+        error("unexpectedly accepted")
+    } catch (_: SecurityException) {}
+}
+
+fun main() {
+    denied("other")
+    denied(iface = "com.google.android.gms.location.internal.IGoogleLocationManagerService")
+    stale = true
+    denied()
+    stale = false
+    prefsPresent = false
+    denied()
+    prefsPresent = true
+    check(BinderUse.note("fixture", 17, "unknown") == 0 && delivered == 0)
+    check(BinderUse.note("fixture", 17, "test") == 0 && delivered == 1)
+    println("Synthetic caller, legacy state, location and notification checks passed")
+}

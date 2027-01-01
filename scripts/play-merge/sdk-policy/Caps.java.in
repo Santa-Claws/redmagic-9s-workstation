@@ -1,0 +1,56 @@
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+// Data for comparison only. No conversion to a live GmsCompatConfig.
+final class Caps {
+    record Flag(boolean value, String noneOfPermission) {}
+
+    final int version = 170;
+    final long maxGmsCoreVersion = 245099999;
+    final long maxPlayStoreVersion = 84459999;
+    final Map<String, Map<String, Flag>> flags;
+    final Map<String, String> gservicesFlags;
+    final Map<String, Map<String, Integer>> forceComponentEnabledSettingsMap;
+    final Map<String, List<String>> forceDefaultFlagsMap = Map.of("com.google.android.gms.fido", List.of(".+"));
+
+    static Caps decode(long bits) {
+        if (bits != 0xe2d1aaff4d000011L) throw new SecurityException("Unknown startup projection");
+        return new Caps(bits);
+    }
+
+    private static boolean bit(long bits, int index) {
+        return ((bits >>> index) & 1L) == 1L;
+    }
+
+    private static int disabled(long bits, int index) {
+        if (!bit(bits, index)) throw new SecurityException("Unknown component mode");
+        return 2; // COMPONENT_ENABLED_STATE_DISABLED
+    }
+
+    private static void add(Map<String, Map<String, Flag>> flags, String namespace, String key,
+            long bits, int index, int guard) {
+        String noneOf = null;
+        if (guard >= 0) {
+            switch ((int)(bits >>> guard) & 3) {
+                case 1: noneOf = "android.permission.ACCESS_COARSE_LOCATION"; break;
+                case 2: noneOf = "android.permission.READ_CONTACTS"; break;
+                default: throw new SecurityException("Unknown guard");
+            }
+        }
+        flags.computeIfAbsent(namespace, k -> new LinkedHashMap<>())
+                .put(key, new Flag(bit(bits, index), noneOf));
+    }
+
+    private Caps(long bits) {
+        Map<String, Map<String, Flag>> f = new LinkedHashMap<>();
+        Map<String, String> s = new LinkedHashMap<>();
+        Map<String, Integer> c = new LinkedHashMap<>();
+        DICTIONARY
+        f.replaceAll((key, value) -> Collections.unmodifiableMap(value));
+        flags = Collections.unmodifiableMap(f);
+        gservicesFlags = Collections.unmodifiableMap(s);
+        forceComponentEnabledSettingsMap = Map.of("com.google.android.gms", Collections.unmodifiableMap(c));
+    }
+}

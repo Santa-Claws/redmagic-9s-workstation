@@ -1,0 +1,10 @@
+final class Boundary {
+    static SecurityException reject(long word) {
+        Caps.decode(word);
+        return new SecurityException("Version metadata only, compatibility policy unavailable");
+    }
+
+    static <T> T requirePolicy(long word) {
+        throw reject(word);
+    }
+}

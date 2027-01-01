@@ -1,0 +1,29 @@
+// Fixed metadata only. No envelope represents a usable compatibility policy.
+final class Caps {
+    static final int SOURCE_VERSION = 170;
+    private static final long MASK = (1L << 28) - 1;
+    private static final long TAG = 0xe1L; // unsupported policy, metadata schema 1
+    final long core;
+    final long store;
+
+    private Caps(long core, long store) {
+        if (core != 245099999 || store != 84459999) {
+            throw new SecurityException("Unknown caps");
+        }
+        this.core = core;
+        this.store = store;
+    }
+
+    static Caps decode(long bits) {
+        if (bits >>> 56 != TAG) throw new SecurityException("Unknown schema");
+        return new Caps((bits >>> 28) & MASK, bits & MASK);
+    }
+
+    long encode() {
+        return (TAG << 56) | (core << 28) | store;
+    }
+
+    static long pinned() {
+        return new Caps(245099999, 84459999).encode();
+    }
+}

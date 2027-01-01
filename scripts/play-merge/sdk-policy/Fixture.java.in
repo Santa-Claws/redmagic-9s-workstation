@@ -1,0 +1,96 @@
+package com.android.internal.gmscompat;
+
+import android.content.Context;
+import app.grapheneos.gmscompat.GmsCompatConfigParser;
+import app.grapheneos.gmscompat.Sender;
+import com.android.internal.gmscompat.flags.GmsFlag;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+
+public final class Fixture {
+    static void check(boolean valid) {
+        if (!valid) throw new AssertionError();
+    }
+
+    static void reject(Runnable r) {
+        try { r.run(); } catch (SecurityException e) { return; }
+        throw new AssertionError("accepted unsupported policy");
+    }
+
+    static void immutable(Runnable r) {
+        try { r.run(); } catch (UnsupportedOperationException e) { return; }
+        throw new AssertionError("mutable data");
+    }
+
+    static void compare(Caps data, GmsCompatConfig ref) {
+        check(data.version == ref.version && data.maxGmsCoreVersion == ref.maxGmsCoreVersion
+                && data.maxPlayStoreVersion == ref.maxPlayStoreVersion);
+        check(data.flags.size() == 17 && data.flags.keySet().equals(ref.flags.keySet()));
+        int count = 0, guards = 0;
+        for (var ns : ref.flags.entrySet()) {
+            var decoded = data.flags.get(ns.getKey());
+            check(decoded.keySet().equals(ns.getValue().keySet()));
+            for (var entry : ns.getValue().entrySet()) {
+                var f = entry.getValue();
+                var flag = decoded.get(entry.getKey());
+                check(entry.getKey().equals(f.name) && f.type == GmsFlag.TYPE_BOOL
+                        && f.action == GmsFlag.ACTION_SET && f.boolArg == flag.value());
+                if (flag.noneOfPermission() == null) {
+                    check(f.permissions == null);
+                } else {
+                    check(f.permissionCheckMode == GmsFlag.PERMISSION_CHECK_MODE_NONE_OF
+                            && Arrays.equals(f.permissions, new String[]{flag.noneOfPermission()}));
+                    guards++;
+                }
+                count++;
+            }
+            immutable(decoded::clear);
+        }
+        check(count == 27 && guards == 3);
+        check(data.gservicesFlags.size() == 2 && data.gservicesFlags.keySet().equals(ref.gservicesFlags.keySet()));
+        ref.gservicesFlags.forEach((key, f) -> check(key.equals(f.name) && f.type == GmsFlag.TYPE_STRING
+                && f.action == GmsFlag.ACTION_SET && f.permissions == null
+                && data.gservicesFlags.get(key).equals(f.stringArg)));
+        check(data.forceDefaultFlagsMap.equals(ref.forceDefaultFlagsMap));
+        check(data.forceComponentEnabledSettingsMap.equals(ref.forceComponentEnabledSettingsMap));
+        var components = data.forceComponentEnabledSettingsMap.get("com.google.android.gms");
+        check(components.size() == 5 && components.values().stream().allMatch(v -> v == 2));
+        check(ref.stubs.isEmpty() && ref.spoofSelfPermissionChecksMap.isEmpty()
+                && ref.gmsServiceBrokerPermissionBypasses.isEmpty());
+        immutable(data.flags::clear);
+        immutable(data.gservicesFlags::clear);
+        immutable(data.forceComponentEnabledSettingsMap::clear);
+        immutable(components::clear);
+        immutable(data.forceDefaultFlagsMap::clear);
+        immutable(data.forceDefaultFlagsMap.get("com.google.android.gms.fido")::clear);
+    }
+
+    public static void main(String[] args) throws Exception {
+        byte[] asset = Files.readAllBytes(Path.of(args[0]));
+        long word = Sender.read(asset);
+        check(word == 0xe2d1aaff4d000011L);
+        compare(Caps.decode(word), GmsCompatConfigParser.exec(new Context(asset)));
+        for (int i = 0; i < 64; ++i) {
+            long bad = word ^ (1L << i);
+            reject(() -> Caps.decode(bad));
+        }
+        reject(() -> Caps.decode(0));
+        reject(() -> Caps.decode((0xe1L << 56) | (245099999L << 28) | 84459999L));
+        reject(() -> Sender.read(Arrays.copyOf(asset, asset.length - 1)));
+        reject(() -> Sender.read(Arrays.copyOf(asset, asset.length + 1)));
+        for (String key : new String[]{"245099999", "SystemUpdateService", "d_psl false",
+                "READ_CONTACTS", "set-string 0", "stubs_12.1"}) {
+            var changed = asset.clone();
+            int pos = new String(asset, StandardCharsets.ISO_8859_1).indexOf(key);
+            check(pos >= 0);
+            changed[pos] ^= 1;
+            reject(() -> Sender.read(changed));
+        }
+        reject(() -> Boundary.requirePolicy(word));
+        reject(() -> { throw Boundary.reject(word); });
+        System.out.println("Matched 27 flags, 17 namespaces, 3 guards, 2 strings, 5 components, default and caps");
+        System.out.println("Rejected 64 mutations, stale and malformed assets, old protocol and startup");
+    }
+}

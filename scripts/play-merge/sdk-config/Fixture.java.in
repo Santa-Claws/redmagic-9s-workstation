@@ -1,0 +1,36 @@
+import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+
+class Fixture {
+    static void deny(Runnable r) {
+        try {
+            r.run();
+            throw new AssertionError();
+        } catch (SecurityException expected) {}
+    }
+
+    public static void main(String[] args) throws Exception {
+        byte[] asset = Files.readAllBytes(Path.of(args[0]));
+        long word = AssetCaps.read(new ByteArrayInputStream(asset));
+        Caps profile = Caps.decode(word);
+        if (word != EXPECTED_WORD || profile.core != 245099999 || profile.store != 84459999 ||
+                profile.encode() != word || Caps.SOURCE_VERSION != 170) throw new AssertionError();
+        deny(() -> { throw Boundary.reject(word); });
+        deny(() -> Boundary.requirePolicy(word));
+        for (int i = 0; i < 64; ++i) {
+            long mutated = word ^ (1L << i);
+            deny(() -> Caps.decode(mutated));
+        }
+        for (long bad : new long[] {0, 1, -1, 170, Long.MIN_VALUE, Long.MAX_VALUE}) {
+            deny(() -> Caps.decode(bad));
+        }
+        for (int size : new int[] {0, 1, 12127, 12129, 131072}) {
+            deny(() -> AssetCaps.read(new ByteArrayInputStream(Arrays.copyOf(asset, size))));
+        }
+        asset[asset.length / 2] ^= 1;
+        deny(() -> AssetCaps.read(new ByteArrayInputStream(asset)));
+        System.out.println("Pinned metadata round trip, unsupported startup, 64 bit flips and bad assets passed");
+    }
+}

@@ -1,0 +1,22 @@
+import java.io.IOException;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+
+// Exact content identity, not a parser for arbitrary policy files.
+final class AssetCaps {
+    static long read(InputStream asset) {
+        try {
+            byte[] bytes = asset.readNBytes(12129);
+            byte[] expected = java.util.HexFormat.of().parseHex(
+                "e848dc308448578a5b5f221cdac6ff5980ee9abe83dde11c9a46eaada0773244");
+            if (bytes.length != 12128 ||
+                !MessageDigest.isEqual(expected, MessageDigest.getInstance("SHA-256").digest(bytes))) {
+                throw new SecurityException("Unknown asset");
+            }
+            return Caps.pinned();
+        } catch (IOException | NoSuchAlgorithmException e) {
+            throw new SecurityException("Asset unavailable", e);
+        }
+    }
+}

@@ -1,0 +1,8 @@
+// Response to an authenticated observation. No interface replacement is supported.
+final class BinderUseReply {
+    static void requireNoOverride(int status) {
+        if (status != 0) {
+            throw new SecurityException("Binder replacement is unsupported");
+        }
+    }
+}

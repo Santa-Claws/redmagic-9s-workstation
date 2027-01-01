@@ -1,0 +1,21 @@
+package app.grapheneos.gmscompat
+
+internal object BinderUse {
+    private val notices = NotableInterface.values().associateBy { it.ifaceName }
+
+    fun note(callerPkg: String, processState: Int, ifaceName: String): Int {
+        verifyCallerPkg(callerPkg)
+        // Never migrate a redirection preference to implicit passthrough.
+        val prefs = App.preferences() ?: throw SecurityException()
+        if (prefs.contains(App.MainProcessPrefs.LOCATION_REQUEST_REDIRECTION_ENABLED) ||
+                ifaceName == "com.google.android.gms.location.internal.IGoogleLocationManagerService") {
+            throw SecurityException("Unsupported location redirection")
+        }
+        notices[ifaceName]?.let { notice ->
+            App.bgExecutor().execute {
+                notice.onAcquiredByClient(callerPkg, processState)
+            }
+        }
+        return 0
+    }
+}
