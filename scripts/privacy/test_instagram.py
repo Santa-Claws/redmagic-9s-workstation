@@ -7,6 +7,10 @@ import unittest
 
 SCRIPT = Path(__file__).with_name("instagram-review.sh")
 ROW = "package:/data/app/hidden/path/base.apk=com.instagram.android versionCode:17 uid:12345"
+OP = "MANAGE_EXTERNAL_STORAGE: "
+UID_OP = "Uid mode: " + OP
+ALLOWED = "All-files AppOps mode reports allow."
+UNCONFIRMED = "All-files access unconfirmed."
 
 
 def policy(mask):
@@ -50,7 +54,8 @@ case "${0##*/} $*" in
         : > "$CALLS.net" ;;
     'dumpsys package com.instagram.android') printf %s "$DUMP" ;;
     'cmd appops get --user 0 com.instagram.android MANAGE_EXTERNAL_STORAGE')
-        echo "MANAGE_EXTERNAL_STORAGE: allow; time=hidden-time" ;;
+        printf '%s\n' "$OPS"
+        exit "$OPS_EXIT" ;;
     'am start -W --user 0 -a android.settings.APPLICATION_DETAILS_SETTINGS -p com.android.settings -d package:com.instagram.android')
         echo "$LAUNCH" ;;
     *) echo unexpected >> "$CALLS"; exit 2 ;;
@@ -71,7 +76,8 @@ class Review(unittest.TestCase):
                        DEVICE="NX769J", ROM="23.2-test-tiro", SELINUX="Enforcing",
                        OWNER="0", PACKAGES="package:com.instagram.android",
                        ROW=ROW, LATER=ROW, OWNERS=ROW, NET=policy(None), NET2=policy(None),
-                       DUMP=DUMP, LAUNCH="Status: ok")
+                       DUMP=DUMP, OPS=OP + "allow; time=+2m0s17ms ago", OPS_EXIT="0",
+                       LAUNCH="Status: ok")
             env.update(kwargs)
             env.setdefault("LC_ALL", "C")
             if "NET2" not in kwargs:
@@ -81,6 +87,9 @@ class Review(unittest.TestCase):
             self.assertEqual(proc.returncode == 0, success, proc)
             self.assertNotIn("hidden", proc.stdout + proc.stderr)
             self.assertNotIn("12345", proc.stdout + proc.stderr)
+            self.assertNotIn("MANAGE_EXTERNAL_STORAGE", proc.stdout + proc.stderr)
+            for field in ("time=", "rejectTime=", "duration=", "(running)"):
+                self.assertNotIn(field, proc.stdout + proc.stderr)
             self.assertNotIn("unexpected", calls.read_text())
             self.assertEqual("am start" in calls.read_text(),
                              bool(args) and (success and "Opened App info" in proc.stdout
@@ -93,9 +102,45 @@ class Review(unittest.TestCase):
         self.assertIn("READ_CONTACTS  denied", report)
         self.assertIn("READ_MEDIA_IMAGES  granted (review for denial)", report)
         self.assertIn("READ_MEDIA_VISUAL_USER_SELECTED  granted (optional)", report)
-        self.assertIn("All-files access allowed by AppOps", report)
+        self.assertIn(ALLOWED, report)
         self.assertNotIn("READ_SMS", report)
         self.assertNotIn("READ_PHONE_STATE", report)
+
+    def test_all_files_uid_precedence(self):
+        # AppOpsService emits a non-default UID override before the package row.
+        for uid in (None, "allow", "deny", "ignore", "foreground"):
+            for package in (None, "allow", "deny", "ignore", "foreground", "default"):
+                with self.subTest(uid=uid, package=package):
+                    rows = [prefix + mode for prefix, mode in ((UID_OP, uid), (OP, package))
+                            if mode is not None]
+                    out = self.simulate(OPS="\n".join(rows))
+                    allow = (uid or package) == "allow"
+                    self.assertEqual(ALLOWED in out, allow)
+                    self.assertEqual(UNCONFIRMED in out, not allow)
+
+    def test_all_files_history(self):
+        # The package record can still show an earlier allow after the Owner switch is off.
+        denied = UID_OP + "deny\n" + OP + "allow; time=+2s5ms ago"
+        self.assertIn(UNCONFIRMED, self.simulate(OPS=denied))
+        for history in ("; time=+1d2h3m4s5ms ago; rejectTime=0 ago; duration=+20ms",
+                        "; rejectTime=-3s5ms ago", "; duration=0", " (running)",
+                        "; time=+40ms ago (running)"):
+            with self.subTest(history=history):
+                self.assertIn(ALLOWED, self.simulate(OPS=OP + "allow" + history))
+
+    def test_all_files_ambiguous(self):
+        package, uid = OP + "allow", UID_OP + "allow"
+        for ops in ("No operations.\nDefault mode: default", package + "ed", "hidden " + package,
+                    OP + "unknown", UID_OP + "default\n" + package, UID_OP + "other\n" + package,
+                    package + "\n" + uid, uid + "\n" + uid, package + "\n" + package,
+                    uid + "\n" + OP + "unknown", uid + "\n\n" + package, package + "\nhidden",
+                    uid + "; time=+5ms ago", package + "; time=hidden", package + "; " + uid):
+            with self.subTest(ops=ops):
+                out = self.simulate(OPS=ops)
+                self.assertIn(UNCONFIRMED, out)
+                self.assertNotIn(ALLOWED, out)
+                self.assertIn("READ_CONTACTS  denied", out)
+        self.assertIn(UNCONFIRMED, self.simulate(OPS=uid, OPS_EXIT="1"))
 
     def test_reselection_hint(self):
         selected = "READ_MEDIA_VISUAL_USER_SELECTED: granted=true"

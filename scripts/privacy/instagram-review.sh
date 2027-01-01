@@ -164,6 +164,33 @@ runtime_grants() {
     [ "$state" = rows ]
 }
 
+# AppOpsService emits an optional non-default UID override first, then an
+# optional package entry. Only the package entry carries TimeUtils history.
+# Require the whole response to match before reporting an explicit allow.
+all_files_allowed() {
+    uid_mode=
+    package_mode=
+    span='(0|[+-]([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?[0-9]+ms)'
+    history="(; time=$span ago)?(; rejectTime=$span ago)?(; duration=$span| [(]running[)])?"
+    while IFS= read -r row; do
+        case "$row" in
+            'Uid mode: MANAGE_EXTERNAL_STORAGE: '*)
+                [ -z "$uid_mode$package_mode" ] || return 1
+                uid_mode=${row#'Uid mode: MANAGE_EXTERNAL_STORAGE: '}
+                case "$uid_mode" in allow|deny|ignore|foreground) ;; *) return 1 ;; esac ;;
+            'MANAGE_EXTERNAL_STORAGE: '*)
+                [ -z "$package_mode" ] || return 1
+                value=${row#'MANAGE_EXTERNAL_STORAGE: '}
+                printf '%s\n' "$value" |
+                    grep -Eqx "(allow|deny|ignore|foreground|default)$history" || return 1
+                package_mode=${value%%;*}
+                package_mode=${package_mode%% *} ;;
+            *) return 1 ;;
+        esac
+    done
+    [ "${uid_mode:-$package_mode}" = allow ]
+}
+
 report=$(dumpsys package "$app" 2>/dev/null | runtime_grants) ||
     fail 'Cannot identify Owner runtime grants. Check App info manually.'
 ops=$(cmd appops get --user 0 "$app" MANAGE_EXTERNAL_STORAGE 2>/dev/null) || ops=
@@ -187,11 +214,12 @@ case "$report" in
         echo 'If Allow limited access is already selected, use its pencil to review the selection.'
         echo 'Changing the access mode can take effect even if you cancel the picker.' ;;
 esac
-# AppOps can include timestamps, attribution tags and UID overrides. Suppress raw output.
-case "$ops" in
-    *'MANAGE_EXTERNAL_STORAGE: allow'*) echo 'All-files access allowed by AppOps. Review in Settings.' ;;
-    *) echo 'All-files access unconfirmed. Check Special app access.' ;;
-esac
+# Report only the saved mode. Never print the AppOps response or history.
+if printf '%s\n' "$ops" | all_files_allowed; then
+    echo 'All-files AppOps mode reports allow. Verify in Special app access.'
+else
+    echo 'All-files access unconfirmed. Check Special app access.'
+fi
 if [ "${1-}" = open ]; then
     guard
     final=$(identity) || fail 'Review this installation again before opening App info.'

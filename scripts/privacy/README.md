@@ -27,6 +27,12 @@ See the [Owner summary](../../docs/development/owner-summary.md), [access contro
 3. Use one-time camera and microphone access when offered or limit them to foreground use. Leave notifications available for DMs. Check Privacy dashboard for actual access and [routing controls](../../docs/development/app-routing.md) separately. This snapshot cannot verify effective AppOps, Magisk grants, service access or VPN behavior.
 4. Verify with two synthetic photos and a dummy contact. Select only one photo. Check that the in-app gallery cannot enumerate the other photo or the contact. The system picker itself can show the complete library. Revoke the selection and repeat after reopening. Do not upload real data for testing.
 
+## Reading All files access
+
+Check **Settings → Apps → Special app access → All files access** even after choosing limited photos. The helper reports `allow` only for an explicit saved AppOps mode. A non-default UID mode takes priority over the package mode. If the UID says `deny` and the package says `allow`, the helper reports **unconfirmed**. It also reports **unconfirmed** for other non-allow modes, failed queries, duplicate rows or unfamiliar output. This does not establish denial. The helper keeps operation history on the phone.
+
+In the reviewed LineageOS 23.2 source, `AppOpsService.java` prints UID overrides before package records for `cmd appops get`. Both `checkOperationUnchecked` and `getAppOpMode` prefer the override. Settings uses `setUidMode` in `ManageExternalStorageDetails.java`. The [Owner App info warning](../../docs/development/owner-settings.md) uses Android’s live check, which can also reflect restrictions and a static permission grant. Neither check lists files or verifies what Instagram can read.
+
 ## Remaining scope port work
 
 The [frozen PermissionController](https://github.com/LineageOS/android_packages_modules_Permission/blob/ee30155a8872cd022b5b7fb1983fdcf09e752723/PermissionController/src/com/android/permissioncontroller/permission/ui/model/grantPermissions/StorageGrantBehavior.kt) already supports media selection. Android [contact pickers](https://developer.android.com/guide/components/intents-common#Contacts) can share a specific result when an app supports that flow. Start with denial for Instagram. [Graphene scopes](https://grapheneos.org/features/#storage-scopes) are useful if an app requires broader permission checks while access must stay limited.
@@ -49,7 +55,7 @@ These are separate snapshots. They can miss a change and reversal between reads.
 
 ## Offline tests
 
-`python3 scripts/privacy/test_instagram.py` runs simulated shell responses without ADB. Tests cover Owner filtering, redaction, launch gating, device checks, malformed data, missing packages, identity changes and 48 combinations of network and metered background policy. The section parser must match the routing trial. On the RedMagic running LineageOS 23.2, the missing Instagram case passed. The network-only checks also read two stable snapshots of the project desktop app. Instagram remains untested while installed.
+`python3 scripts/privacy/test_instagram.py` runs simulated shell responses without ADB. Tests cover Owner filtering, redaction, launch gating, device checks, malformed data, missing packages, identity changes, 30 UID and package AppOps combinations, operation history and 48 combinations of network and metered background policy. The section parser must match the routing trial. On the RedMagic running LineageOS 23.2, the missing Instagram case passed. The network-only checks also read two stable snapshots of the project desktop app. Instagram remains untested while installed.
 
 ## Choosing a contact
 
