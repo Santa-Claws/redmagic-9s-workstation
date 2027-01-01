@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat;
+
+import android.app.compat.gms.GmsCompat;
+import android.util.ArrayMap;
+import com.android.internal.gmscompat.flags.GmsFlag;
+import java.util.Arrays;
+import java.util.HashMap;
+
+final class Exercise {
+    static final long WORD = TOKEN179;
+
+    static void check(boolean condition) {
+        if (!condition) throw new AssertionError();
+    }
+
+    // INSERT_COMPARE
+
+    static void refused(long word) {
+        try { Projection.fromWord(word); } catch (SecurityException expected) { return; }
+        throw new AssertionError("Wrong layout accepted");
+    }
+
+    static void verify(Caps data, GmsCompatConfig c) {
+        compare(data, c);
+        check(c.version == 179 && c.stubs.isEmpty() && c.spoofSelfPermissionChecksMap.isEmpty()
+                && c.gmsServiceBrokerPermissionBypasses.size() == 0 && c.spoofSelfPermissionChecks.isEmpty());
+    }
+
+    static void exercise(Caps data, GmsCompatConfig c, int grants) {
+        GmsCompat.grants = grants;
+        GmsCompat.calls = 0;
+        data.flags.forEach((ns, flags) -> flags.forEach((name, expected) -> {
+            int mask = expected.noneOfPermission() == null ? 0 : switch (expected.noneOfPermission()) {
+                case "android.permission.ACCESS_COARSE_LOCATION" -> 1;
+                case "android.permission.READ_CONTACTS" -> 2;
+                default -> throw new AssertionError();
+            };
+            boolean active = (grants & mask) == 0;
+            var f = c.flags.get(ns).get(name);
+            check(f.shouldOverride() == active && f.valueAsString().equals(Boolean.toString(expected.value())));
+            var map = new HashMap<String, String>();
+            map.put(name, "original");
+            f.applyToPhenotypeMap(map);
+            check(map.size() == 1 && (active ? (expected.value() ? "1" : "0") : "original").equals(map.get(name)));
+        }));
+        var map = new ArrayMap<String, String>();
+        c.gservicesFlags.values().forEach(f -> f.applyToGservicesMap(map));
+        check(map.equals(data.gservicesFlags) && GmsCompat.calls == 6);
+    }
+
+    public static void main(String[] args) {
+        refused(0);
+        refused(TOKEN170);
+        for (int i = 0; i < 64; i++) refused(WORD ^ (1L << i));
+        Caps data = Caps.decode(WORD);
+        var c = Projection.fromWord(WORD);
+        verify(data, c);
+        var guarded = c.flags.values().stream().flatMap(m -> m.values().stream())
+                .filter(f -> f.permissions != null).findFirst().orElseThrow();
+        GmsCompat.instance = new GmsCompatConfig();
+        try {
+            guarded.shouldOverride();
+            throw new AssertionError("Missing null cache control");
+        } catch (NullPointerException expected) {
+            check(Arrays.stream(expected.getStackTrace()).anyMatch(e ->
+                    e.getClassName().equals(GmsCompatConfig.class.getName())
+                    && e.getMethodName().equals("shouldSpoofSelfPermissionCheck")));
+        }
+        GmsCompat.instance = c;
+        for (int grants : new int[]{0, 1, 3, 2, 0}) exercise(data, c, grants);
+        var second = Projection.fromWord(WORD);
+        guarded.permissions[0] = "invalid";
+        guarded.boolArg = !guarded.boolArg;
+        c.gservicesFlags.values().iterator().next().stringArg = null;
+        c.forceDefaultFlagsMap.get("com.google.android.gms.fido").clear();
+        c.forceComponentEnabledSettingsMap.get("com.google.android.gms").clear();
+        c.flags.clear();
+        verify(data, second);
+        verify(Caps.decode(WORD), Projection.fromWord(WORD));
+        System.out.println("PASS joint classes: null-cache control, 165 flag applications, 10 strings,"
+                + " 30 guarded lookups, 66 rejected words, independent copies.");
+    }
+}

@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: Apache-2.0
+package android.app.compat.gms;
+
+import com.android.internal.gmscompat.GmsCompatConfig;
+
+/** Synthetic host state. Only the inserted method comes from the joint build. */
+public final class GmsCompat {
+    public static GmsCompatConfig instance;
+    public static int grants;
+    public static int calls;
+    private @interface NonNull {}
+    private static class Context {
+        int checkSelfPermission(String permission) {
+            int bit = switch (permission) {
+                case "android.permission.ACCESS_COARSE_LOCATION" -> 1;
+                case "android.permission.READ_CONTACTS" -> 2;
+                default -> throw new AssertionError("Unexpected permission");
+            };
+            calls++;
+            return (grants & bit) == 0 ? -1 : 0;
+        }
+        String getPackageName() { throw new AssertionError(); }
+        int getUserId() { throw new AssertionError(); }
+    }
+    private static Context appContext() { return new Context(); }
+    private static class GmsHooks { static GmsCompatConfig config() { return instance; } }
+    private static class PackageManager { static final int PERMISSION_GRANTED = 0; }
+    private static class RemoteException extends Exception {
+        RuntimeException rethrowFromSystemServer() { throw new AssertionError(); }
+    }
+    private interface IPackageManager {
+        int checkPermission(String permission, String pkg, int user) throws RemoteException;
+    }
+    private static class ActivityThread {
+        static IPackageManager getPackageManager() { throw new AssertionError("Unexpected spoof"); }
+    }
+    // INSERT_HAS_PERMISSION
+}
