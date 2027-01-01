@@ -1,5 +1,7 @@
 # Per-app routing in Owner
 
+[Route Check v3](route-coverage.md) saw a VPN with specific routes for both IP families and no default or split pair on two RedMagic trials. A VPN indicator by itself cannot confirm full-tunnel routing.
+
 **Decision** — Use the VPN client's split tunneling for route selection and existing LineageOS controls for access restrictions. Keep unconfigured apps on their current settings. Start with Instagram as the sole candidate for a custom rule. No extra VPN firewall, root daemon or framework patch is planned. All combinations below require device testing.
 
 The [UID reuse test](app-routing-lifecycle.md) reproduced a stale VPN requirement in a host model. Clear any temporary test policy before deleting its test app. Keep existing protections on daily apps.

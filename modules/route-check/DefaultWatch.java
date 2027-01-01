@@ -5,6 +5,7 @@ import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.RouteInfo;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.TextView;
@@ -17,7 +18,7 @@ final class DefaultWatch extends ConnectivityManager.NetworkCallback {
     private final ConnectivityManager cm;
     private TextView label;
     private Network current;
-    private String transport, access, ipv4, ipv6;
+    private String transport, access, ipv4, ipv6, routes4, routes6;
     private boolean registered;
 
     DefaultWatch(ConnectivityManager cm, TextView label) {
@@ -46,7 +47,7 @@ final class DefaultWatch extends ConnectivityManager.NetworkCallback {
 
     private void reset(Network network) {
         current = network;
-        transport = access = ipv4 = ipv6 = "unknown";
+        transport = access = ipv4 = ipv6 = routes4 = routes6 = "unknown";
         update();
     }
 
@@ -56,8 +57,10 @@ final class DefaultWatch extends ConnectivityManager.NetworkCallback {
             label.setText("Waiting for Android’s default network");
             return;
         }
-        label.setText("This app  ·  " + transport + "  ·  " + access
-                + "\nDefault routes  ·  IPv4 " + ipv4 + "  ·  IPv6 " + ipv6);
+        String details = Build.VERSION.SDK_INT >= 33
+                ? "\nIPv4  ·  " + routes4 + "\nIPv6  ·  " + routes6
+                : "\nDefault routes  ·  IPv4 " + ipv4 + "  ·  IPv6 " + ipv6;
+        label.setText("This app  ·  " + transport + "  ·  " + access + details);
     }
 
     static String kind(NetworkCapabilities caps) {
@@ -90,13 +93,29 @@ final class DefaultWatch extends ConnectivityManager.NetworkCallback {
 
     @Override public void onLinkPropertiesChanged(Network network, LinkProperties links) {
         if (!network.equals(current)) return;
+        Coverage v4 = new Coverage(32), v6 = new Coverage(128);
         ipv4 = ipv6 = "no";
         for (RouteInfo route : links.getRoutes()) {
-            if (!route.isDefaultRoute()) continue;
-            if (route.getDestination().getAddress() instanceof Inet4Address) ipv4 = "yes";
-            if (route.getDestination().getAddress() instanceof Inet6Address) ipv6 = "yes";
+            java.net.InetAddress address = route.getDestination().getAddress();
+            boolean four = address instanceof Inet4Address;
+            if (!four && !(address instanceof Inet6Address)) continue;
+            if (route.isDefaultRoute()) {
+                if (four) ipv4 = "yes";
+                else ipv6 = "yes";
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                (four ? v4 : v6).add(route.getType(), address.getAddress(),
+                        route.getDestination().getPrefixLength());
+            }
         }
+        routes4 = Build.VERSION.SDK_INT >= 33 ? v4.summary() : "unsupported";
+        routes6 = Build.VERSION.SDK_INT >= 33 ? v6.summary() : "unsupported";
         update();
+    }
+
+    String prefixes() {
+        if (!registered) return "unavailable";
+        return "v4=[" + routes4 + "] v6=[" + routes6 + "]";
     }
 
     // Called on a separate activity dump request, never in a network callback.

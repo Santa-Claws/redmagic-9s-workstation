@@ -8,11 +8,12 @@ mkdir -p out
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/classes"
-javac --release 11 -d "$tmp/tests" Peer.java PeerTest.java Session.java SessionTest.java
+javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/tests" Coverage.java CoverageTest.java Peer.java PeerTest.java Session.java SessionTest.java
+java -cp "$tmp/tests" org.redmagicworkstation.routecheck.CoverageTest
 java -cp "$tmp/tests" org.redmagicworkstation.routecheck.PeerTest
 python3 -B session_test.py "$tmp/tests"
 aapt2 link -I "$ANDROID_JAR" --manifest AndroidManifest.xml -o "$tmp/app.apk"
-javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" Check.java DefaultWatch.java Peer.java Session.java
+javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" Check.java DefaultWatch.java Coverage.java Peer.java Session.java
 d8 --min-api 29 --lib "$ANDROID_JAR" --output "$tmp" "$tmp"/classes/org/redmagicworkstation/routecheck/*.class
 (cd "$tmp" && zip -q app.apk classes.dex)
 zipalign -f 4 "$tmp/app.apk" "$tmp/aligned.apk"

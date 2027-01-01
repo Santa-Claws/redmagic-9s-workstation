@@ -4,9 +4,9 @@ Disposable foreground probe for LineageOS per-app controls. Build with an API 36
 
 ## Passive observation
 
-Open the app and leave the buttons alone. Version 2 shows Android's default for this app, its blocked status and whether the advertised routes contain a unicast default for each address family. It checks no hosts. Android can still route particular destinations differently. The monitor unregisters when hidden or when entering the connected-session panel.
+Open the app and leave the buttons alone. Version 3 shows Android's default for this app, its blocked status and the [advertised prefixes](../../docs/development/route-coverage.md) for IPv4 and IPv6. Android 13+ separates unicast defaults, split halves, more specific routes and explicit throw and unreachable entries. Older versions show default routes only. It checks no hosts. Android can still route particular destinations differently. The monitor unregisters when hidden or when entering the connected-session panel.
 
-For automation on the selected device, filter the activity dump to the one line beginning with `ROUTE_WATCH`. It includes a fresh active-network sample taken independently of the [callback](https://developer.android.com/reference/android/net/ConnectivityManager.NetworkCallback). A changed or absent sample can indicate a transition or blocked access. The monitor omits addresses, network IDs, app lists and histories.
+For automation on the selected device, filter the activity dump to the one line beginning with `ROUTE_WATCH`. It includes a fresh active-network sample taken independently of the [callback](https://developer.android.com/reference/android/net/ConnectivityManager.NetworkCallback). A changed or absent sample can indicate a transition or blocked access. The separate `ROUTE_PREFIXES` line describes the same callback snapshot by family. It reports `unknown` until link properties arrive. The monitor omits addresses, network IDs, app lists and histories.
 
 ## Active checks
 

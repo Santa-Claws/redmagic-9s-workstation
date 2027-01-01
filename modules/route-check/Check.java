@@ -42,6 +42,7 @@ public final class Check extends Activity {
 
     @Override public void dump(String prefix, java.io.FileDescriptor fd,
                                java.io.PrintWriter writer, String[] args) {
+        writer.println(prefix + "ROUTE_PREFIXES " + (watch == null ? "inactive" : watch.prefixes()));
         writer.println(prefix + "ROUTE_WATCH " + (watch == null ? "inactive" : watch.report()));
     }
 
@@ -189,7 +190,7 @@ public final class Check extends Activity {
         box.setPadding(64, 180, 64, 60);
         row(box, "Tiro Route Check").setTextSize(28);
         live = row(box, "");
-        row(box, "Live status sends no probes. A VPN can cover only some destinations.").setTextSize(14);
+        row(box, "Live status sends no probes. Advertised routes can have exceptions. Throw means look elsewhere. Unreachable means reject if selected.").setTextSize(14);
         row(box, "Run once makes one DNS lookup for example.com, TCP connections to Cloudflare DNS on port 443 and a local self-test. No HTTP requests.");
         Button start = new Button(this);
         start.setText("Run once");
