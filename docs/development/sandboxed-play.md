@@ -1,6 +1,6 @@
 # One Owner, sandboxed Play and app permissions on tiro
 
-**Decision for LineageOS 23.2 / Android 16** — Run daily apps, official Google Play, Termux, Arch and Hyprland in Owner. Keep a single launcher, notification stream and account session. Instagram is the only app targeted for extra restrictions. No secondary user, work profile or Private Space setup. This is a design and source audit. Play compatibility and VPN enforcement remain untested on hardware.
+**Decision for LineageOS 23.2 / Android 16** — Run daily apps, official Google Play, Termux, Arch and Hyprland in Owner. Keep a single launcher, notification stream and account session. Instagram is the only app targeted for extra restrictions. No secondary user, work profile or Private Space setup. Play compatibility remains a source experiment. [Fresh-socket tests](app-routing.md) exercised per-app routing on the phone. [Existing TCP connections](app-routing-session.md) still need a live trial.
 
 Android gives apps separate UIDs and private data by default. In Owner, apps can cooperate through Play APIs, exported components, shared content and user grants. Play can observe requests made to it. Restricting one UID does not constrain every service it can contact. Root and an unlocked bootloader further limit comparisons with a supported GrapheneOS phone.
 

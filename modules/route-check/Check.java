@@ -4,6 +4,14 @@ import android.app.Activity;
 import android.net.NetworkCapabilities;
 import android.net.ConnectivityManager;
 import android.os.Bundle;
+import android.net.Network;
+import android.net.LinkProperties;
+import android.net.RouteInfo;
+import android.os.SystemClock;
+import android.text.InputType;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import java.net.*;
 import java.io.IOException;
@@ -12,6 +20,8 @@ import java.util.concurrent.*;
 public final class Check extends Activity {
     private final ExecutorService workers = Executors.newFixedThreadPool(5);
     private volatile boolean closed;
+
+    private Session session;
 
     interface Probe { void run() throws IOException; }
 
@@ -52,6 +62,102 @@ public final class Check extends Activity {
         return t;
     }
 
+    private boolean hasVpnRoute(InetAddress target) {
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        Network network = cm.getActiveNetwork();
+        if (network == null) return false;
+        NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+        LinkProperties links = cm.getLinkProperties(network);
+        if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                || links == null) return false;
+        // A VPN can install a throw route for an excluded prefix. Reject
+        // ambiguous matches even when there is also a matching /10 route.
+        if (android.os.Build.VERSION.SDK_INT < 33) return false;
+        boolean specific = false;
+        for (RouteInfo r : links.getRoutes()) {
+            if (!r.matches(target)) continue;
+            if (r.getType() != RouteInfo.RTN_UNICAST) return false;
+            if (r.getDestination().getPrefixLength() >= 10) specific = true;
+        }
+        return specific && network.equals(cm.getActiveNetwork());
+    }
+
+    private void sessionPanel() {
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(48, 140, 48, 48);
+        row(panel, "Connected session").setTextSize(26);
+        row(panel, "Enter your own laptop’s tailnet IPv4. One TCP connection on port 43871. "
+                + "Up to 45 replies, including while you switch apps. Use Stop to cancel.");
+        EditText input = new EditText(this);
+        input.setHint("Laptop tailnet IPv4");
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_ACTION_DONE);
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        input.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
+        input.setSaveEnabled(false);
+        input.setSingleLine();
+        panel.addView(input);
+        Button action = new Button(this);
+        action.setText("Start session");
+        action.setFilterTouchesWhenObscured(true);
+        panel.addView(action);
+        TextView status = row(panel, "Requires Android 13+ and an explicit VPN route");
+        action.setOnClickListener(v -> {
+            if (session != null) {
+                session.close();
+                action.setEnabled(false);
+                status.setText("Stopping");
+                return;
+            }
+            String value = input.getText().toString();
+            input.getText().clear();
+            InetAddress target = Peer.parse(value);
+            if (target == null) {
+                status.setText("Invalid tailnet IPv4");
+                return;
+            }
+            try {
+                if (!hasVpnRoute(target)) {
+                    status.setText("No explicit VPN route");
+                    return;
+                }
+                session = new Session();
+            } catch (SecurityException denied) {
+                status.setText("Network access denied");
+                return;
+            }
+            input.setVisibility(View.GONE);
+            action.setText("Stop session");
+            status.setText("Connecting");
+            Session current = session;
+            long submitted = SystemClock.elapsedRealtime();
+            workers.submit(() -> {
+                boolean allowed;
+                try {
+                    allowed = hasVpnRoute(target) && SystemClock.elapsedRealtime() - submitted < 3500;
+                } catch (SecurityException denied) {
+                    allowed = false;
+                }
+                String result = allowed ? current.run(value, count -> runOnUiThread(() -> {
+                    if (!closed && action.isEnabled()) status.setText("Replies " + count + " / 45");
+                }), SystemClock::elapsedRealtime) : "Stopped before connect";
+                current.close();
+                runOnUiThread(() -> {
+                    if (!closed) {
+                        status.setText(result);
+                        action.setVisibility(View.GONE);
+                    }
+                });
+            });
+        });
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
+        setContentView(scroll);
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         LinearLayout box = new LinearLayout(this);
@@ -66,7 +172,9 @@ public final class Check extends Activity {
         TextView dns = row(box, ""), loop = row(box, "");
         InetAddress target = Peer.parse(getIntent().getStringExtra("peer"));
         TextView tail = target == null ? null : row(box, "Tailnet TCP port 22 on " + target.getHostAddress());
+        Button connected = new Button(this);
         start.setOnClickListener(v -> {
+            connected.setEnabled(false);
             start.setEnabled(false);
             ConnectivityManager cm = getSystemService(ConnectivityManager.class);
             NetworkCapabilities n = cm.getNetworkCapabilities(cm.getActiveNetwork());
@@ -79,10 +187,16 @@ public final class Check extends Activity {
             if (target != null) test(tail, "Tailnet", () -> connect(target, 22));
             test(loop, "Loopback", Check::local);
         });
-        setContentView(box);
+        connected.setText("Connected session");
+        connected.setOnClickListener(v -> sessionPanel());
+        box.addView(connected);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        setContentView(scroll);
     }
     @Override public void onDestroy() {
         closed = true;
+        if (session != null) session.close();
         workers.shutdownNow();
         super.onDestroy();
     }
