@@ -12,7 +12,7 @@ javac --release 11 -d "$tmp/tests" Peer.java PeerTest.java Session.java SessionT
 java -cp "$tmp/tests" org.redmagicworkstation.routecheck.PeerTest
 python3 -B session_test.py "$tmp/tests"
 aapt2 link -I "$ANDROID_JAR" --manifest AndroidManifest.xml -o "$tmp/app.apk"
-javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" Check.java Peer.java Session.java
+javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" Check.java DefaultWatch.java Peer.java Session.java
 d8 --min-api 29 --lib "$ANDROID_JAR" --output "$tmp" "$tmp"/classes/org/redmagicworkstation/routecheck/*.class
 (cd "$tmp" && zip -q app.apk classes.dex)
 zipalign -f 4 "$tmp/app.apk" "$tmp/aligned.apk"

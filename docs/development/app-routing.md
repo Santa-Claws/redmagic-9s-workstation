@@ -10,6 +10,8 @@ The [optional Settings row](../../scripts/privacy/default-network/) shows **Curr
 
 The combined build passed host checks. The live row still needs testing. Compare it to an independent synthetic app’s own default network report on inclusion, exclusion, loss and reconnection. Confirm the callback is released when the page closes. No VPN settings are changed by viewing the row.
 
+On the RedMagic running LineageOS 23.2, [Route Check v2](../../modules/route-check/) reported VPN and unblocked on two foreground visits. The independent active-network samples agreed. Android’s VPN ranges included the test UID, and the UID had a zero policy mask. The reported VPN had **neither an IPv4 nor an IPv6 unicast default route**. This fits split routing. It does not establish where any individual packet went. The callback became inactive at Home. No active probes ran, no settings were changed, and the test app was removed.
+
 ## Available controls
 
 In App info → Wi-Fi & mobile data, inspect network access, cellular, Wi-Fi, VPN and background controls. Labels can vary. The frozen [Settings code](https://github.com/LineageOS/android_packages_apps_Settings/blob/252409ee930c9f002fe63f7abc339cb61897e63a/src/com/android/settings/datausage/AppDataUsage.java) maps the switches to UID restrictions. The background option alone only targets metered background traffic.

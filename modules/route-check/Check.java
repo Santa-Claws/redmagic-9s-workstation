@@ -22,6 +22,28 @@ public final class Check extends Activity {
     private volatile boolean closed;
 
     private Session session;
+    private TextView live;
+    private DefaultWatch watch;
+
+    @Override public void onStart() {
+        super.onStart();
+        if (live != null) watch = new DefaultWatch(getSystemService(ConnectivityManager.class), live);
+    }
+
+    private void detachWatch() {
+        if (watch != null) watch.stop();
+        watch = null;
+    }
+
+    @Override public void onStop() {
+        detachWatch();
+        super.onStop();
+    }
+
+    @Override public void dump(String prefix, java.io.FileDescriptor fd,
+                               java.io.PrintWriter writer, String[] args) {
+        writer.println(prefix + "ROUTE_WATCH " + (watch == null ? "inactive" : watch.report()));
+    }
 
     interface Probe { void run() throws IOException; }
 
@@ -83,6 +105,8 @@ public final class Check extends Activity {
     }
 
     private void sessionPanel() {
+        detachWatch();
+        live = null;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -164,7 +188,9 @@ public final class Check extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(64, 180, 64, 60);
         row(box, "Tiro Route Check").setTextSize(28);
-        row(box, "One DNS lookup for example.com, TCP connections to Cloudflare DNS on port 443 and a local self-test. No HTTP requests.");
+        live = row(box, "");
+        row(box, "Live status sends no probes. A VPN can cover only some destinations.").setTextSize(14);
+        row(box, "Run once makes one DNS lookup for example.com, TCP connections to Cloudflare DNS on port 443 and a local self-test. No HTTP requests.");
         Button start = new Button(this);
         start.setText("Run once");
         box.addView(start);

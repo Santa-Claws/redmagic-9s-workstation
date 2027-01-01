@@ -2,6 +2,14 @@
 
 Disposable foreground probe for LineageOS per-app controls. Build with an API 36 Android jar, JDK 17+, Python 3.10+, Android build tools on PATH and zip. Run `ANDROID_JAR=/absolute/path/android.jar ./build.sh`. The resulting `out/RouteCheck.apk` uses a throwaway signer. Verify the selected device and package absence before installing. Each rebuild needs a clean install.
 
+## Passive observation
+
+Open the app and leave the buttons alone. Version 2 shows Android's default for this app, its blocked status and whether the advertised routes contain a unicast default for each address family. It checks no hosts. Android can still route particular destinations differently. The monitor unregisters when hidden or when entering the connected-session panel.
+
+For automation on the selected device, filter the activity dump to the one line beginning with `ROUTE_WATCH`. It includes a fresh active-network sample taken independently of the [callback](https://developer.android.com/reference/android/net/ConnectivityManager.NetworkCallback). A changed or absent sample can indicate a transition or blocked access. The monitor omits addresses, network IDs, app lists and histories.
+
+## Active checks
+
 Tap **Run once** to sample the default network and try TCP port 443 on Cloudflare's public IPv4 and IPv6 DNS addresses, Android name resolution for example.com and a temporary listener on IPv4 loopback. Remote endpoints can see the connecting address. No HTTP or application data is sent. DNS may be cached. A successful TCP connection alone cannot identify the exit route.
 
 Record the initial app policy, force-stop and reopen between runs, and wait for all pending labels to settle. Restore the policy and repeat the baseline before removing org.redmagicworkstation.routecheck. See [test results](../../docs/development/app-routing.md). No root or VPN service required.
