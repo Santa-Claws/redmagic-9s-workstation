@@ -59,7 +59,7 @@ def stage(settings, dest):
         android:key="{key}"
         android:title="@string/{key}"
         settings:isPreferenceVisible="false"
-        settings:searchable="false" />''' for key in ("tiro_owner_contacts", "tiro_owner_media"))
+        settings:searchable="false" />''' for key in ("tiro_owner_contacts", "tiro_owner_media", "tiro_owner_all_files"))
     layout = insert_after(layout, anchor, rows)
     ET.fromstring(layout)
     ET.parse(HERE / STRINGS.name)

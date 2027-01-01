@@ -1,5 +1,6 @@
 package com.android.settings.applications.appinfo;
 
+import static android.Manifest.permission.MANAGE_EXTERNAL_STORAGE;
 import static android.Manifest.permission.READ_CONTACTS;
 import static android.Manifest.permission.READ_MEDIA_IMAGES;
 import static android.Manifest.permission.READ_MEDIA_VIDEO;
@@ -7,24 +8,40 @@ import static android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED;
 import static android.Manifest.permission.WRITE_CONTACTS;
 import static android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED;
 
+import android.app.AppOpsManager;
 import android.content.pm.ApplicationInfo;
 import android.os.Process;
 
 import java.util.HashSet;
 
-/** Runtime grant flags only. No claim about AppOps, accessible rows or selection size. */
+/** Summaries of reported grants only. No claim about accessible rows or selection size. */
 final class OwnerGrantSummary {
-    enum State { HIDDEN, DENIED, READ, WRITE, BOTH, SELECTED, CHECK_MEDIA }
+    enum State { HIDDEN, DENIED, READ, WRITE, BOTH, SELECTED, CHECK_MEDIA, ALL_FILES, UNKNOWN }
 
     final State contacts;
     final State media;
 
-    private OwnerGrantSummary(State contacts, State media) {
+    private final boolean staticAllFiles;
+
+    private OwnerGrantSummary(State contacts, State media, boolean staticAllFiles) {
         this.contacts = contacts;
         this.media = media;
+        this.staticAllFiles = staticAllFiles;
     }
 
-    static final OwnerGrantSummary NONE = new OwnerGrantSummary(State.HIDDEN, State.HIDDEN);
+    static final OwnerGrantSummary NONE = new OwnerGrantSummary(State.HIDDEN, State.HIDDEN, false);
+
+    // Match Settings' AppStateAppOpsBridge.PermissionState.isPermissible for known modes.
+    // An absent warning is never proof that access is restricted.
+    State allFiles(int mode) {
+        if (this == NONE) return State.HIDDEN;
+        switch (mode) {
+            case AppOpsManager.MODE_ALLOWED: return State.ALL_FILES;
+            case AppOpsManager.MODE_DEFAULT: return staticAllFiles ? State.ALL_FILES : State.HIDDEN;
+            case AppOpsManager.MODE_IGNORED: return State.HIDDEN;
+            default: return State.UNKNOWN;
+        }
+    }
 
     static boolean eligible(int uid, int flags, boolean instant, boolean declaresSharedUid,
             String packageName, String[] uidPackages) {
@@ -65,6 +82,6 @@ final class OwnerGrantSummary {
                 media = State.DENIED;
             }
         }
-        return new OwnerGrantSummary(contacts, media);
+        return new OwnerGrantSummary(contacts, media, granted.contains(MANAGE_EXTERNAL_STORAGE));
     }
 }

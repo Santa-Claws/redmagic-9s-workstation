@@ -34,6 +34,8 @@ class VerifyTest(unittest.TestCase):
                 (1, ROWS + BASE), (1, BASE + ROWS * 2),
                 (1, BASE + ROWS.replace("=false", "=true")),
                 (1, BASE + ROWS.replace("tiro_owner_media", "other")),
+                (1, BASE + ROWS.rsplit("        E: Preference", 1)[0]),
+                (1, BASE + ROWS.replace("tiro_owner_all_files", "tiro_owner_contacts")),
                 (2, ""), (3, NUBIA + "extra")):
             bad = candidate.copy()
             bad[index] = changed

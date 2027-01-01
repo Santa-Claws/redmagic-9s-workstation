@@ -2,6 +2,7 @@ package com.android.settings.applications.appinfo;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AppOpsManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -22,14 +23,39 @@ final class OwnerPrivacy {
         if (screen == null) return;
         Preference contacts = screen.findPreference("tiro_owner_contacts");
         Preference media = screen.findPreference("tiro_owner_media");
-        if (contacts == null || media == null) return;
+        Preference files = screen.findPreference("tiro_owner_all_files");
+        if (contacts == null || media == null || files == null) return;
         hide(contacts);
         hide(media);
+        hide(files);
+        files.setSelectable(false);
         if (activity == null || entry == null) return;
         PackageManager pm = activity.getPackageManager();
         OwnerGrantSummary grants = snapshot(pm, entry);
         bind(activity, entry, contacts, true, grants.contacts);
         bind(activity, entry, media, false, grants.media);
+        if (grants == OwnerGrantSummary.NONE) return;
+        OwnerGrantSummary.State warning = allFiles(activity, entry, grants);
+        if (warning != OwnerGrantSummary.State.HIDDEN) {
+            files.setSummary(warning == OwnerGrantSummary.State.ALL_FILES
+                    ? R.string.tiro_owner_all_files_allowed : R.string.tiro_owner_all_files_unknown);
+            files.setVisible(true);
+        }
+    }
+
+    private static OwnerGrantSummary.State allFiles(Activity activity, ApplicationInfo entry,
+            OwnerGrantSummary grants) {
+        // Check the displayed app, never Settings itself. Do not note an op or load usage history.
+        try {
+            AppOpsManager ops = activity.getSystemService(AppOpsManager.class);
+            if (ops != null) {
+                return grants.allFiles(ops.checkOpNoThrow(AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE,
+                        entry.uid, entry.packageName));
+            }
+        } catch (RuntimeException unavailable) {
+            // A service failure must not hide the ordinary permission shortcuts.
+        }
+        return OwnerGrantSummary.State.UNKNOWN;
     }
 
     private static void hide(Preference row) {

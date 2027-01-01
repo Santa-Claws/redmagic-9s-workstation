@@ -1,0 +1,155 @@
+// Runs the staged refresh, snapshot and check against controlled inputs.
+// Only the ordinary PermissionController shortcut body is replaced.
+package com.android.settings.applications.appinfo;
+
+import static android.Manifest.permission.*;
+import static android.app.AppOpsManager.*;
+import static android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED;
+
+import com.android.settings.R;
+
+final class FilesFixture {
+    static final String NAME = "example.files";
+    static final int UID = 10023;
+    static final class Process {
+        static final int FIRST_APPLICATION_UID = android.os.Process.FIRST_APPLICATION_UID;
+        static final int LAST_APPLICATION_UID = android.os.Process.LAST_APPLICATION_UID;
+        static Object user = UserHandle.SYSTEM;
+        static Object myUserHandle() { return user; }
+    }
+    static final class UserHandle { static final Object SYSTEM = new Object(); }
+    static final class ApplicationInfo {
+        int uid = UID, flags = android.content.pm.ApplicationInfo.FLAG_INSTALLED, targetSdkVersion = 36;
+        String packageName = NAME;
+        boolean isInstantApp() { return false; }
+    }
+    static final class PackageInfo {
+        String packageName = NAME, sharedUserId;
+        ApplicationInfo applicationInfo = new ApplicationInfo();
+        String[] requestedPermissions = {MANAGE_EXTERNAL_STORAGE};
+        int[] requestedPermissionsFlags = {0};
+    }
+    static final class PackageManager {
+        static final class NameNotFoundException extends Exception {}
+        static final int GET_PERMISSIONS = android.content.pm.PackageManager.GET_PERMISSIONS;
+        final PackageInfo info = new PackageInfo();
+        String[] getPackagesForUid(int uid) { return new String[]{NAME}; }
+        PackageInfo getPackageInfo(String name, int flags) throws NameNotFoundException {
+            if (!NAME.equals(name) || flags != GET_PERMISSIONS) throw new AssertionError();
+            return info;
+        }
+    }
+    static final class AppOpsManager {
+        static final String OPSTR_MANAGE_EXTERNAL_STORAGE =
+                android.app.AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE;
+        static final int MODE_DEFAULT = android.app.AppOpsManager.MODE_DEFAULT;
+        static final int MODE_ALLOWED = android.app.AppOpsManager.MODE_ALLOWED;
+        int mode, calls;
+        boolean unavailable;
+        int checkOpNoThrow(String op, int uid, String name) {
+            if (!"android:manage_external_storage".equals(op) || uid != UID || !NAME.equals(name))
+                throw new AssertionError();
+            calls++;
+            if (unavailable) throw new SecurityException();
+            return mode;
+        }
+    }
+    static final class Activity {
+        final PackageManager pm = new PackageManager();
+        AppOpsManager ops = new AppOpsManager();
+        PackageManager getPackageManager() { return pm; }
+        AppOpsManager getSystemService(Class<AppOpsManager> type) { return ops; }
+    }
+    static final class Preference {
+        boolean selectable = true, visible;
+        Integer summary;
+        void setVisible(boolean value) { visible = value; }
+        void setSelectable(boolean value) { selectable = value; }
+        void setSummary(Integer value) { summary = value; }
+        void setOnPreferenceClickListener(Object listener) {
+            if (listener != null) throw new AssertionError();
+        }
+    }
+    static final class PreferenceScreen {
+        final Preference files = new Preference(), media = new Preference(), contacts = new Preference();
+        Preference findPreference(String key) {
+            return switch (key) {
+                case "tiro_owner_contacts" -> contacts;
+                case "tiro_owner_media" -> media;
+                case "tiro_owner_all_files" -> files;
+                default -> throw new AssertionError();
+            };
+        }
+    }
+    static void bind(Activity activity, ApplicationInfo entry, Preference row, boolean contacts,
+            OwnerGrantSummary.State state) {
+        row.visible = state != OwnerGrantSummary.State.HIDDEN;
+    }
+@@METHODS@@
+
+    int appOpMode;
+    boolean staticPermissionGranted;
+@@STOCK@@
+
+    final Activity activity = new Activity();
+    final PreferenceScreen screen = new PreferenceScreen();
+    final ApplicationInfo entry = new ApplicationInfo();
+    final PackageInfo info = activity.pm.info;
+    final AppOpsManager ops = activity.ops;
+    int cases;
+    void check(int mode, boolean expectQuery, Integer expected, boolean media) {
+        int before = ops.calls;
+        ops.mode = mode;
+        refresh(activity, screen, entry);
+        Preference files = screen.files;
+        if (ops.calls - before != (expectQuery ? 1 : 0) || files.selectable
+                || files.visible != (expected != null) || screen.media.visible != media
+                || !java.util.Objects.equals(files.summary, expected)) throw new AssertionError(cases);
+        cases++;
+    }
+
+    void run() {
+        int allowed = R.string.tiro_owner_all_files_allowed;
+        int unknown = R.string.tiro_owner_all_files_unknown;
+        for (boolean granted : new boolean[]{false, true}) {
+            staticPermissionGranted = granted;
+            info.requestedPermissionsFlags[0] = granted ? REQUESTED_PERMISSION_GRANTED : 0;
+            for (int mode : new int[]{MODE_ALLOWED, MODE_IGNORED, MODE_DEFAULT}) {
+                appOpMode = mode;
+                check(mode, true, isPermissible() ? allowed : null, false);
+            }
+        }
+        info.requestedPermissions = new String[]{READ_MEDIA_IMAGES, READ_MEDIA_VISUAL_USER_SELECTED};
+        info.requestedPermissionsFlags = new int[]{0, REQUESTED_PERMISSION_GRANTED};
+        check(MODE_ALLOWED, true, allowed, true);
+        check(MODE_DEFAULT, true, null, true);
+        check(MODE_ERRORED, true, unknown, true);
+        check(MODE_FOREGROUND, true, unknown, true);
+        check(999, true, unknown, true);
+        ops.unavailable = true;
+        check(MODE_ALLOWED, true, unknown, true);
+        ops.unavailable = false;
+        activity.ops = null;
+        check(MODE_DEFAULT, false, unknown, true);
+        activity.ops = ops;
+        check(MODE_ALLOWED, true, allowed, true);
+        info.applicationInfo.uid++;
+        check(MODE_ALLOWED, false, null, false);
+        info.applicationInfo.uid--;
+        info.sharedUserId = "shared";
+        check(MODE_ALLOWED, false, null, false);
+        info.sharedUserId = null;
+        Process.user = new Object();
+        check(MODE_ALLOWED, false, null, false);
+        Process.user = UserHandle.SYSTEM;
+        info.requestedPermissionsFlags = new int[]{0};
+        check(MODE_ALLOWED, false, null, false);
+        info.requestedPermissions = new String[]{CAMERA};
+        check(MODE_ALLOWED, true, allowed, false);
+        info.applicationInfo.targetSdkVersion = 32;
+        check(MODE_ALLOWED, false, null, false);
+        System.out.println(cases + " All files warning cases passed");
+    }
+
+    public static void main(String[] args) { new FilesFixture().run(); }
+}

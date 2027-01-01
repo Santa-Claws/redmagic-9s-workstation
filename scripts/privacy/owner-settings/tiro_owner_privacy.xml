@@ -9,4 +9,7 @@
     <string name="tiro_owner_selected">Selected media permission granted</string>
     <string name="tiro_owner_check_media">Image or video permission granted · Check access level</string>
     <string name="tiro_owner_unavailable">Shortcut unavailable. Check Permissions in App info.</string>
+    <string name="tiro_owner_all_files">All files access</string>
+    <string name="tiro_owner_all_files_allowed">Allowed · This app may access shared files beyond your photo selection. Review Special app access.</string>
+    <string name="tiro_owner_all_files_unknown">Could not verify this setting. Review All files access under Special app access.</string>
 </resources>

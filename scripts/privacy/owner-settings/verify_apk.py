@@ -17,7 +17,7 @@ APP_SCHEMA = b"Lcom/google/android/appfunctions/schema/common/AppFunctionSchemaD
 ADDITIONS = {OWNER + suffix for suffix in (
     b"GrantSummary;", b"GrantSummary$State;", b"Privacy;", b"Privacy$1;",
     b"Privacy$$ExternalSyntheticLambda0;")}
-KEYS = ("tiro_owner_contacts", "tiro_owner_media")
+KEYS = ("tiro_owner_contacts", "tiro_owner_media", "tiro_owner_all_files")
 DOCS = ("AndroidManifest.xml", "res/xml/app_info_settings.xml",
         "res/xml/app_data_usage.xml", "res/xml/tiro_nubia.xml")
 
@@ -116,7 +116,7 @@ def original_layout(candidate):
     keys = re.findall(re.escape(key) + r'"([^"]+)"', candidate)
     check(all(keys.count(k) == 1 for k in ("permission_settings", *KEYS)), "missing or duplicate row")
     start = keys.index("permission_settings") + 1
-    check(tuple(keys[start:start + 2]) == KEYS, "unexpected permission row order")
+    check(tuple(keys[start:start + len(KEYS)]) == KEYS, "unexpected permission row order")
     return candidate.replace(rows, "")
 
 
@@ -125,7 +125,7 @@ def compare_tables(old, new):
     after, (manifest2, app2, usage2, nubia2) = new
     expected = {"string/" + node.attrib["name"]
                 for node in ET.parse(HERE / "tiro_owner_privacy.xml").getroot()}
-    check(len(expected) == 10 and before.isdisjoint(expected) and after == before | expected,
+    check(len(expected) == 13 and before.isdisjoint(expected) and after == before | expected,
           "unexpected resource names")
     check(all(item in manifest for item in ('package="com.android.settings"',
           'sharedUserId(0x0101000b)="android.uid.system"', 'versionCode(0x0101021b)=36\n',
@@ -164,7 +164,7 @@ def main():
         print("APK SHA-256", hashlib.sha256(apk.read_bytes()).hexdigest(), flush=True)
     compare_archives(archive(args.previous), archive(args.candidate))
     compare_tables(dump(args.tools / "aapt2", args.previous), dump(args.tools / "aapt2", args.candidate))
-    print("PASS manifest, ZIP inventory, alignment, 10 string names, 2 rows, VPN and Nubia layouts")
+    print("PASS manifest, ZIP inventory, alignment, 13 string names, 3 rows, VPN and Nubia layouts")
     print("Use apksigner separately for signed builds. Runtime behavior requires a device.")
 
 

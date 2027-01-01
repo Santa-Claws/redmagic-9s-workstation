@@ -57,13 +57,34 @@ def compile_client(tmp, output):
     names = {n.attrib["name"] for n in ET.parse(output / stage.STRINGS).iter("string")}
     r = tmp / "R.java"
     r.write_text("package com.android.settings; public final class R { public static class string {"
-                 + "".join(f"public static int {n};" for n in sorted(names)) + "}}")
+                 + "".join(f"public static int {n}={i};" for i, n in enumerate(sorted(names), 1)) + "}}")
     classes = tmp / "classes"
+    fixture = tmp / "FilesFixture.java"
+    apps = root / "packages/apps/Settings/src/com/android/settings/applications"
+    stock = (apps / "AppStateAppOpsBridge.java").read_text()
+    offset = stock.index("        public boolean isPermissible() {")
+    end = "\n        }"
+    fallback = stock[offset:stock.index(end, offset) + len(end)]
+    bridge = (apps / "AppStateManageExternalStorageBridge.java").read_text()
+    require("ps.appOpMode = mAppOpsManager.unsafeCheckOpNoThrow(APP_OP_STR, uid, pkg);" in bridge
+            and "APP_OP_STR = AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE;" in bridge,
+            "stock app op")
+    api = (root / "frameworks/base/core/java/android/app/AppOpsManager.java").read_text()
+    for method in ("unsafeCheckOpNoThrow", "checkOpNoThrow"):
+        require(f"public int {method}(@NonNull String op, int uid, @NonNull String packageName) {{"
+                "\n        return checkOpNoThrow(strOpToOp(op), uid, packageName);" in api,
+                "API 36 delegation")
+    source = (output / stage.BASE / "OwnerPrivacy.java").read_text()
+    methods = source[source.index("    static void refresh("):source.index("    private static void bind(")]
+    fixture.write_text((here / "FilesFixture.java.in").read_text()
+                       .replace("@@METHODS@@", methods).replace("@@STOCK@@", fallback))
     base = output / stage.BASE
     subprocess.run(["javac", "-proc:none", "--release", "17", "-classpath",
                     os.pathsep.join(map(str, [android, jar])), "-d", classes, r,
                     base / "OwnerPrivacy.java", base / "OwnerGrantSummary.java",
-                    here / "HostTest.java"], check=True)
+                    here / "HostTest.java", fixture], check=True)
+    subprocess.run(["java", "-cp", classes, "com.android.settings.applications.appinfo.FilesFixture"],
+                   check=True, timeout=15)
     subprocess.run(["java", "-cp", classes, "com.android.settings.applications.appinfo.HostTest"],
                    check=True)
 
@@ -105,7 +126,8 @@ def run(tmp):
     layout = ET.parse(out / stage.LAYOUT)
     keys = [n.get("{http://schemas.android.com/apk/res/android}key") for n in layout.getroot()]
     offset = keys.index("permission_settings") + 1
-    require(keys[offset:offset+2] == ["tiro_owner_contacts", "tiro_owner_media"], "row order")
+    require(keys[offset:offset+3] == ["tiro_owner_contacts", "tiro_owner_media",
+                                      "tiro_owner_all_files"], "row order")
     try:
         stage.stage(out, tmp / "repeated")
     except ValueError:
