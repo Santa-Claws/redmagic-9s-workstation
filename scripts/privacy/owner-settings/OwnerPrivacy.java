@@ -32,8 +32,8 @@ final class OwnerPrivacy {
         if (activity == null || entry == null) return;
         PackageManager pm = activity.getPackageManager();
         OwnerGrantSummary grants = snapshot(pm, entry);
-        bind(activity, entry, contacts, true, grants.contacts);
-        bind(activity, entry, media, false, grants.media);
+        bind(activity, entry, contacts, true, grants);
+        bind(activity, entry, media, false, grants);
         if (grants == OwnerGrantSummary.NONE) return;
         OwnerGrantSummary.State warning = allFiles(activity, entry, grants);
         if (warning != OwnerGrantSummary.State.HIDDEN) {
@@ -85,7 +85,8 @@ final class OwnerPrivacy {
     }
 
     private static void bind(Activity activity, ApplicationInfo entry, Preference row,
-            boolean contacts, OwnerGrantSummary.State state) {
+            boolean contacts, OwnerGrantSummary grants) {
+        OwnerGrantSummary.State state = contacts ? grants.contacts : grants.media;
         int summary;
         switch (state) {
             case READ: summary = R.string.tiro_owner_read; break;
@@ -98,7 +99,12 @@ final class OwnerPrivacy {
             case CHECK_MEDIA: summary = R.string.tiro_owner_check_media; break;
             default: return;
         }
-        row.setSummary(summary);
+        if (!contacts && grants.warnMediaLocation) {
+            row.setSummary(activity.getString(R.string.tiro_owner_media_location,
+                    activity.getString(summary)));
+        } else {
+            row.setSummary(summary);
+        }
         row.setOnPreferenceClickListener(pref -> {
             PackageManager pm = activity.getPackageManager();
             OwnerGrantSummary latest = snapshot(pm, entry);

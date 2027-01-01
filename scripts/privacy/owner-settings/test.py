@@ -37,6 +37,7 @@ def check_api():
     for name, group in [("READ_CONTACTS", "CONTACTS"), ("WRITE_CONTACTS", "CONTACTS"),
                         ("READ_MEDIA_IMAGES", "READ_MEDIA_VISUAL"),
                         ("READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL"),
+                        ("ACCESS_MEDIA_LOCATION", "READ_MEDIA_VISUAL"),
                         ("READ_MEDIA_VISUAL_USER_SELECTED", "READ_MEDIA_VISUAL")]:
         require(f"Manifest.permission.{name}] = Manifest.permission_group.{group}" in
                 " ".join(source.split()), name)
@@ -75,14 +76,25 @@ def compile_client(tmp, output):
                 "\n        return checkOpNoThrow(strOpToOp(op), uid, packageName);" in api,
                 "API 36 delegation")
     source = (output / stage.BASE / "OwnerPrivacy.java").read_text()
-    methods = source[source.index("    static void refresh("):source.index("    private static void bind(")]
+    methods = source[source.index("    static void refresh("):source.index("        row.setOnPreferenceClickListener(pref ->")]
     fixture.write_text((here / "FilesFixture.java.in").read_text()
                        .replace("@@METHODS@@", methods).replace("@@STOCK@@", fallback))
+    provider = root / "packages/providers/MediaProvider/src/com/android/providers/media/util/PermissionUtils.java"
+    raw = stage.checked(provider, "748047aef70b42a8a92a03ecb32f71dff852fe64a2cc66ac6764f959246db7fd")
+    start = raw.index("    public static boolean checkPermissionAccessMediaLocation(")
+    compat = raw.index("    private static boolean checkPermissionAccessMediaCompatGrant(", start)
+    end = "\n    }"
+    predicates = raw[start:raw.index(end, compat) + len(end)]
+    location = tmp / "LocationFixture.java"
+    location.write_text((here / "LocationFixture.java.in").read_text()
+                        .replace("@@PREDICATES@@", predicates))
     base = output / stage.BASE
     subprocess.run(["javac", "-proc:none", "--release", "17", "-classpath",
                     os.pathsep.join(map(str, [android, jar])), "-d", classes, r,
                     base / "OwnerPrivacy.java", base / "OwnerGrantSummary.java",
-                    here / "HostTest.java", fixture], check=True)
+                    here / "HostTest.java", fixture, location], check=True)
+    subprocess.run(["java", "-cp", classes, "com.android.settings.applications.appinfo.LocationFixture"],
+                   check=True, timeout=15)
     subprocess.run(["java", "-cp", classes, "com.android.settings.applications.appinfo.FilesFixture"],
                    check=True, timeout=15)
     subprocess.run(["java", "-cp", classes, "com.android.settings.applications.appinfo.HostTest"],
@@ -123,6 +135,10 @@ def run(tmp):
     selected = ET.parse(out / stage.STRINGS).find("string[@name='tiro_owner_selected']")
     require(selected is not None and selected.text == "Selected media permission granted",
             "do not promise that the platform offers reselection")
+    warning = ET.parse(out / stage.STRINGS).find("string[@name='tiro_owner_media_location']")
+    require(warning is not None and warning.text ==
+            "%1$s. Location tags in library photos and videos may be visible.",
+            "preserve original grant text and avoid implying guaranteed location access")
     layout = ET.parse(out / stage.LAYOUT)
     keys = [n.get("{http://schemas.android.com/apk/res/android}key") for n in layout.getroot()]
     offset = keys.index("permission_settings") + 1

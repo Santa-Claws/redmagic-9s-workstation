@@ -1,5 +1,6 @@
 package com.android.settings.applications.appinfo;
 
+import static android.Manifest.permission.ACCESS_MEDIA_LOCATION;
 import static android.Manifest.permission.MANAGE_EXTERNAL_STORAGE;
 import static android.Manifest.permission.READ_CONTACTS;
 import static android.Manifest.permission.READ_MEDIA_IMAGES;
@@ -7,6 +8,7 @@ import static android.Manifest.permission.READ_MEDIA_VIDEO;
 import static android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED;
 import static android.Manifest.permission.WRITE_CONTACTS;
 import static android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED;
+import static android.content.pm.PackageInfo.REQUESTED_PERMISSION_IMPLICIT;
 
 import android.app.AppOpsManager;
 import android.content.pm.ApplicationInfo;
@@ -20,16 +22,20 @@ final class OwnerGrantSummary {
 
     final State contacts;
     final State media;
+    final boolean warnMediaLocation;
 
     private final boolean staticAllFiles;
 
-    private OwnerGrantSummary(State contacts, State media, boolean staticAllFiles) {
+    private OwnerGrantSummary(State contacts, State media, boolean staticAllFiles,
+            boolean warnMediaLocation) {
         this.contacts = contacts;
         this.media = media;
         this.staticAllFiles = staticAllFiles;
+        this.warnMediaLocation = warnMediaLocation;
     }
 
-    static final OwnerGrantSummary NONE = new OwnerGrantSummary(State.HIDDEN, State.HIDDEN, false);
+    static final OwnerGrantSummary NONE =
+            new OwnerGrantSummary(State.HIDDEN, State.HIDDEN, false, false);
 
     // Match Settings' AppStateAppOpsBridge.PermissionState.isPermissible for known modes.
     // An absent warning is never proof that access is restricted.
@@ -59,9 +65,13 @@ final class OwnerGrantSummary {
         }
         HashSet<String> requested = new HashSet<>();
         HashSet<String> granted = new HashSet<>();
+        boolean selectedImplicit = false;
         for (int i = 0; i < names.length; i++) {
             if (names[i] == null || !requested.add(names[i])) return NONE;
             if ((flags[i] & REQUESTED_PERMISSION_GRANTED) != 0) granted.add(names[i]);
+            if (READ_MEDIA_VISUAL_USER_SELECTED.equals(names[i])) {
+                selectedImplicit = (flags[i] & REQUESTED_PERMISSION_IMPLICIT) != 0;
+            }
         }
 
         State contacts = State.HIDDEN;
@@ -82,6 +92,13 @@ final class OwnerGrantSummary {
                 media = State.DENIED;
             }
         }
-        return new OwnerGrantSummary(contacts, media, granted.contains(MANAGE_EXTERNAL_STORAGE));
+        // MediaProvider can also allow location via an implicit selected-media grant.
+        // Only flag a risk for reported library access. No data delivery or picker URI checks.
+        boolean locationRisk = (media == State.SELECTED || media == State.CHECK_MEDIA)
+                && (granted.contains(ACCESS_MEDIA_LOCATION)
+                        || (requested.contains(ACCESS_MEDIA_LOCATION) && selectedImplicit
+                                && granted.contains(READ_MEDIA_VISUAL_USER_SELECTED)));
+        return new OwnerGrantSummary(contacts, media, granted.contains(MANAGE_EXTERNAL_STORAGE),
+                locationRisk);
     }
 }

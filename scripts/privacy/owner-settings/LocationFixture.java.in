@@ -1,0 +1,118 @@
+// Exercise the frozen MediaProvider location predicates. Android package lookups,
+// device version and data delivery checks are supplied by the test.
+package com.android.settings.applications.appinfo;
+
+import static android.Manifest.permission.*;
+import static android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED;
+import static android.content.pm.PackageInfo.REQUESTED_PERMISSION_IMPLICIT;
+import static com.android.settings.applications.appinfo.FilesFixture.*;
+
+import com.android.settings.R;
+
+final class LocationFixture {
+    @interface NonNull {}
+    @interface Nullable {}
+    static final class SdkLevel {
+        static boolean isAtLeastU() { return true; }
+    }
+    static final class Context {
+        final FilesFixture ui = new FilesFixture();
+        PackageManager getPackageManager() { return ui.activity.pm; }
+        boolean allowDelivery = true;
+        boolean reportsGrant(String name) {
+            PackageInfo p = ui.info;
+            for (int i = 0; i < p.requestedPermissions.length; i++) {
+                if (name.equals(p.requestedPermissions[i])) {
+                    return (p.requestedPermissionsFlags[i] & REQUESTED_PERMISSION_GRANTED) != 0;
+                }
+            }
+            return false;
+        }
+    }
+    static final ThreadLocal<String> sOpDescription = new ThreadLocal<>();
+    static String generateAppOpMessage(String name, String desc) { return null; }
+    static boolean checkPermissionForDataDelivery(Context ctx, String permission, int pid,
+            int uid, String pkg, String tag, String msg) {
+        if (!ACCESS_MEDIA_LOCATION.equals(permission)) throw new AssertionError();
+        return ctx.allowDelivery && ctx.reportsGrant(permission);
+    }
+    static boolean checkPermissionReadVisualUserSelected(Context ctx, int pid, int uid,
+            String pkg, String tag, boolean targetT, boolean delivery) {
+        if (!targetT || !delivery) throw new AssertionError();
+        return ctx.allowDelivery && ctx.reportsGrant(READ_MEDIA_VISUAL_USER_SELECTED);
+    }
+@@PREDICATES@@
+
+    final Context ctx = new Context();
+    final FilesFixture ui = ctx.ui;
+    final PackageInfo info = ui.info;
+    int cases;
+
+    void check(String visual, int read, int selected, int location) {
+        // Alternate ordering and keep a granted contacts row to catch summary bleed.
+        String extra = location < 0 ? CAMERA : ACCESS_MEDIA_LOCATION;
+        info.requestedPermissions = new String[]{extra, READ_CONTACTS, visual,
+                READ_MEDIA_VISUAL_USER_SELECTED};
+        info.requestedPermissionsFlags = new int[]{Math.max(0, location), REQUESTED_PERMISSION_GRANTED,
+                read, selected};
+        if (cases % 2 == 0) {
+            java.util.Collections.reverse(java.util.Arrays.asList(info.requestedPermissions));
+            info.requestedPermissionsFlags = new int[]{selected, read, REQUESTED_PERMISSION_GRANTED,
+                    Math.max(0, location)};
+        }
+        boolean library = ctx.reportsGrant(visual) || ctx.reportsGrant(READ_MEDIA_VISUAL_USER_SELECTED);
+        boolean warning = library && checkPermissionAccessMediaLocation(ctx, 0, UID, NAME, null, true);
+        int summary = ctx.reportsGrant(visual) ? R.string.tiro_owner_check_media
+                : library ? R.string.tiro_owner_selected : R.string.tiro_owner_media_denied;
+        Object expected = warning ? ui.activity.getString(R.string.tiro_owner_media_location,
+                ui.activity.getString(summary)) : Integer.valueOf(summary);
+        int before = ui.ops.calls;
+        refresh(ui.activity, ui.screen, ui.entry);
+        if (!expected.equals(ui.screen.media.summary) || !ui.screen.media.visible
+                || !Integer.valueOf(R.string.tiro_owner_read).equals(ui.screen.contacts.summary)
+                || ui.ops.calls != before + 1) throw new AssertionError(cases);
+        if (warning) {
+            // A positive flag cannot predict an AppOps or data delivery denial.
+            ctx.allowDelivery = false;
+            if (checkPermissionAccessMediaLocation(ctx, 0, UID, NAME, null, true))
+                throw new AssertionError();
+            ctx.allowDelivery = true;
+        }
+        cases++;
+    }
+
+    void checkWithoutSelected(String[] names, int[] flags, Object expected) {
+        info.requestedPermissions = names;
+        info.requestedPermissionsFlags = flags;
+        refresh(ui.activity, ui.screen, ui.entry);
+        if (!java.util.Objects.equals(ui.screen.media.summary, expected)
+                || ui.screen.media.visible != (expected != null)) throw new AssertionError(cases);
+        cases++;
+    }
+
+    void run() {
+        int g = REQUESTED_PERMISSION_GRANTED, i = REQUESTED_PERMISSION_IMPLICIT;
+        for (String visual : new String[]{READ_MEDIA_IMAGES, READ_MEDIA_VIDEO}) {
+            for (int read : new int[]{0, g}) {
+                for (int selected : new int[]{0, g, i, i | g}) {
+                    for (int location : new int[]{-1, 0, g}) check(visual, read, selected, location);
+                }
+            }
+        }
+        String[] names = {READ_MEDIA_IMAGES, ACCESS_MEDIA_LOCATION};
+        checkWithoutSelected(names, new int[]{g, g}, ui.activity.getString(
+                R.string.tiro_owner_media_location, ui.activity.getString(R.string.tiro_owner_check_media)));
+        checkWithoutSelected(names, new int[]{g, 0}, R.string.tiro_owner_check_media);
+        checkWithoutSelected(new String[]{ACCESS_MEDIA_LOCATION}, new int[]{g}, null);
+        // The same view must clear its warning on revocation or malformed state.
+        check(READ_MEDIA_IMAGES, 0, i | g, 0);
+        check(READ_MEDIA_IMAGES, 0, i, 0);
+        check(READ_MEDIA_IMAGES, g, 0, g);
+        info.requestedPermissions = new String[]{READ_MEDIA_IMAGES, ACCESS_MEDIA_LOCATION,
+                ACCESS_MEDIA_LOCATION, READ_MEDIA_VISUAL_USER_SELECTED};
+        refresh(ui.activity, ui.screen, ui.entry);
+        if (ui.screen.media.visible || ui.screen.media.summary != null) throw new AssertionError();
+        System.out.println((cases + 1) + " location summary cases passed");
+    }
+    public static void main(String[] args) { new LocationFixture().run(); }
+}
