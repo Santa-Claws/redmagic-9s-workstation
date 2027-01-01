@@ -31,3 +31,23 @@ python3 -IB scripts/play-merge/installer-lifecycle/test.py --catalog "$PRIVATE_C
 Both passed. Three review paths end blocked even with explicit opt-in. Ten invalidations, four rejected choices, twenty evidence mutations at two stages and a changed ordinary UID were exercised. The optional signed snapshot matched seven catalog entries for the reviewed selection and rejected six inventory mutations. The file-set pin hashes sorted compact JSON triples of catalog filename, byte count and SHA-256. An installed-file verifier would need to map Android's renamed splits to authenticated entries.
 
 The model consumes synthetic evidence for one ordinary private Owner UID, exact current signer and ordered history, version, inventory, completed reconciliation, unlocked Owner and fresh verification. Its epoch is an in-memory test marker. No stage authorizes installation. The catalog check reads no APKs. Neither check validates installed bytes, monitors lifecycle events, tests a race, persists choices, proves session cancellation or establishes current release suitability. No phone testing was performed.
+
+## Android 16 package publication replay
+
+The separate [snapshot trial](../../scripts/play-merge/installer-lifecycle/snapshot.py) answers whether the [source observer](play-installer-source.md) can detect package lifecycle changes using the identity of a committed Computer. Use the frozen Lineage 23.2 root, existing offline Android lab cache and a separate private scratch directory.
+
+```sh
+mkdir -m 700 "$scratch"
+python3 -IB scripts/play-merge/installer-lifecycle/snapshot.py "$frozen" "$cache" "$scratch"
+```
+
+Six Robolectric tests passed twice. The replay compiles pinned frozen Java from `frameworks/base/services/core/java/com/android/server/`. It uses complete watched map, observer and snapshot cache implementations relocated to a fixture namespace. It extracts the package-map writes from `pm/InstallPackageHelper.java` lines 582 and 587 and `pm/RemovePackageHelper.java` lines 166–167. It exercises the registration, watcher, version counter, cache lookup, locking and rebuild logic of `pm/PackageManagerService.java` lines 634–636, 1043–1048, 1081, 1130–1141, 1169–1240, 1255–1260 and 1815–1817. The version and usage methods come from `pm/ComputerEngine.java` lines 485–503. Tests use the exact `OwnerInstallReview.same` comparison with fixed policy and an immutable synthetic package tuple.
+
+* Install, replacement, removal and uninstall followed by reinstall with the same name, UID, version and signer produced distinct publications. Even putting the identical object back invalidated the prior view. The test never needed to observe the intermediate absence.
+* A new Computer with an equal version failed comparison. An unrelated package write invalidated the global publication too. The real adapter must tolerate conservative retries and keep caller, file, visibility and [AppOps freshness](play-installer-revocation.md) checks separate.
+* A lock holder requesting the ordinary live variant received a live view. The fixture adapter refused review while holding the package lock. Outside it the fixture calls the committed variant used by the platform's snapshot API. The boolean overload is deprecated and reserved for that API. No new production caller was added.
+* A reader waiting for the writer's package lock rebuilt using the latest pending version after two writes. A temporary negative control omitting the final version read inside that lock failed this test. Removing service watcher registration failed five tests.
+
+**A comparison can still match the last publication while another thread writes.** A test-only observer paused dispatch after the map entry disappeared and before the service watcher incremented the pending version. Another thread obtained the previous cached Computer and the review matched. After dispatch completed the review failed. The pause isolates this ordering at the map boundary. Actual install and removal paths also update Settings and other watched state that may invalidate earlier. This test cannot establish a live installer race.
+
+The fixture substitutes service initialization, immutable package values, a package-only snapshot, the live view and fixed policy. It excludes package parsing, per-user Settings-only updates, archive or clear-data handling, session execution, Binder, real callers and actual grants. A final observation cannot reserve future eligibility. Keep the review advisory and retain independent lifecycle cancellation and user confirmation requirements.

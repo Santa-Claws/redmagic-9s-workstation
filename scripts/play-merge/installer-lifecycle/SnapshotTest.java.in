@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: Apache-2.0
+package fixture.pm;
+
+import static org.junit.Assert.*;
+
+import android.annotation.NonNull;
+import android.annotation.Nullable;
+import android.os.SystemClock;
+import android.util.Log;
+import com.android.internal.annotations.GuardedBy;
+import fixture.utils.*;
+import java.lang.ref.WeakReference;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.LooperMode;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+@LooperMode(LooperMode.Mode.PAUSED)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+public class SnapshotTest {
+    record AndroidPackage(String getPackageName, int uid, int version, String signer) {}
+    interface Computer {
+        int getVersion();
+        Computer use();
+        int getUsed();
+        WatchedArrayMap<String, AndroidPackage> getPackageStates();
+    }
+
+    static class PackageManagerService {
+        final Object mLock = new Object();
+        static final boolean TRACE_SNAPSHOTS = false;
+        static final String TAG = "Fixture";
+        interface SnapshotStatistics { void rebuild(long now, long done, int hits, int size); }
+        final SnapshotStatistics mSnapshotStatistics = null;
+        final Computer mLiveComputer = new ComputerEngine(null, -1);
+        /* PackageManagerService:634-636 */
+        /* PackageManagerService:1043-1048 */
+        /* PackageManagerService:1130-1141 */
+        /* PackageManagerService:1169-1240 */
+        /* PackageManagerService:1255-1260 */
+
+        final class Snapshot {
+            static final int SNAPPED = 0;
+            final WatchedArrayMap<String, AndroidPackage> packages;
+            Snapshot(int type) {
+                assertEquals(SNAPPED, type);
+                assertTrue(Thread.holdsLock(mLock));
+                /* PackageManagerService:1081-1081 */
+            }
+        }
+        final class ComputerEngine implements Computer {
+            final Snapshot data;
+            final int mVersion;
+            int mUsed;
+            ComputerEngine(Snapshot data, int version) {
+                this.data = data;
+                mVersion = version;
+            }
+            public WatchedArrayMap<String, AndroidPackage> getPackageStates() {
+                return data == null ? mPackages : data.packages;
+            }
+            /* ComputerEngine:485-503 */
+        }
+
+        Runnable beforeInvalidation = () -> {};
+        PackageManagerService() {
+            // Test-only pause between dispatch to the cache and the service watcher.
+            mPackages.registerObserver(new Watcher() {
+                @Override public void onChange(Watchable what) { beforeInvalidation.run(); }
+            });
+            /* PackageManagerService:1815-1817 */
+        }
+    }
+
+    static class OwnerInstallReview {
+        /* OwnerInstallReview:30-47 */
+        OwnerInstallReview(State source) {
+            var view = source.snapshot();
+            publication = new WeakReference<>(view);
+            version = view.getVersion();
+            policy = source.policy();
+        }
+        /* OwnerInstallReview:82-86 */
+    }
+
+    static final String NAME = "fixture.source";
+    static final int UID = 10234;
+    static final AndroidPackage ORIGINAL = new AndroidPackage(NAME, UID, 1, "fixture");
+    PackageManagerService mPm;
+    final OwnerInstallReview.State source = new OwnerInstallReview.State() {
+        final OwnerInstallReview.Policy fixed =
+                new OwnerInstallReview.Policy(UID, true, true, true, true, true, false, false);
+        public OwnerInstallReview.Policy policy() { return fixed; }
+        public Computer snapshot() {
+            if (Thread.holdsLock(mPm.mLock)) return null;
+            return mPm.snapshotComputer(false);
+        }
+    };
+
+    @Before public void reset() {
+        PackageManagerService.sSnapshot.set(null);
+        PackageManagerService.sSnapshotPendingVersion.set(1);
+        mPm = new PackageManagerService();
+    }
+
+    void install(AndroidPackage pkg) {
+        /* InstallPackageHelper:582-582 */
+            /* InstallPackageHelper:587-587 */
+        }
+    }
+    AndroidPackage remove(String packageName) {
+        /* RemovePackageHelper:166-167 */
+            return removedPackage;
+        }
+    }
+    @Test public void installReplaceRemove() {
+        Computer empty = source.snapshot();
+        install(ORIGINAL);
+        Computer installed = source.snapshot();
+        assertNotSame(empty, installed);
+        assertTrue(empty.getPackageStates().isEmpty());
+        assertSame(ORIGINAL, installed.getPackageStates().get(NAME));
+        var review = new OwnerInstallReview(source);
+        assertTrue(review.same(source, installed));
+        var replacement = new AndroidPackage(NAME, UID, 2, "fixture");
+        install(replacement);
+        Computer updated = source.snapshot();
+        assertSame(replacement, updated.getPackageStates().get(NAME));
+        assertSame(ORIGINAL, installed.getPackageStates().get(NAME));
+        assertFalse(review.same(source, installed));
+        assertFalse(review.same(source, updated));
+        var second = new OwnerInstallReview(source);
+        assertSame(replacement, remove(NAME));
+        assertTrue(source.snapshot().getPackageStates().isEmpty());
+        assertFalse(second.same(source, updated));
+    }
+
+    @Test public void equalTupleWithoutIntermediateRead() {
+        install(ORIGINAL);
+        Computer old = source.snapshot();
+        var review = new OwnerInstallReview(source);
+        assertSame(ORIGINAL, remove(NAME));
+        install(new AndroidPackage(NAME, UID, 1, "fixture"));
+        assertFalse(review.same(source, old));
+        Computer reinstalled = source.snapshot();
+        assertEquals(old.getPackageStates().get(NAME), reinstalled.getPackageStates().get(NAME));
+        assertNotSame(old, reinstalled);
+        assertFalse(review.same(source, reinstalled));
+        var second = new OwnerInstallReview(source);
+        install(reinstalled.getPackageStates().get(NAME));
+        assertFalse(second.same(source, reinstalled)); // Even putting the identical object fires.
+    }
+
+    @Test public void globalScopeAndUnchangedVersion() {
+        install(ORIGINAL);
+        Computer old = source.snapshot();
+        var review = new OwnerInstallReview(source);
+        assertSame(old, source.snapshot());
+        install(new AndroidPackage("fixture.other", UID + 1, 1, "other"));
+        assertFalse(review.same(source, old));
+        Computer current = source.snapshot();
+        var second = new OwnerInstallReview(source);
+        // Distinct publication with equal version (synthetic control).
+        Computer duplicate;
+        synchronized (mPm.mLock) {
+            duplicate = mPm.rebuildSnapshot(current, current.getVersion());
+        }
+        assertEquals(current.getVersion(), duplicate.getVersion());
+        assertFalse(second.same(source, duplicate));
+        assertTrue(second.same(source, current));
+    }
+
+    @Test public void lockedCallerCannotReview() {
+        install(ORIGINAL);
+        Computer old = source.snapshot();
+        var review = new OwnerInstallReview(source);
+        synchronized (mPm.mLock) {
+            assertSame(mPm.mLiveComputer, mPm.snapshotComputer(true));
+            assertSame(old, mPm.snapshotComputer(false));
+            assertFalse(review.same(source, old));
+        }
+    }
+
+    @Test public void rebuildWaitsThroughSecondMutation() throws Exception {
+        install(ORIGINAL);
+        Computer old = source.snapshot();
+        var review = new OwnerInstallReview(source);
+        var read = new FutureTask<>(source::snapshot);
+        var reader = new Thread(read);
+        int version;
+        synchronized (mPm.mLock) {
+            assertSame(ORIGINAL, remove(NAME));
+            int removed = PackageManagerService.sSnapshotPendingVersion.get();
+            assertNotEquals(old.getVersion(), removed);
+            reader.start();
+            // Observe the reader holding the rebuild lock and waiting on the package lock.
+            long start = System.nanoTime();
+            while (reader.getState() != Thread.State.BLOCKED ||
+                    !inSnapshot(reader.getStackTrace())) {
+                assertFalse(read.isDone());
+                assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5));
+                Thread.sleep(1);
+            }
+            install(ORIGINAL);
+            version = PackageManagerService.sSnapshotPendingVersion.get();
+            assertNotEquals(removed, version);
+        }
+        Computer after = read.get(5, TimeUnit.SECONDS);
+        assertSame(ORIGINAL, after.getPackageStates().get(NAME));
+        assertEquals(version, after.getVersion());
+        assertNotSame(old, after);
+        assertSame(after, source.snapshot());
+        assertFalse(review.same(source, old));
+    }
+
+    private static boolean inSnapshot(StackTraceElement[] stack) {
+        return stack.length > 0 && stack[0].getClassName().equals(PackageManagerService.class.getName())
+                && stack[0].getMethodName().equals("snapshotComputer");
+    }
+
+    @Test public void mutationBeforeWatcher() throws Exception {
+        install(ORIGINAL);
+        Computer old = source.snapshot();
+        var review = new OwnerInstallReview(source);
+        var pending = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        mPm.beforeInvalidation = () -> {
+            assertTrue(Thread.holdsLock(mPm.mLock));
+            assertFalse(mPm.mPackages.containsKey(NAME));
+            pending.countDown();
+            try {
+                assertTrue(release.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException ex) {
+                throw new AssertionError(ex);
+            }
+        };
+        var task = new FutureTask<>(() -> remove(NAME));
+        new Thread(task).start();
+        try {
+            assertTrue(pending.await(5, TimeUnit.SECONDS));
+            // An old committed publication can still match while another thread writes.
+            assertSame(old, source.snapshot());
+            assertTrue(review.same(source, old));
+        } finally {
+            release.countDown();
+            assertSame(ORIGINAL, task.get(6, TimeUnit.SECONDS));
+        }
+        assertFalse(review.same(source, old));
+        assertNull(source.snapshot().getPackageStates().get(NAME));
+    }
+}
