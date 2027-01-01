@@ -1,0 +1,121 @@
+"""Offline checks. No installed applications or runtime grants are inspected."""
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+root = Path(sys.argv[1]).resolve()
+here = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("owner_stage", here / "stage.py")
+stage = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(stage)
+
+
+def require(condition, label):
+    if not condition:
+        raise ValueError(label)
+
+
+def check_api():
+    pc = root / "packages/modules/Permission/PermissionController"
+    pkg = pc / "src/com/android/permissioncontroller/permission"
+    action = "android.intent.action.MANAGE_APP_PERMISSION"
+    key = "{http://schemas.android.com/apk/res/android}name"
+    require(any(n.get(key) == action for n in ET.parse(pc / "AndroidManifest.xml").iter("action")),
+            "PermissionController manifest")
+    ui = (pkg / "ui/ManagePermissionsActivity.java").read_text()
+    section = ui.split("case Intent.ACTION_MANAGE_APP_PERMISSION: {", 1)[1].split(
+        "case Intent.ACTION_MANAGE_APP_PERMISSIONS:", 1)[0]
+    for token in ("Intent.EXTRA_PACKAGE_NAME", "Intent.EXTRA_PERMISSION_GROUP_NAME",
+                  "Intent.EXTRA_USER", "AppPermissionFragmentCompat.createArgs"):
+        require(token in section, token)
+    source = (pkg / "utils/PermissionMapping.kt").read_text()
+    for name, group in [("READ_CONTACTS", "CONTACTS"), ("WRITE_CONTACTS", "CONTACTS"),
+                        ("READ_MEDIA_IMAGES", "READ_MEDIA_VISUAL"),
+                        ("READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL"),
+                        ("READ_MEDIA_VISUAL_USER_SELECTED", "READ_MEDIA_VISUAL")]:
+        require(f"Manifest.permission.{name}] = Manifest.permission_group.{group}" in
+                " ".join(source.split()), name)
+
+
+def compile_client(tmp, output):
+    sdk = root / "prebuilts/sdk"
+    android = sdk / "36/system/android.jar"
+    pref = sdk / ("current/androidx/m2repository/androidx/preference/preference/"
+                  "1.3.0-alpha01/preference-1.3.0-alpha01.aar")
+    import hashlib
+    for file, pin in [(android, "925a995836cdf386ef9a971c1c67b5d491a77bae9b0ae485773a898a03211e48"),
+                      (pref, "72881d00299ebabd4243a1fc2b0dabd9ba08186eb4c5e098b7b33c108336f533")]:
+        require(hashlib.sha256(file.read_bytes()).hexdigest() == pin, file.name)
+    jar = tmp / "preference.jar"
+    with zipfile.ZipFile(pref) as archive:
+        jar.write_bytes(archive.read("classes.jar"))
+    names = {n.attrib["name"] for n in ET.parse(output / stage.STRINGS).iter("string")}
+    r = tmp / "R.java"
+    r.write_text("package com.android.settings; public final class R { public static class string {"
+                 + "".join(f"public static int {n};" for n in sorted(names)) + "}}")
+    classes = tmp / "classes"
+    base = output / stage.BASE
+    subprocess.run(["javac", "-proc:none", "--release", "17", "-classpath",
+                    os.pathsep.join(map(str, [android, jar])), "-d", classes, r,
+                    base / "OwnerPrivacy.java", base / "OwnerGrantSummary.java",
+                    here / "HostTest.java"], check=True)
+    subprocess.run(["java", "-cp", classes, "com.android.settings.applications.appinfo.HostTest"],
+                   check=True)
+
+
+def callback_test(tmp, fragment, controller):
+    def section(source, start, end):
+        require(source.count(start) == 1, "unique callback source")
+        offset = source.index(start)
+        return source[offset:source.index(end, offset) + len(end)]
+
+    refresh = section(fragment, "    void refreshOwnerPrivacyForUid(", "\n    }")
+    callback = section(controller, "            uid -> {", "\n            };")
+    fixture = (here / "UpdateFixture.java.in").read_text()
+    dest = tmp / "UpdateFixture.java"
+    dest.write_text(fixture.replace("@@CALLBACK@@", callback).replace("@@REFRESH@@", refresh))
+    subprocess.run(["javac", "-proc:none", "--release", "17", "-d", tmp, dest],
+                   check=True, timeout=30)
+    subprocess.run(["java", "-cp", tmp, "UpdateFixture"], check=True, timeout=15)
+
+
+def run(tmp):
+    settings = root / "packages/apps/Settings"
+    out = tmp / "overlay"
+    stage.stage(settings, out)
+    fragment = (out / stage.FRAGMENT).read_text()
+    controller = (out / stage.CONTROLLER).read_text()
+    require(fragment.count("OwnerPrivacy.refresh(") == 2, "entry and change hooks")
+    require(controller.count("mParent.refreshOwnerPrivacyForUid(uid)") == 1
+            and controller.count("updateState(mPreference);") == 1
+            and controller.count("addOnPermissionsChangeListener(") == 1
+            and controller.count("removeOnPermissionsChangeListener(") == 1, "one listener")
+    manager = root / "frameworks/base/core/java/android/permission/PermissionManager.java"
+    require("new OnPermissionsChangeListenerDelegate(listener, Looper.getMainLooper());"
+            in manager.read_text(), "permission change dispatch")
+    callback_test(tmp, fragment, controller)
+    selected = ET.parse(out / stage.STRINGS).find("string[@name='tiro_owner_selected']")
+    require(selected is not None and selected.text == "Selected media permission granted",
+            "do not promise that the platform offers reselection")
+    layout = ET.parse(out / stage.LAYOUT)
+    keys = [n.get("{http://schemas.android.com/apk/res/android}key") for n in layout.getroot()]
+    offset = keys.index("permission_settings") + 1
+    require(keys[offset:offset+2] == ["tiro_owner_contacts", "tiro_owner_media"], "row order")
+    try:
+        stage.stage(out, tmp / "repeated")
+    except ValueError:
+        pass
+    else:
+        raise ValueError("Should fail with already-patched inputs")
+    compile_client(tmp, out)
+    check_api()
+    print("Frozen Settings overlay and PermissionController source checks passed")
+
+
+with tempfile.TemporaryDirectory() as temp:
+    run(Path(temp))

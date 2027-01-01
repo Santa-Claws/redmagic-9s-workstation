@@ -1,0 +1,70 @@
+package com.android.settings.applications.appinfo;
+
+import static android.Manifest.permission.READ_CONTACTS;
+import static android.Manifest.permission.READ_MEDIA_IMAGES;
+import static android.Manifest.permission.READ_MEDIA_VIDEO;
+import static android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED;
+import static android.Manifest.permission.WRITE_CONTACTS;
+import static android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED;
+
+import android.content.pm.ApplicationInfo;
+import android.os.Process;
+
+import java.util.HashSet;
+
+/** Runtime grant flags only. No claim about AppOps, accessible rows or selection size. */
+final class OwnerGrantSummary {
+    enum State { HIDDEN, DENIED, READ, WRITE, BOTH, SELECTED, CHECK_MEDIA }
+
+    final State contacts;
+    final State media;
+
+    private OwnerGrantSummary(State contacts, State media) {
+        this.contacts = contacts;
+        this.media = media;
+    }
+
+    static final OwnerGrantSummary NONE = new OwnerGrantSummary(State.HIDDEN, State.HIDDEN);
+
+    static boolean eligible(int uid, int flags, boolean instant, boolean declaresSharedUid,
+            String packageName, String[] uidPackages) {
+        int mask = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+                | ApplicationInfo.FLAG_INSTALLED;
+        return uid >= Process.FIRST_APPLICATION_UID && uid <= Process.LAST_APPLICATION_UID
+                && (flags & mask) == ApplicationInfo.FLAG_INSTALLED && !instant && !declaresSharedUid
+                && packageName != null && !packageName.isEmpty()
+                && uidPackages != null && uidPackages.length == 1 && packageName.equals(uidPackages[0]);
+    }
+
+    static OwnerGrantSummary from(int target, String[] names, int[] flags) {
+        if (target < 33 || names == null || flags == null || names.length != flags.length) {
+            return NONE;
+        }
+        HashSet<String> requested = new HashSet<>();
+        HashSet<String> granted = new HashSet<>();
+        for (int i = 0; i < names.length; i++) {
+            if (names[i] == null || !requested.add(names[i])) return NONE;
+            if ((flags[i] & REQUESTED_PERMISSION_GRANTED) != 0) granted.add(names[i]);
+        }
+
+        State contacts = State.HIDDEN;
+        if (requested.contains(READ_CONTACTS) || requested.contains(WRITE_CONTACTS)) {
+            boolean read = granted.contains(READ_CONTACTS);
+            boolean write = granted.contains(WRITE_CONTACTS);
+            contacts = read ? (write ? State.BOTH : State.READ)
+                    : (write ? State.WRITE : State.DENIED);
+        }
+        State media = State.HIDDEN;
+        if (requested.contains(READ_MEDIA_IMAGES) || requested.contains(READ_MEDIA_VIDEO)) {
+            if (granted.contains(READ_MEDIA_IMAGES) || granted.contains(READ_MEDIA_VIDEO)) {
+                // Compatibility mode can make apparent broad grants temporary or partial.
+                media = State.CHECK_MEDIA;
+            } else if (granted.contains(READ_MEDIA_VISUAL_USER_SELECTED)) {
+                media = State.SELECTED;
+            } else {
+                media = State.DENIED;
+            }
+        }
+        return new OwnerGrantSummary(contacts, media);
+    }
+}

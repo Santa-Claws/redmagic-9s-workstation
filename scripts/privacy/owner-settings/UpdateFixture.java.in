@@ -1,0 +1,70 @@
+// Exercise the injected method and listener with synthetic lifecycle + UID changes.
+import java.util.function.IntConsumer;
+
+final class UpdateFixture {
+    static final class Info {
+        int uid = 10017;
+    }
+    static final class Entry {
+        Info info = new Info();
+    }
+    static final class OwnerPrivacy {
+        static int refreshes;
+        static void refresh(UpdateFixture activity, Object screen, Info info) {
+            if (activity == null || screen == null || info.uid != 10017) throw new AssertionError();
+            ++refreshes;
+        }
+    }
+    Entry mAppEntry = new Entry();
+    UpdateFixture mParent = this;
+    final Object mPreference = new Object();
+    Object view = new Object();
+    boolean resumed = true;
+    int updates;
+
+    boolean isResumed() { return resumed; }
+    Object getView() { return view; }
+    Object getPreferenceScreen() { return view; }
+    UpdateFixture getActivity() { return this; }
+    void updateState(Object original) {
+        if (original != mPreference) throw new AssertionError();
+        ++updates;
+    }
+    final IntConsumer listener =
+@@CALLBACK@@
+
+@@REFRESH@@
+
+    void check(int uid, boolean expected) {
+        int total = updates, before = OwnerPrivacy.refreshes;
+        listener.accept(uid);
+        if (updates != total + 1 || OwnerPrivacy.refreshes != before + (expected ? 1 : 0)) {
+            throw new AssertionError("listener result " + updates);
+        }
+    }
+
+    void run() {
+        check(10017, true);
+        check(10018, false);
+        check(110017, false);
+        resumed = false;
+        check(10017, false);
+        resumed = true;
+        view = null;
+        check(10017, false);
+        view = new Object();
+        mAppEntry = null;
+        check(10017, false);
+        mAppEntry = new Entry();
+        mAppEntry.info = null;
+        check(10017, false);
+        mParent = null;
+        check(10017, false);
+        mParent = this;
+        mAppEntry = new Entry();
+        check(10017, true);
+        System.out.println(updates + " permission callback cases passed");
+    }
+
+    public static void main(String[] args) { new UpdateFixture().run(); }
+}

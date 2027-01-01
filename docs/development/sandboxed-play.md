@@ -12,6 +12,8 @@ Android gives apps separate UIDs and private data by default. In Owner, apps can
 
 ## Instagram first
 
+The [App info shortcuts](owner-settings.md) for contact and visual media grants passed host checks in a combined Settings APK. Device testing with [code-free fixtures](owner-trial.md) remains pending. These rows do not implement provider-level scopes.
+
 | Area | Initial policy | Usability test |
 |---|---|---|
 | Contacts | Deny contacts and leave in-app contact uploading off | Login, search and DMs without address book access |

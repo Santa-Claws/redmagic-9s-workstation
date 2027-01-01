@@ -1,5 +1,7 @@
 # Instagram permission review in Owner
 
+The [optional Owner App info overlay](../../docs/development/owner-settings.md) adds per-app shortcuts for contacts and visual media with a [code-free test matrix](../../docs/development/owner-trial.md). It uses the Android permission controls already on the phone.
+
 Long-press Instagram → App info → Permissions for the fastest phone-only review. The optional ADB helper reports selected runtime grants and can open the same [Android Settings screen](https://developer.android.com/reference/android/provider/Settings#ACTION_APPLICATION_DETAILS_SETTINGS). It never launches Instagram, requests root, changes permissions or installs a service.
 
 From the repository root, select the RedMagic transport from `adb devices -l` and substitute its numeric ID for `ID`. Keep the device list private. Transport IDs change on reconnect.
