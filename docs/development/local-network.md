@@ -1,5 +1,7 @@
 # Local network restrictions on the frozen Android 16 branch
 
+The [DNS cleanup experiment](local-network-fix.md) retires old resolver exceptions in host tests. The stale UID case remains open and the device has no new LAN switch.
+
 **Status — experimental source replay. Phone enforcement remains untested.** Leave the per-app LAN control unavailable on this branch. An ordinary Owner app cannot set the compatibility override. Denying Nearby devices alone gives no assurance of LAN isolation for Instagram. Keep full network blocking and VPN routing separate from this decision.
 
 ## Reproduce offline

@@ -1,0 +1,109 @@
+    static class NetworkAgentInfo {
+        LinkProperties linkProperties;
+        boolean created = true, destroyed;
+        boolean isCreated() { return created; }
+        boolean isDestroyed() { return destroyed; }
+    }
+    final List<NetworkAgentInfo> mNetworkAgentInfos = new ArrayList<>();
+    final NetworkAgentInfo primary = new NetworkAgentInfo();
+
+    void updateLocalNetworkAddresses(LinkProperties next, LinkProperties old) {
+        updateLocalNetworkAddresses(next, old, primary);
+        primary.linkProperties = next;
+    }
+
+    void exact(String iface, String dns, boolean expected) {
+        for (int[] pair : new int[][]{{6,53},{17,53},{6,853}}) {
+            Key k = new Key(192,iface,ip(dns),pair[0],pair[1]);
+            check(expected ? Boolean.TRUE.equals(mBpfNetMaps.rules.get(k))
+                           : !mBpfNetMaps.rules.containsKey(k), "exact DNS exception");
+        }
+    }
+
+    void turnover() {
+        // A false result for the sandbox UID must never clear its parent's restriction.
+        check(mDeps.shouldEnforceLocalNetRestrictions(10123), "app opted in");
+        check(!mDeps.shouldEnforceLocalNetRestrictions(20123), "sandbox has no opt-in");
+        setLocalNetworkPermissions(20123, null);
+        check(mBpfNetMaps.blocked.contains(20123), "sandbox remains blocked");
+        mNetworkAgentInfos.add(primary);
+        String a = "192.168.1.1", b = "192.168.1.2", c = "192.168.1.3";
+        var wifi = link("wifi","192.168.1.5",24,a);
+        var other = link("other","192.168.1.8",24,a);
+        var stacked = new LinkProperties("wifi", wifi.getLinkAddresses(),
+                List.of(ip(a),ip(c)), List.of(other));
+        var changed = new LinkProperties("wifi", wifi.getLinkAddresses(),
+                List.of(ip(b),ip(c)), List.of(other));
+        BpfNetMaps.supported = false;
+        updateLocalNetworkAddresses(stacked,null);
+        updateLocalNetworkAddresses(changed,stacked);
+        check(mBpfNetMaps.rules.isEmpty(),"unsupported release");
+        BpfNetMaps.supported = true;
+        updateLocalNetworkAddresses(stacked,null);
+        mBpfNetMaps.deletes.clear();
+        updateLocalNetworkAddresses(changed,stacked);
+        exact("wifi",a,false);
+        exact("wifi",b,true);
+        exact("wifi",c,true);
+        exact("other",a,true);
+        check(mBpfNetMaps.deletes.size() == 3,"no retained key removed");
+        test(true,"wifi",a,6,853);
+        test(true,"wifi",a,6,53);
+        test(true,"wifi",a,17,53);
+        test(true,"wifi",b,17,853);
+        test(true,"wifi",b,6,443);
+        mBpfNetMaps.deletes.clear();
+        updateLocalNetworkAddresses(changed,changed);
+        check(mBpfNetMaps.deletes.isEmpty(),"idempotent");
+        var bare = link("wifi","192.168.1.5",24,null);
+        updateLocalNetworkAddresses(bare,changed);
+        exact("wifi",b,false);
+        exact("wifi",c,false);
+        exact("other",a,false);
+        test(true,"wifi",b,6,53);
+        updateLocalNetworkAddresses(null,bare);
+        check(mBpfNetMaps.rules.isEmpty(),"no residue after stacked turnover");
+
+        var narrow = link("v6","fd00::9",80,"fd00::1");
+        var wide = link("v6","fd00::9",64,"fd00::1");
+        updateLocalNetworkAddresses(narrow,null);
+        mBpfNetMaps.deletes.clear();
+        updateLocalNetworkAddresses(wide,narrow);
+        exact("v6","fd00::1",true);
+        check(mBpfNetMaps.deletes.stream().noneMatch(k -> k.bits == 192),
+                "covering prefix changed without withdrawing DNS");
+        var v6 = link("v6","fd00::9",64,"fd00::2");
+        updateLocalNetworkAddresses(v6,wide);
+        exact("v6","fd00::1",false);
+        exact("v6","fd00::2",true);
+        var external = link("v6","fd01::9",64,"fd00::2");
+        updateLocalNetworkAddresses(external,v6);
+        exact("v6","fd00::2",false);
+        updateLocalNetworkAddresses(null,external);
+        check(mBpfNetMaps.rules.isEmpty(),"no residue after v6");
+
+        var peer = new NetworkAgentInfo();
+        mNetworkAgentInfos.add(peer);
+        var next = link("wifi","192.168.1.5",24,b);
+        updateLocalNetworkAddresses(wifi,null);
+        peer.linkProperties = wifi;
+        updateLocalNetworkAddresses(next,wifi);
+        exact("wifi",a,true);
+        exact("wifi",b,true);
+        updateLocalNetworkAddresses(next,wifi,peer);
+        peer.linkProperties = next;
+        exact("wifi",a,false);
+        exact("wifi",b,true);
+        peer.destroyed = true;
+        updateLocalNetworkAddresses(wifi,next);
+        exact("wifi",b,false);
+        peer.linkProperties = wifi;
+        peer.destroyed = false;
+        peer.created = false;
+        updateLocalNetworkAddresses(null,wifi);
+        check(mBpfNetMaps.rules.isEmpty(),"inactive peer left no residue");
+        updateLocalNetworkAddresses(bare,null);
+        test(true,"wifi",a,17,53);
+        updateLocalNetworkAddresses(null,bare);
+        check(mBpfNetMaps.rules.isEmpty(),"reuse with no server");
+    }

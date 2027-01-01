@@ -1,0 +1,62 @@
+    // Local DNS exceptions have exact keys independent of their covering prefixes.
+    // Mirror the two add paths, including the parent DNS list for multicast/broadcast.
+    private static void collectLocalDns(final Map<String, Set<InetAddress>> byInterface,
+            @Nullable final LinkProperties lp) {
+        if (lp == null) return;
+        for (String iface : lp.getAllInterfaceNames()) {
+            collectMatchingDns(byInterface, iface, MULTICAST_AND_BROADCAST_PREFIXES, lp);
+        }
+        final List<LinkProperties> links = new ArrayList<>();
+        links.add(lp);
+        links.addAll(lp.getStackedLinks());
+        for (LinkProperties link : links) {
+            for (LinkAddress address : link.getLinkAddresses()) {
+                collectMatchingDns(byInterface, link.getInterfaceName(),
+                        getLocalNetworkPrefixesForAddress(address.getAddress(),
+                                address.getPrefixLength()), link);
+            }
+        }
+    }
+
+    private static void collectMatchingDns(final Map<String, Set<InetAddress>> byInterface,
+            @Nullable final String iface, final List<IpPrefix> prefixes, final LinkProperties lp) {
+        if (iface == null) return;
+        for (InetAddress dns : lp.getDnsServers()) {
+            for (IpPrefix prefix : prefixes) {
+                if (prefix.contains(dns)) {
+                    byInterface.computeIfAbsent(iface, ignored -> new HashSet<>()).add(dns);
+                    break;
+                }
+            }
+        }
+    }
+
+    private void removeObsoleteLocalDns(final NetworkAgentInfo changed,
+            @Nullable final LinkProperties oldLp, @Nullable final LinkProperties newLp) {
+        if (!BpfNetMaps.isAtLeast25Q2()) return;
+        if (oldLp == null || oldLp.equals(newLp)) return;
+        final Map<String, Set<InetAddress>> previous = new ArrayMap<>();
+        collectLocalDns(previous, oldLp);
+        if (previous.isEmpty()) return;
+
+        final Map<String, Set<InetAddress>> retained = new ArrayMap<>();
+        collectLocalDns(retained, newLp);
+        for (NetworkAgentInfo other : mNetworkAgentInfos) {
+            if (other != changed && other.isCreated() && !other.isDestroyed()) {
+                collectLocalDns(retained, other.linkProperties);
+            }
+        }
+
+        for (Map.Entry<String, Set<InetAddress>> entry : previous.entrySet()) {
+            final String iface = entry.getKey();
+            entry.getValue().removeAll(retained.getOrDefault(iface, Collections.emptySet()));
+            for (InetAddress dnsServer : entry.getValue()) {
+                mBpfNetMaps.removeLocalNetAccess(32 + 128 + 16 + 16, iface, dnsServer,
+                        IPPROTO_UDP, 53);
+                mBpfNetMaps.removeLocalNetAccess(32 + 128 + 16 + 16, iface, dnsServer,
+                        IPPROTO_TCP, 53);
+                mBpfNetMaps.removeLocalNetAccess(32 + 128 + 16 + 16, iface, dnsServer,
+                        IPPROTO_TCP, 853);  // DNS over TLS
+            }
+        }
+    }
