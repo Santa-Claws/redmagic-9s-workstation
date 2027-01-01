@@ -1,0 +1,141 @@
+package trial;
+
+import java.util.*;
+import trial.Replay.PackageManager.NameNotFoundException;
+
+// Only @...@ tokens are filled from pinned sources. All surrounding Android objects are doubles.
+public class Replay {
+    @interface NonNull {}
+    interface PackageId {
+        @IDS@
+    }
+    static final String CORE = PackageId.GMS_CORE_NAME, GSF = PackageId.GSF_NAME, TAG = "trial";
+    static class Log { static void d(String t, String msg, Throwable ex) {} }
+    static class PackageInfo { String sharedUserId = "com.google.uid.shared"; int sharedUserLabel; }
+    static class PackageManager {
+        @MIGRATION@
+        static class NameNotFoundException extends Exception {}
+        boolean visible, lostCore;
+        PackageInfo core;
+        int lookups;
+        void getApplicationInfo(String name, int flags) throws NameNotFoundException {
+            assert name.equals(GSF) && flags == 0;
+            lookups++;
+            if (!visible) throw new NameNotFoundException();
+        }
+        PackageInfo getPackageInfo(String name, int flags) throws NameNotFoundException {
+            assert name.equals(CORE) && flags == 0;
+            if (lostCore) throw new NameNotFoundException();
+            return core;
+        }
+    }
+    static class Context {
+        final int mUser = 0;
+        final PackageManager pm = new PackageManager();
+        PackageManager getPackageManager() { return pm; }
+        Context createPackageContextAsUser(String name, int flags, int user) throws NameNotFoundException {
+            assert user == 0 && name.equals(GSF) && flags == 0;
+            if (!pm.visible) throw new NameNotFoundException();
+            return new Context();
+        }
+        @CREATE@
+    }
+    static class GmsCompat {
+        static boolean isGmsCompatEnabled;
+        static int curPackageId;
+        static Context appContext;
+        @START@
+        @ENABLED@
+        @IS_CORE@
+        @APP@
+    }
+    static class GmcPackageManager {
+        @HELPER@
+    }
+    static class Build { static class VERSION { static int RESOURCES_SDK_INT; } }
+    static class R { static class styleable { static final int AndroidManifest_sharedUserMaxSdkVersion = 1; } }
+    static int anInteger(int def, int field, int sa) { return sa; }
+    record Parsed(boolean isLeavingSharedUser) {}
+    record Setting(boolean hasSharedUser) {}
+    static PackageInfo install(int sdk, int sa, Setting installedPkgSetting) {
+        Build.VERSION.RESOURCES_SDK_INT = sdk;
+        @PARSE@
+        Parsed parsedPackage = new Parsed(leaving);
+        @IGNORE@
+        // Model only a successful install with Core's non-null manifest sharedUserId.
+        Setting pkgSetting = new Setting(!ignoreSharedUserId);
+        PackageInfo info = new PackageInfo();
+        @INFO@
+        return info;
+    }
+
+    static final int INSTALL_FAILED_CONFLICTING_PROVIDER = -13, INSTALL_FAILED_SESSION_INVALID = -116;
+    static class PackageManagerException extends Exception {
+        final int code;
+        PackageManagerException(int c, String msg) { super(msg); code = c; }
+    }
+    static void checkSession(String mPackageName) throws PackageManagerException {
+        @SESSION@
+    }
+    static class Manifest {
+        interface permission { String QUERY_ALL_PACKAGES = "android.permission.QUERY_ALL_PACKAGES"; }
+    }
+    record AndroidPackage(String getPackageName, List<ParsedProvider> getProviders,
+                          List<String> getRequestedPermissions) {}
+    @QUERY@
+    record ParsedProvider(String getAuthority, AndroidPackage getComponentName) {}
+    static class ArrayUtils { static int size(List<?> values) { return values.size(); } }
+    final Object mLock = new Object();
+    final Map<String, ParsedProvider> mProvidersByAuthority = new HashMap<>();
+    @CONFLICT@
+
+    public static void main(String[] args) throws Exception {
+        if (!Replay.class.desiredAssertionStatus()) throw new AssertionError();
+        int def = Integer.parseInt(args[0]), v36 = Integer.parseInt(args[1]);
+        PackageInfo fresh = install(36, v36, null);
+        PackageInfo old = install(36, v36, new Setting(true));
+        assert fresh.sharedUserId == null && old.sharedUserId != null;
+        assert install(36, v36, new Setting(false)).sharedUserId == null;
+        assert install(35, def, null).sharedUserId != null;
+        Context app = new Context();
+        PackageManager pm = app.pm;
+        GmsCompat.maybeEnable(app);
+        assert !GmsCompat.isGmsCore() && GmsCompat.appContext() == null;
+        assert !GmsCompat.isEnabled();
+        try { app.createPackageContext(GSF, 0); throw new AssertionError(); }
+        catch (NameNotFoundException expected) { assert pm.lookups == 0; }
+        pm.visible = true;
+        assert app.createPackageContext(GSF, 0) != app && pm.lookups == 0;
+        assert GmcPackageManager.maybeOverrideGsfPackageContext(GSF) == null;
+        GmsCompat.appContext = app;
+        GmsCompat.curPackageId = PackageId.GMS_CORE; // isolated helper only
+        assert GmcPackageManager.maybeOverrideGsfPackageContext(CORE) == null;
+        assert pm.lookups == 0;
+        for (PackageInfo pi : List.of(fresh, old)) {
+            pm.core = pi;
+            pm.visible = false; // API result for both absence and filtered visibility
+            assert GmcPackageManager.maybeOverrideGsfPackageContext(GSF) == app;
+            pm.visible = true;
+            assert GmcPackageManager.maybeOverrideGsfPackageContext(GSF) == (pi == fresh ? app : null);
+        }
+        pm.lostCore = true;
+        try { GmcPackageManager.maybeOverrideGsfPackageContext(GSF); throw new AssertionError(); }
+        catch (IllegalStateException e) { assert e.getCause() instanceof NameNotFoundException; }
+        checkSession(CORE);
+        try { checkSession(GSF); throw new AssertionError(); }
+        catch (PackageManagerException e) { assert e.code == INSTALL_FAILED_SESSION_INVALID; }
+        for (String name : List.of(args[2], args[3])) {
+            Replay r = new Replay();
+            AndroidPackage core = new AndroidPackage(CORE, List.of(new ParsedProvider(name, null)),
+                    List.of(Manifest.permission.QUERY_ALL_PACKAGES));
+            assert requestsQueryAllPackages(core);
+            r.assertProvidersNotDefined(core);
+            r.mProvidersByAuthority.put(name, new ParsedProvider(name, core));
+            r.assertProvidersNotDefined(core);
+            r.mProvidersByAuthority.put(name, new ParsedProvider(name, new AndroidPackage(GSF, List.of(), List.of())));
+            try { r.assertProvidersNotDefined(core); throw new AssertionError(); }
+            catch (PackageManagerException e) { assert e.code == INSTALL_FAILED_CONFLICTING_PROVIDER; }
+        }
+        System.out.println("PASS 4 UID, 2 disabled contexts, 7 isolated helper, 2 session, 6 authority cases");
+    }
+}

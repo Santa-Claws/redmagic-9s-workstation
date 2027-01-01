@@ -1,0 +1,270 @@
+    // Continuation of request-declaration's host Fixture. All identifiers are fictional.
+    static final String DELETE_PACKAGES = Manifest.permission.DELETE_PACKAGES;
+    static final String REQUEST_DELETE_PACKAGES = Manifest.permission.REQUEST_DELETE_PACKAGES;
+    static final int DEFAULT = 3, DENIED = 2, IGNORED = 1;
+    int checks, killRequests;
+    void check(boolean value) {
+        if (!value) throw new AssertionError("Check " + (checks + 1));
+        checks++;
+    }
+
+    boolean libraryGate(String packageName, int callingUid, int userId) {
+        /* LIBRARIES */
+        return canSeeStaticAndSdkLibraries;
+    }
+
+    // Observe callbacks only. No service calls, real operations or filesystem access.
+    void killAppForOpChange(int code, int uid) {
+        if (code != OP_REQUEST_INSTALL_PACKAGES || uid != UID) throw new AssertionError();
+        killRequests++;
+    }
+    void notifyStorage(int code, int uid, int mode, int previousMode) {
+        /* TRANSITION */
+        }
+        throw new AssertionError();
+    }
+
+    static class Policy {
+        static final int OP_NONE = -1;
+        static final String OTHER = "example.fixture.other";
+        record Info(String name) {}
+        static class AppOpsManager {
+            static int permissionToOpCode(String name) {
+                return name.equals(OTHER) ? 99 : name.equals(REQUEST) ? OP_REQUEST_INSTALL_PACKAGES : OP_NONE;
+            }
+            static int opToDefaultMode(int code) { return DEFAULT; }
+        }
+        final List<String> mAppOpPermissions = new ArrayList<>();
+        final Object mAppOpsCallback = new Object();
+        final List<Integer> uidResets = new ArrayList<>(), packageResets = new ArrayList<>();
+        Policy() {
+            for (Info appOpPermissionInfo : List.of(new Info(REQUEST), new Info(OTHER))) {
+                /* FILTER */
+                    } // stop before service listener registration
+                }
+            }
+        }
+        int unsafeCheckOpRawNoThrow(int op, int uid, String pkg) {
+            if (uid != UID || !CONTROL.equals(pkg)) throw new AssertionError();
+            return MODE_ALLOWED; // hypothetical non-default mode for a reset candidate
+        }
+        void setUidModeFromPermissionPolicy(int op, int uid, int mode, Object callback) {
+            if (uid != UID || mode != DEFAULT || callback != mAppOpsCallback) throw new AssertionError();
+            uidResets.add(op);
+        }
+        void setModeFromPermissionPolicy(int op, int uid, String name, int mode, Object callback) {
+            if (!CONTROL.equals(name) || uid != UID || mode != DEFAULT || callback != mAppOpsCallback)
+                throw new AssertionError();
+            packageResets.add(op);
+        }
+        void observe(Set<String> requestedPermissions) {
+            int uid = UID;
+            String[] packageNames = {CONTROL};
+            var appOpsManager = this;
+            var appOpsManagerInternal = this;
+            /* RESET */
+        }
+    }
+
+    // This fixture has no APK reader. Its two objects are literal in-memory strings.
+    static final List<String> CHAIN = List.of(
+        "c0b9a244235c3a8ca858d96323f6b438b59a36accc7a4dc3559ac91314968188",
+        "8d7c093e9812158355d410e4e118ef5e0ed14e0df89d37db437f0ca7b6ab8263");
+    static final Map<String,String> FILES = Map.of(
+        "", "ccea83f7cd7f1a1d92ac2fd0396a6916882a506234ab468a92d09621f6e95b87",
+        "feature", "9a7eec7b3837d7f0471ff96d2360ea7ef2fc48aaaa1601aacff86a82833fb6bb");
+    static byte[] bytes(String s) { return s.getBytes(java.nio.charset.StandardCharsets.US_ASCII); }
+    record Choice(int boot, int generation, String source) {}
+    static class Observation {
+        Choice choice; // null by default, scoped to this single publication
+        int uid = UID, boot = 1, generation = 1;
+        Set<Integer> users = Set.of(0);
+        Set<String> uidMembers = Set.of(CONTROL);
+        boolean instant, reconciled = true;
+        final PackageImpl model = (PackageImpl) PackageImpl.forTesting(CONTROL, "base");
+        final Map<String,String> artifacts = new HashMap<>(Map.of(
+            "base", "fixture-base", "extra", "fixture-split"));
+        Observation() {
+            model.setTargetSdkVersion(36).setVersionCode(1);
+            model.asSplit(new String[]{"feature"}, new String[]{"extra"}, new int[1], null);
+            signer("fixture-old", "fixture-signer");
+        }
+        void signer(String old, String current) {
+            Signature now = new Signature(bytes(current));
+            model.setSigningDetails(new SigningDetails(new Signature[]{now},
+                SigningDetails.SignatureSchemeVersion.SIGNING_BLOCK_V3, null,
+                new Signature[]{new Signature(bytes(old)),now}));
+        }
+        boolean eligible(int initialMode) throws Exception {
+            if (choice == null || boot != choice.boot || generation != choice.generation ||
+                !CONTROL.equals(choice.source) || !reconciled || initialMode != DEFAULT ||
+                !users.equals(Set.of(0)) || !uidMembers.equals(Set.of(CONTROL)) ||
+                model.getUid() != UID || instant || model.isSystem() || model.isPrivileged() ||
+                model.getSharedUserId() != null || !CONTROL.equals(model.getPackageName()) ||
+                model.getTargetSdkVersion() != 36 || model.getLongVersionCode() != 1 ||
+                !model.getRequestedPermissions().isEmpty()) return false;
+            var details = model.getSigningDetails();
+            if (details == null || details.getSignatureSchemeVersion() !=
+                    SigningDetails.SignatureSchemeVersion.SIGNING_BLOCK_V3 ||
+                details.getSignatures() == null || details.getPastSigningCertificates() == null ||
+                !matches(details, CHAIN)) return false;
+            var expected = new HashMap<>(FILES);
+            var remaining = new HashMap<>(artifacts);
+            for (var split : model.getSplits()) {
+                String key = split.getName() == null ? "" : split.getName();
+                String content = remaining.remove(split.getPath());
+                if (content == null || !digest(bytes(content)).equals(expected.remove(key))) return false;
+            }
+            return expected.isEmpty() && remaining.isEmpty();
+        }
+    }
+
+    AndroidPackage publish(Observation state, boolean expectAddition) throws Exception {
+        var model = state.model;
+        ParsedPackage parsedPackage = model.hideAsParsed();
+        var before = Set.copyOf(model.getRequestedPermissions());
+        record Setting(int getAppId) {}
+        var pkgSetting = new Setting(state.uid);
+        /* UID */
+        // Deliberately separate compatibility experiment, no ParsedPackage API on Android.
+        boolean experiment = state.eligible(mode) && mUserManager.restriction == 0;
+        check(experiment == expectAddition);
+        if (experiment) {
+            model.addUsesPermission(new ParsedUsesPermissionImpl(REQUEST, 0, Set.of()));
+        }
+        /* FINAL */
+        var expected = new HashSet<>(before);
+        if (expectAddition) check(expected.add(REQUEST));
+        check(pkg.getRequestedPermissions().equals(expected));
+        check(pkg.getUsesPermissionMapping().keySet().equals(expected));
+        mPackages.clear();
+        mPackages.put(pkg.getPackageName(), pkg);
+        return pkg;
+    }
+
+    void inspect(boolean declared, boolean trusted, boolean installerMount) {
+        var pkg = mPackages.get(CONTROL);
+        check(pkg.getRequestedPermissions().contains(REQUEST) == declared);
+        check(canRequestPackageInstalls(CONTROL, UID, 0, false) == trusted);
+        check(libraryGate(CONTROL, UID, 0) == trusted);
+        check(storage(UID, new String[]{CONTROL}) == (installerMount ?
+            StorageManager.MOUNT_MODE_EXTERNAL_INSTALLER : StorageManager.MOUNT_MODE_EXTERNAL_DEFAULT));
+        prompt = false;
+        try {
+            archiveDecision(new Caller(pkg));
+            check(declared && prompt);
+        } catch (SecurityException e) {
+            check(!declared && !prompt);
+        }
+    }
+
+    static Observation optedIn() {
+        Observation o = new Observation();
+        o.choice = new Choice(1, 1, CONTROL);
+        return o;
+    }
+    void reject(java.util.function.Consumer<Observation> mutate) throws Exception {
+        Observation o = optedIn();
+        mutate.accept(o);
+        publish(o, false);
+    }
+    void run() throws Exception {
+        publish(new Observation(), false);
+        inspect(false, false, false);
+        reject(o -> o.choice = new Choice(1, 1, "example.wrong"));
+        reject(o -> o.boot++);
+        reject(o -> o.generation++);
+        reject(o -> o.reconciled = false);
+        reject(o -> o.uid++);
+        reject(o -> o.model.setPackageName("example.other"));
+        reject(o -> o.uidMembers = Set.of());
+        reject(o -> o.users = Set.of());
+        reject(o -> o.users = Set.of(0, 10));
+        reject(o -> o.users = Set.of(10));
+        reject(o -> o.uidMembers = Set.of(CONTROL,"example.other"));
+        reject(o -> o.instant = true);
+        reject(o -> o.model.setSharedUserId("example.group"));
+        reject(o -> o.model.setPrivileged(true));
+        reject(o -> o.model.setSystem(true));
+        reject(o -> o.model.setVersionCode(2));
+        reject(o -> o.model.setTargetSdkVersion(35));
+        reject(o -> o.signer("wrong","fixture-signer"));
+        reject(o -> o.signer("fixture-old","wrong"));
+        reject(o -> o.model.setSigningDetails(SigningDetails.UNKNOWN));
+        reject(o -> o.artifacts.remove("extra"));
+        reject(o -> o.artifacts.put("extra","changed"));
+        reject(o -> o.artifacts.put("base","changed"));
+        reject(o -> o.artifacts.put("new","unknown"));
+        reject(o -> o.model.addUsesPermission(new ParsedUsesPermissionImpl(INSTALL_PACKAGES,0,Set.of())));
+        for (int restriction : new int[]{1,2}) {
+            mUserManager.restriction = restriction;
+            publish(optedIn(), false);
+        }
+        mUserManager.restriction = 0;
+        // A native request remains intact. No duplicate or replacement record.
+        var nativeRequest = optedIn();
+        var record = new ParsedUsesPermissionImpl(REQUEST, 0, Set.of());
+        nativeRequest.model.addUsesPermission(record);
+        var preserved = publish(nativeRequest, false);
+        check(preserved.getUsesPermissionMapping().get(REQUEST) == record);
+        inspect(true, false, false);
+        for (int stale : new int[]{DENIED, IGNORED, MODE_ALLOWED}) {
+            mode = stale;
+            publish(optedIn(), false);
+            inspect(false, false, stale == MODE_ALLOWED);
+        }
+        mode = DEFAULT;
+        publish(optedIn(), true);
+        inspect(true, false, false);
+        try {
+            canRequestPackageInstalls(CONTROL, UID+1, 0, true);
+            throw new AssertionError();
+        } catch (SecurityException expected) { checks++; }
+        for (int observed : new int[]{IGNORED, DENIED, DEFAULT, MODE_ALLOWED}) {
+            mode = observed;
+            inspect(true, observed == MODE_ALLOWED, observed == MODE_ALLOWED);
+        }
+        for (int restriction : new int[]{1,2}) {
+            mUserManager.restriction = restriction;
+            inspect(true, false, true);
+        }
+        mUserManager.restriction = 0;
+        // A fresh object models a rescan, with a separately observed prior allowed op.
+        var replacement = optedIn();
+        replacement.generation++;
+        var pkg = publish(replacement, false);
+        var policy = new Policy();
+        policy.observe(pkg.getRequestedPermissions());
+        check(policy.mAppOpPermissions.equals(List.of(Policy.OTHER)));
+        check(policy.uidResets.equals(List.of(99)) && policy.packageResets.equals(List.of(99)));
+        inspect(false, false, true);
+        var reboot = optedIn();
+        reboot.boot++;
+        publish(reboot, false);
+        inspect(false, false, true);
+        publish(new Observation(), false);
+        inspect(false, false, true);
+        // All transitions are hypothetical callbacks, including equal mode pairs.
+        for (int previous = 0; previous <= 3; ++previous) {
+            for (int next = 0; next <= 3; ++next) {
+                int before = killRequests;
+                notifyStorage(OP_REQUEST_INSTALL_PACKAGES, UID, next, previous);
+                check(killRequests == before + (previous == MODE_ALLOWED && next != MODE_ALLOWED ? 1 : 0));
+            }
+        }
+        mode = DENIED;
+        inspect(false, false, false);
+        // A new scan with no fresh choice cannot restore the record or its effects.
+        mode = DEFAULT;
+        var oldChoice = optedIn();
+        oldChoice.generation++;
+        publish(oldChoice, false);
+        inspect(false, false, false);
+        System.out.println(checks + " checks PASS. No automatic source reset from this policy. " +
+            "Stale allowed mode selects installer storage. Kill callbacks: " + killRequests + "/16.");
+    }
+    public static void main(String[] args) throws Exception {
+        if (args.length != 0) throw new IllegalArgumentException();
+        new Fixture().run();
+    }
+}

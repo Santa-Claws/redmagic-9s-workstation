@@ -1,0 +1,25 @@
+    private synchronized static String test(Run activity, boolean restore) throws Exception {
+        if (restore) return execute(activity, true);
+        activity.phase = "PROTOCOL";
+        String protocol = activity.runTrial();
+        if (!"PASS".equals(protocol)) return protocol;
+        activity.phase = "PROJECTION";
+        ContentResolver cr = activity.getContentResolver();
+        if (!rejected(cr, "trial.project", "", null, "RPC_SHAPE")
+                || !rejected(cr, "trial.project", null, new Bundle(), "RPC_SHAPE")) return "FAIL_SHAPE";
+        Bundle reply = cr.call(AUTHORITY, "trial.project", null, null);
+        check(reply != null && reply.size() == 1 && !reply.hasFileDescriptors()
+                && reply.getInt("v179.disabled", -1) == 0x3f);
+        activity.phase = "DEFAULTS";
+        check(activity.state() == 0);
+        try {
+            check("APPLIED".equals(execute(activity, false)));
+        } finally {
+            String phase = activity.phase;
+            String result = execute(activity, true);
+            check("RESTORED".equals(result) || "DEFAULT".equals(result));
+            activity.phase = phase;
+        }
+        check(activity.state() == 0);
+        return "PASS";
+    }

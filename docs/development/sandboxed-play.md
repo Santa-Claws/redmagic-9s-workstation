@@ -76,3 +76,5 @@ The [restricted Android build](play-restricted.md) passed the 35 host API compar
 The [offline policy comparison](play-local-policy.md) identifies the compatibility rules that could mask denied operations. All remain disabled.
 
 The [optional Tailscale shortcut](tailscale-settings.md) opens the client’s settings from App info. It leaves app membership and Android network rules unchanged.
+
+On Android 16 the [integrated protocol trial](play-sdk-integration.md) verified a signed config and changed six inert client services, then restored them. In the [first-launch replay](play-gsf-first.md), Android ignores the shared UID on a clean Core install. Existing users can have different state. The [installer lifecycle replay](play-request-lifecycle.md) found that withdrawing the request alone can leave the prior installer storage decision in effect. All three results feed a disabled preview.
