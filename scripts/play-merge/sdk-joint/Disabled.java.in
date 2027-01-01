@@ -1,0 +1,69 @@
+package com.android.internal.gmscompat;
+
+import android.annotation.Nullable;
+import android.content.Context;
+import android.database.ContentObserver;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.RemoteException;
+import android.provider.DeviceConfig;
+
+/** @hide Disabled transport. Neither endpoint is available in this build. */
+public final class GmsCompatApp {
+    private GmsCompatApp() {}
+
+    public static final String PKG_NAME = "app.grapheneos.gmscompat";
+    public static final String SIGNATURE_PROTECTED_PERMISSION =
+            PKG_NAME + ".SIGNATURE_PROTECTED_PERMISSION";
+    public static final String KEY_BINDER = "binder";
+    public static final String KEY_PKG_NAME = "pkg";
+    public static final int RPC_GET_BINDER_IGms2Gca = 0;
+    public static final int RPC_GET_BINDER_IClientOfGmsCore2Gca = 1;
+    public static final String NS_DeviceConfig = "config";
+
+    static GmsCompatConfig connect(Context ctx, String processName) {
+        throw unavailable();
+    }
+
+    public static IGms2Gca iGms2Gca() {
+        throw unavailable();
+    }
+
+    public static IClientOfGmsCore2Gca iClientOfGmsCore2Gca() {
+        throw unavailable();
+    }
+
+    public static Bundle callRpcProvider(Context ctx, int method, String arg, Bundle extras) {
+        throw unavailable();
+    }
+
+    public static RuntimeException callFailed(RemoteException error) {
+        throw unavailable();
+    }
+
+    public static String deviceConfigNamespace(String namespace) {
+        return NS_DeviceConfig + ':' + namespace;
+    }
+
+    public static String getString(String ns, String key) {
+        throw unavailable();
+    }
+
+    public static boolean putString(String ns, String key, @Nullable String value) {
+        throw unavailable();
+    }
+
+    public static boolean setProperties(DeviceConfig.Properties props) {
+        throw unavailable();
+    }
+
+    public static boolean registerObserver(Uri uri, ContentObserver observer, int userHandle) {
+        return false;
+    }
+
+    public static void unregisterObserver(ContentObserver observer) {}
+
+    static SecurityException unavailable() {
+        return new SecurityException("Compatibility disabled in this build");
+    }
+}

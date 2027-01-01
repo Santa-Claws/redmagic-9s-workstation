@@ -1,5 +1,7 @@
 # SDK 36 protocol experiment
 
+Use the [joint framework check](play-sdk-joint.md) to test the current disabled framework and server in addition to this protocol experiment.
+
 **Host checks passed on the restricted and standalone source trees. Play remains disabled.** The Android 16 companion can now link its protocol code and Kotlin dependencies without any of the configuration UI libraries. Use this result when testing Binder and configuration changes. Continue to use the [full UI replay](play-sdk-app.md) when testing Settings or configuration screens.
 
 The [provider trial](play-sdk-provider.md) tests a separate, permission-free implementation of the initial call on a real device.
