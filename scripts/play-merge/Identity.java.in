@@ -53,6 +53,9 @@ class Identity implements PackageId {
             t.check("com.google.android.gms", 209999999, google, UNKNOWN);
             t.check("com.android.vending", 100, google, PLAY_STORE);
             t.check("org.example.unrelated", Long.MAX_VALUE, google, UNKNOWN);
+            assert !isEnabledFor(ANDROID_AUTO, ANDROID_AUTO_NAME, false);
+            assert !isEnabledFor(G_CARRIER_SETTINGS, G_CARRIER_SETTINGS_NAME, false);
+            assert !isEnabledFor(G_SEARCH_APP, G_SEARCH_APP_NAME, false);
             for (String name : new String[]{GMS_CORE_NAME, PLAY_STORE_NAME}) {
                 t.check(name, Long.MAX_VALUE, other, UNKNOWN);
                 t.check(name, Long.MAX_VALUE, SigningDetails.UNKNOWN, UNKNOWN);

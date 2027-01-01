@@ -1,6 +1,6 @@
 # Sandboxed Play Binder review
 
-Static review of the [pinned companion](https://github.com/GrapheneOS/platform_packages_apps_GmsCompat/tree/9ec311b87fb95a42a9c8b160b2c2a94ecbc58fb6/src/app/grapheneos/gmscompat) and the review5 framework under `core/java/com/android/internal/gmscompat`. The integration tests below are pending. These are port requirements and review observations, with no claim of a demonstrated vulnerability.
+Static review of the [pinned companion](https://github.com/GrapheneOS/platform_packages_apps_GmsCompat/tree/9ec311b87fb95a42a9c8b160b2c2a94ecbc58fb6/src/app/grapheneos/gmscompat) and the review5 framework under `core/java/com/android/internal/gmscompat`. The table lists production integration requirements. The limited host and test-app results follow it. These are port requirements and review observations, with no claim of a demonstrated vulnerability.
 
 ## Caller identity
 
@@ -28,4 +28,8 @@ Keep the port experimental until both permitted flows and denial cases pass. Rec
 
 The [staging script](../../scripts/play-merge/rpc.py) checks the hash of BinderGms2Gca.kt and inserts the [role guard](../../scripts/play-merge/Role.kt.in) before registration, Core proxy publication and both Store pending-action operations. The guard requires a matching Binder UID, package name, a single visible package for that UID and current compatibility eligibility. Registration reserves the Store main and Core persistent labels for their respective packages. This does not authenticate the particular process within a UID. Package visibility may hide shared UID members. Test this explicitly with the companion's actual permissions.
 
-Host Kotlin tests exercised five provider cases, nine transaction identity cases and five process label cases. The guard compiled against framework classes. The test runner uses synthetic identities. The full modified Binder object remains staged separately from the inert provider handles. It still needs compilation with the full companion and real IPC tests. Other transactions remain under review.
+Host Kotlin tests exercised five provider cases, nine transaction identity cases and five process label cases. The guard compiled against framework classes. The test runner uses synthetic identities. The modified companion now passes Kotlin, Java, resource and DEX compilation. The [transaction review](play-rpc-review.md) covers 22 restricted methods and five client methods. An additional 13 accepted or bounded cases and 34 rejections passed in the host runner. Emulated settings and prompt checks have separate runners.
+
+## Android result
+
+The [test-only apps](../../scripts/play-merge/fixture/README.md) passed on the RedMagic running LineageOS 23.2 with API 36. Real IPC, current UID checks, a forwarded handle and changes to synthetic eligibility were exercised. The source of eligibility, interfaces and operations are fixtures. Startup, attribution, visibility of shared UIDs, async callbacks and the complete production transaction matrix still need device coverage.

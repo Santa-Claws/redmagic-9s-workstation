@@ -24,7 +24,20 @@ ann=("$orig"/prebuilts/sdk/current/androidx/m2repository/androidx/annotation/ann
 framework=$base/frameworks/base/framework-minus-apex/android_common/combined/framework.jar:$framework:$base/external/conscrypt/conscrypt/android_common_apex31/combined/conscrypt.jar:$ann
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
+stage=$(dirname "$src")
+python3 -I "$here/held.py" "$orig" "$stage"
+bash "$here/config.sh" "$orig" "$out" "$stage" "$donor"
+cp -R "$src" "$build/review"
+src=$build/review
+python3 -I "$here/trim.py" "$orig" "$src" --drop-config-api
+python3 -I "$here/appconf.py" "$orig" "$src"
+python3 -I "$here/dynamite.py" "$orig" "$src"
+python3 -I "$here/authority.py" "$orig" "$src"
+python3 -I "$here/owner.py" "$orig" "$src"
 cd "$src"
+digest=$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
+[[ $digest == '156c8a9851f69d3e9050c2a1b7160acf1c7922826c0485ea549b3fd0f5c9b454  -' ]] ||
+    { echo 'Unexpected trimmed source tree.' >&2; exit 1; }
 fw=frameworks/base/core/java
 cmp "$scopes/StorageScope.java" "$fw/android/app/StorageScope.java"
 cmp "$scopes/StorageScopesAppHooks.java" "$fw/com/android/internal/app/StorageScopesAppHooks.java"
@@ -52,7 +65,8 @@ mkdir "$build/flat"
         [[ -f "$src/$fw/$f" ]] || printf '%s\0' "$f"
     done | xargs -0 cp --parents -t "$build/includes"
 )
-"$out/host/linux-x86/bin/aidl" --lang=java -I"$fw" -I"$orig/frameworks/native/libs/permission/aidl" -I"$build/includes" -p"$out/soong/framework.aidl" -o"$build/gen" $(find "$fw" -name '*.aidl')
+source "$here/aidl.sh"
+"$build/aidl" --lang=java -I"$fw" -I"$orig/frameworks/native/libs/permission/aidl" -I"$build/includes" -p"$out/soong/framework.aidl" -o"$build/gen" $(find "$fw" -name '*.aidl')
 mkdir -p "$build/ann/android/annotation"
 cp "$orig/$fw/android/annotation/SuppressLint.java" "$build/ann/android/annotation/"
 opts=(-XDstringConcat=inline -proc:none -source 17 -target 17 --system "$system" -cp "$framework" -Xmaxerrs 500)
@@ -67,16 +81,19 @@ media=$base/packages/providers/MediaProvider
 javac -J-Xmx768m "${opts[@]}" --patch-module java.base="$build/base" -cp "$build/classes:$media/apex/framework/framework-mediaprovider.impl/android_common_apex31/combined/framework-mediaprovider.jar:$media/MediaProvider/android_common_apex31/combined/MediaProvider.jar:$framework" -d "$build/providers" "$scopes"/{LocalCallingIdentity,StorageScopesHooks}.java
 test -s "$build/providers/com/android/providers/media/StorageScopesHooks.class"
 echo "MediaProvider storage hooks compiled"
+source "$here/contacts.sh"
 service=$base/frameworks/base/services
 server=$service/core/services.core.unboosted/android_common/combined/services.core.unboosted.jar
 server=$server:$base/art/libartservice/service/service-art.impl/android_common_apex31/combined/service-art.jar:$base/packages/modules/Permission/service/service-permission.impl/android_common_apex31/combined/service-permission.jar:$base/packages/modules/AdServices/sdksandbox/service/service-sdksandbox.impl/android_common_apex33/combined/service-sdksandbox.jar:$base/lineage-sdk/org.lineageos.platform.internal/android_common/turbine-combined/org.lineageos.platform.internal.jar
 server=$server:$base/packages/modules/CrashRecovery/service/service-crashrecovery.impl/android_common_apex36/combined/service-crashrecovery.jar:$base/external/protobuf/libprotobuf-java-nano/android_common/turbine-combined/libprotobuf-java-nano.jar
-mkdir -p "$build/proto"
-PATH="$out/host/linux-x86/bin:$PATH" "$out/host/linux-x86/bin/aprotoc" -I "$scopes" --javanano_out="$build/proto" "$scopes/app_compat_config.proto"
-javac -J-Xmx3g "${opts[@]}" --patch-module java.base="$build/base" -cp "$build/classes:$framework:$server" -d "$build/server" $(find "$build/proto" frameworks/base/services/core/java -name '*.java')
+javac -J-Xmx3g "${opts[@]}" --patch-module java.base="$build/base" -cp "$build/classes:$framework:$server" -d "$build/server" $(find frameworks/base/services/core/java -name '*.java')
 test -s "$build/server/com/android/server/pm/ext/PackageExtInit.class"
 test -s "$build/server/com/android/server/pm/PackageManagerService.class"
-echo "Compiled $(find "$build/server" -name '*.class' | wc -l) system server and generated proto classes"
+echo "Compiled $(find "$build/server" -name '*.class' | wc -l) system server classes"
 python3 -I "$here/identity.py" "$build"
+source "$here/wiring.sh"
+source "$here/wiring-settings.sh"
+source "$here/services-kotlin.sh"
 source "$here/rpc.sh"
 source "$here/library.sh"
+source "$here/companion.sh"

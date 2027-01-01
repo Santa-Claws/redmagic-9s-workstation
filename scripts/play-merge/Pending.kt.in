@@ -1,0 +1,109 @@
+package app.grapheneos.gmscompat
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Binder
+import android.os.Process
+import com.android.internal.gmscompat.GmsInfo.PACKAGE_PLAY_STORE
+
+// BEGIN pure checks
+private const val INSTALLER = "com.android.packageinstaller"
+
+// Match the two concrete, exported activities in the reviewed tiro APK.
+private fun validHandler(uninstall: Boolean, pkg: String?, app: String?, name: String?,
+                         alias: String?, enabled: Boolean, exported: Boolean,
+                         privileged: Boolean, system: Boolean): Boolean =
+    pkg == INSTALLER && app == INSTALLER && alias == null && enabled && exported &&
+    privileged && system &&
+    name == (if (uninstall) "$INSTALLER.UninstallerActivity" else "$INSTALLER.InstallStart")
+
+private val packagePattern = Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*")
+
+private fun validTarget(name: String?): Boolean =
+    name != null && name.length in 1..255 && packagePattern.matches(name)
+
+private fun validSession(
+    requested: Int, actual: Int, caller: Int, owner: Int, store: Boolean, sameUser: Boolean,
+    preApproval: Boolean, requestedApproval: Boolean, sealed: Boolean, committed: Boolean,
+    target: String?, claimed: String?
+): Boolean = requested > 0 && actual == requested && caller == owner && store && sameUser &&
+    validTarget(target) && (claimed == null || claimed == target) &&
+    (if (preApproval) requestedApproval && !committed else sealed && committed)
+// END pure checks
+
+// Never store a caller-supplied Intent or Bundle. Only the system uninstaller's typed
+// completion channel survives. It is never invoked here or used as evidence of identity.
+internal class StorePrompt private constructor(
+    private val owner: Int,
+    private val action: String,
+    private val id: Int,
+    private val target: String?,
+    private val callback: PackageManager.UninstallCompleteCallback?
+) {
+    companion object {
+        fun parse(input: Intent, claimed: String?): StorePrompt? {
+            if (input.component != null || input.selector != null || input.flags != 0 ||
+                input.clipData != null || input.type != null || input.categories != null ||
+                input.identifier != null || input.sourceBounds != null) return null
+            val uid = Binder.getCallingUid()
+            val extras = input.extras ?: return null
+            val action = input.action ?: return null
+            return when (action) {
+                PackageInstaller.ACTION_CONFIRM_INSTALL,
+                PackageInstaller.ACTION_CONFIRM_PRE_APPROVAL,
+                PackageInstaller.ACTION_CONFIRM_DEVELOPER_VERIFICATION -> {
+                    if (input.`package` != INSTALLER || input.data != null ||
+                        extras.keySet() != setOf(PackageInstaller.EXTRA_SESSION_ID)) return null
+                    val id = input.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+                    if (id <= 0) return null
+                    StorePrompt(uid, action, id, claimed, null)
+                }
+                Intent.ACTION_UNINSTALL_PACKAGE -> {
+                    // PackageInstallerService.uninstall has no session. The reviewed
+                    // Store hook requests a normal uninstall, never archiving or all users.
+                    if (claimed != null || input.`package` != null ||
+                        extras.keySet() != setOf(PackageInstaller.EXTRA_CALLBACK)) return null
+                    val name = input.data?.schemeSpecificPart ?: return null
+                    if (!validTarget(name) || input.data != Uri.fromParts("package", name, null)) return null
+                    val callback = input.getParcelableExtra(PackageInstaller.EXTRA_CALLBACK,
+                        PackageManager.UninstallCompleteCallback::class.java) ?: return null
+                    StorePrompt(uid, action, -1, name, callback)
+                }
+                else -> null
+            }
+        }
+    }
+
+    // Recheck ownership on every delivery, including after a queued notification.
+    fun confirmation(ctx: Context): Pair<Intent, String?>? {
+        if (owner != Binder.getCallingUid()) return null
+        val pm = ctx.packageManager
+        val out = Intent(action).setPackage(INSTALLER)
+        val label: String?
+        if (callback != null) {
+            out.data = Uri.fromParts("package", target ?: return null, null)
+            out.putExtra(PackageInstaller.EXTRA_CALLBACK, callback)
+            label = null
+        } else {
+            val si = pm.packageInstaller.getSessionInfo(id) ?: return null
+            if (!validSession(id, si.sessionId, owner, si.installerUid,
+                    si.installerPackageName == PACKAGE_PLAY_STORE, si.user == Process.myUserHandle(),
+                    action == PackageInstaller.ACTION_CONFIRM_PRE_APPROVAL,
+                    si.isPreApprovalRequested, si.isSealed, si.isCommitted,
+                    si.appPackageName, target)) return null
+            out.putExtra(PackageInstaller.EXTRA_SESSION_ID, id)
+            label = si.appPackageName
+        }
+        val flags = PackageManager.MATCH_SYSTEM_ONLY or PackageManager.MATCH_DEFAULT_ONLY
+        val info = pm.queryIntentActivities(out, flags).singleOrNull()?.activityInfo ?: return null
+        val app = info.applicationInfo ?: return null
+        if (!validHandler(callback != null, info.packageName, app.packageName, info.name,
+                info.targetActivity, info.enabled && app.enabled, info.exported,
+                app.isPrivilegedApp, app.isSystemApp)) return null
+        out.setClassName(INSTALLER, info.name)
+        return out to label
+    }
+}

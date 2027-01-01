@@ -1,0 +1,58 @@
+import android.provider.BaseColumns;
+import android.provider.ContactsContract;
+import static android.ext.cscopes.ContactScope.*;
+import java.util.Arrays;
+
+// Compile only the selection builders. No Android classes load at runtime.
+final class Filters {
+    record ContactScopesStorage(long[]... entries) {
+        long[] getIds(int type) { return entries[type]; }
+    }
+    static class EmptyArray { static final long[] LONG = {}; }
+    static class LongArray {
+        long[] ids = {};
+        LongArray(int initialCapacity) {}
+        void ensureCapacity(int n) {}
+        int size() { return ids.length; }
+        long[] toArray() { return ids.clone(); }
+        void clear() { ids = EmptyArray.LONG; }
+        void addAll(long[] more) {
+            int old = ids.length;
+            ids = Arrays.copyOf(ids, old + more.length);
+            System.arraycopy(more, 0, ids, old, more.length);
+        }
+    }
+
+    // All selected rows in these fixtures belong to synthetic contact 1.
+    // Validate this result separately in SQLite for every emitted lookup.
+    private long[] queryContactIdsFromDataTable(String selection) {
+        System.out.println("lookup " + selection);
+        return new long[]{1};
+    }
+
+    // INSERT SELECTION BUILDERS
+
+    public static void main(String[] args) {
+        var f = new Filters();
+        long[] none = {}, group = {7}, whole = {1}, phone = {11}, email = {12};
+        for (var css : new ContactScopesStorage[]{
+            new ContactScopesStorage(none, none, none, none),
+            new ContactScopesStorage(none, whole, none, none),
+            new ContactScopesStorage(group, none, none, none),
+            new ContactScopesStorage(none, none, phone, none),
+            new ContactScopesStorage(none, none, none, email),
+            new ContactScopesStorage(group, whole, phone, email)
+        }) {
+            for (String view : new String[]{"contacts", "raw", "data", "entities"}) {
+                var sql = new StringBuilder();
+                switch (view) {
+                    case "contacts" -> f.getContactsViewSelection(css, sql);
+                    case "raw" -> f.getRawContactsViewSelection(css, sql);
+                    case "data" -> f.getDataViewSelection(css, sql);
+                    case "entities" -> f.getEntitiesViewSelection(css, sql);
+                }
+                System.out.println(view + " " + sql);
+            }
+        }
+    }
+}

@@ -14,33 +14,24 @@
     mkdir gen creators classes
     mapfile -d '' interfaces < <(find src -name '*.aidl' -print0)
     test "${#interfaces[@]}" = 4
-    "$tools/bin/aidl" --lang=java -Isrc -p"$out/soong/framework.aidl" -ogen "${interfaces[@]}"
+    "$build/aidl" --lang=java -Isrc -p"$out/soong/framework.aidl" -ogen "${interfaces[@]}"
     "$tools/bin/aconfig" create-java-lib --mode exported \
         --cache "$appsearch/flags/appsearch_aconfig_flags/aconfig-cache.pb" --out gen
     find src gen -name '*.java' >sources
-    # Model the reviewed generator's visibility changes only on private build copies.
-    # A full Soong build must regenerate these with the patched AIDL compiler.
-    generator="$src/system/tools/aidl/generate_java_binder.cpp"
-    grep -Fq 'this->modifiers = PUBLIC | STATIC;' "$generator"
-    grep -Fq 'ctor->modifiers = PROTECTED;' "$generator"
-    grep -Fq 'Field>(PROTECTED, mRemote)' "$generator"
+    # Compile the other two framework interfaces separately from the library.
     mkdir contracts
-    cp "$build/gen/android/content/pm/IPackageManager.java" contracts/
-    "$tools/bin/aidl" --lang=java -I"$src/frameworks/base/core/java" \
+    "$build/aidl" --lang=java -I"$src/frameworks/base/core/java" \
         -I"$orig/frameworks/base/telephony/java" -I"$orig/frameworks/base/graphics/java" \
         -I"$orig/frameworks/native/libs/permission/aidl" -I"$build/includes" \
         -p"$out/soong/framework.aidl" -ocontracts \
         "$build/includes/android/app/IActivityManager.aidl" \
         "$orig/frameworks/base/telephony/java/com/android/internal/telephony/ICarrierConfigLoader.aidl"
     mapfile -d '' proxies < <(find contracts -name '*.java' -print0)
-    test "${#proxies[@]}" = 3
-    for proxy in "${proxies[@]}"; do
-        sed -i -e 's/private static class Proxy implements/public static class Proxy implements/' \
-            -e 's/private android.os.IBinder mRemote;/protected android.os.IBinder mRemote;/' \
-            -e 's/^      Proxy(android.os.IBinder remote)/      protected Proxy(android.os.IBinder remote)/' "$proxy"
+    test "${#proxies[@]}" = 2
+    for proxy in "${proxies[@]}" "$build/gen/android/content/pm/IPackageManager.java"; do
+        grep -Fq 'public static class Proxy implements' "$proxy"
         grep -Fq 'protected Proxy(android.os.IBinder remote)' "$proxy"
     done
-    echo 'Modeling donor AIDL Proxy visibility on three generated interfaces'
     javac -J-Xmx768m -proc:none -Xlint:-dep-ann -source 17 -target 17 --system "$system" \
         --patch-module java.base="$build/base" -cp "$build/classes:$framework" \
         -d api "${proxies[@]}"

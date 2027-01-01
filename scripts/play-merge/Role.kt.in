@@ -5,23 +5,66 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Binder
 
-internal fun requireRole(ctx: Context, expected: String) {
+internal fun requireRole(ctx: Context, expected: String?): String =
+    requireCaller(ctx, expected, true)
+
+internal fun requireClient(ctx: Context, expected: String?): String =
+    requireCaller(ctx, expected, false)
+
+private fun requireCaller(ctx: Context, expected: String?, restricted: Boolean): String {
     val uid = Binder.getCallingUid()
     val pm = ctx.packageManager
+    val name = pm.getPackagesForUid(uid)?.singleOrNull() ?: throw SecurityException()
+    if (expected != null && name != expected) throw SecurityException()
     val app = try {
-        pm.getApplicationInfo(expected, 0)
+        pm.getApplicationInfo(name, 0)
     } catch (_: PackageManager.NameNotFoundException) {
         throw SecurityException()
     }
-    if (app.uid != uid || app.packageName != expected ||
-        pm.getPackagesForUid(uid)?.singleOrNull() != expected ||
-        !GmsCompat.isEnabledFor(app, false)) {
+    if (app.uid != uid || app.packageName != name || !app.enabled ||
+        (restricted && !GmsCompat.isEnabledFor(app, false))) {
+        throw SecurityException()
+    }
+    return name
+}
+
+internal fun checkProcessRole(pkg: String, name: String, core: String, persistent: String, store: String) {
+    if (name.isBlank() || name.length > 256 || name.any { it.isISOControl() } ||
+        (name == persistent && pkg != core) || (name == store && pkg != store)) {
         throw SecurityException()
     }
 }
 
-internal fun checkProcessRole(pkg: String, name: String, core: String, persistent: String, store: String) {
-    if ((name == persistent && pkg != core) || (name == store && pkg != store)) {
+internal fun checkActivity(caller: String, owner: String?, uid: Int, immutable: Boolean, activity: Boolean) {
+    if (owner != caller || uid != Binder.getCallingUid() || !immutable || !activity) {
         throw SecurityException()
+    }
+}
+
+internal fun allowLift(caller: String, target: String, duration: Long): Boolean {
+    // Restrict the initial lab build to short self-retries. Cross-app delivery needs separate review.
+    return target == caller && duration in 1L..60_000L
+}
+
+private val configName = Regex("config:[A-Za-z0-9_.-]{1,120}")
+private val settingKey = Regex("[A-Za-z0-9_.:-]{1,256}")
+
+internal fun checkSetting(ns: String, key: String?, value: String? = null, observer: Boolean = false) {
+    if ((ns != "global" && ns != "secure" && (observer || !configName.matches(ns))) ||
+        key == null || !settingKey.matches(key) || (value != null && value.length > 8192)) {
+        throw SecurityException()
+    }
+}
+
+internal fun checkBatch(ns: String, keys: Array<String>, values: Array<String>) {
+    if (!configName.matches(ns) || keys.size != values.size || keys.size > 128) throw SecurityException()
+    val unique = HashSet<String>()
+    var count = 0
+    for (i in keys.indices) {
+        val key: String? = keys[i]
+        val value: String? = values[i] // nullable entries represent deletions
+        checkSetting(ns, key, value)
+        count += key!!.length + (value?.length ?: 0)
+        if (!unique.add(key) || count > 65_536) throw SecurityException()
     }
 }

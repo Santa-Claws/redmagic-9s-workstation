@@ -1,5 +1,5 @@
 // Exercise the caller branch with synthetic package visibility and identity results.
-data class Info(val uid: Int, val eligible: Boolean, val packageName: String = "fixture")
+data class Info(val uid: Int, val eligible: Boolean, val packageName: String = "fixture", val enabled: Boolean = true)
 object Binder { fun getCallingUid() = 10001 }
 object GmsCompat {
     fun isEnabledFor(app: Info, matchDisabled: Boolean) = !matchDisabled && app.eligible
@@ -30,6 +30,7 @@ fun main() {
     println("Companion caller branch passed five simulated cases")
     roleTests(trusted)
     processTests()
+    inputTests(trusted)
 }
 
 fun roleTests(trusted: Info) {
@@ -61,4 +62,56 @@ fun processTests() {
     check(attempt("store", "core:persistent").exceptionOrNull() is SecurityException)
     check(attempt("core", "store").exceptionOrNull() is SecurityException)
     println("Process role check passed five simulated cases")
+}
+
+fun inputTests(trusted: Info) {
+    var count = 0
+    fun rejects(block: () -> Unit) {
+        val error = runCatching(block).exceptionOrNull()
+        check(error is SecurityException) { "wrong result at case $count" }
+        count++
+    }
+    val ordinary = Context(PackageManager(trusted.copy(eligible = false)))
+    check(requireClient(ordinary, null) == "fixture")
+    check(requireRole(Context(PackageManager(trusted)), null) == "fixture")
+    rejects { requireClient(ordinary, "other") }
+    rejects { requireRole(ordinary, null) }
+    rejects { requireRole(Context(PackageManager(trusted.copy(enabled = false))), null) }
+    rejects { requireClient(Context(PackageManager(trusted, arrayOf("fixture", "other"))), null) }
+    rejects { requireRole(Context(PackageManager(trusted)), "other") }
+    for (name in listOf("", " ", "x\u0000", "x".repeat(257))) {
+        rejects { checkProcessRole("fixture", name, "core", "persistent", "store") }
+    }
+    checkActivity("fixture", "fixture", 10001, true, true)
+    rejects { checkActivity("fixture", "other", 10001, true, true) }
+    rejects { checkActivity("fixture", null, 10001, true, true) }
+    rejects { checkActivity("fixture", "fixture", 10002, true, true) }
+    rejects { checkActivity("fixture", "fixture", 10001, false, true) }
+    rejects { checkActivity("fixture", "fixture", 10001, true, false) }
+    check(allowLift("fixture", "fixture", 1))
+    check(allowLift("fixture", "fixture", 60_000))
+    check(!allowLift("fixture", "foreign", 1))
+    check(!allowLift("fixture", "fixture", 60_001))
+    check(!allowLift("fixture", "fixture", -1))
+    check(!allowLift("fixture", "fixture", 0))
+    checkSetting("global", "key", "v")
+    checkSetting("secure", "key", observer = true)
+    checkSetting("config:flags", "key:1", null)
+    checkBatch("config:foo", arrayOf("key"), arrayOf("on"))
+    for (ns in listOf("main", "config", "config:", "config:../other", "secure/", "global\n", "")) {
+        rejects { checkSetting(ns, "key") }
+    }
+    for (key in listOf(null, "", "x/y", "a\n", "x".repeat(257))) {
+        rejects { checkSetting("global", key) }
+    }
+    rejects { checkSetting("secure", "key", "x".repeat(8193)) }
+    rejects { checkSetting("config:flags", "key", observer = true) }
+    rejects { checkBatch("global", arrayOf("key"), arrayOf("v")) }
+    rejects { checkBatch("config:foo", arrayOf("key"), arrayOf()) }
+    rejects { checkBatch("config:foo", arrayOf("k", "k"), arrayOf("on", "off")) }
+    rejects { checkBatch("config:foo", arrayOf("a", "b/"), arrayOf("v", "v")) }
+    rejects { checkBatch("config:foo", Array(129) { "k$it" }, Array(129) { "v" }) }
+    rejects { checkBatch("config:foo", Array(9) { "k$it" }, Array(9) { "v".repeat(8192) }) }
+    check(count == 34)
+    println("Caller, activity, background and settings guards passed 13 positive or bounded checks and $count rejections")
 }
