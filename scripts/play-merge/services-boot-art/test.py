@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 helper = Path(__file__).resolve().parents[1] / 'services-boot-hidden/test.py'
-if sha256(helper.read_bytes()).hexdigest() != 'bb5c897c3776ee951fd651f7fee9cf871244e146089f221768513056a43876db':
+if sha256(helper.read_bytes()).hexdigest() != 'd28e5357d154d15558be8ddc95e2e26b972f8deb54ab117cfa880b9711741d97':
     raise ValueError('review hidden API helper')
 h = run_path(str(helper))
 audit, graph, pinned, check = [h[x] for x in ('audit', 'graph', 'pinned', 'check')]
@@ -71,7 +71,7 @@ def install_input(work, src, name):
     shutil.copyfile(src, dest)
 
 
-def trial(work, frozen, out, candidate):
+def trial(work, frozen, out, candidate, changed=CHANGED):
     dex = pinned(out, 'host/linux-x86/bin/dex2oatd64',
                  '8c001a5d3d544722c80623e31bdb236041e2aca41926d0a7392c6a2462230c41')
     prof = pinned(out, 'host/linux-x86/bin/profman',
@@ -100,7 +100,7 @@ def trial(work, frozen, out, candidate):
                 source = candidate
         install_input(work, source, name)
     check(audit.aggregate(work / 'out', [s[4:] for s in files]) ==
-          (CHANGED['inputs'] if candidate else INPUTS), 'staged boot jars')
+          (changed['inputs'] if candidate else INPUTS), 'staged boot jars')
     check(audit.aggregate(frozen, SOURCES) == 'eed465e3b74ac38aea6272e31e606260ff6f90f35fa7e33698d329dd58c64981',
           'profile sources and image lists')
     for name in SOURCES[3:]:
@@ -117,7 +117,7 @@ def trial(work, frozen, out, candidate):
                          *['--apk=' + name for name in values(first, 'dex-file')],
                          *['--dex-location=' + name for name in values(first, 'dex-location')],
                          '--reference-profile-file=' + profile], 'profile')
-    check(audit.digest(work / profile) == (CHANGED['profile'] if candidate else PROFILE),
+    check(audit.digest(work / profile) == (changed['profile'] if candidate else PROFILE),
           'regenerated profile')
     for stage, args in commands.items():
         names = artifacts(out, stage)
@@ -126,7 +126,7 @@ def trial(work, frozen, out, candidate):
         execute(work, dex, args, stage)
         check(artifacts(work / 'out', stage) == names, stage + ' artifact names')
         actual = audit.aggregate(work / 'out', names)
-        check(actual == (CHANGED[stage] if candidate else pin), stage + ' output')
+        check(actual == (changed[stage] if candidate else pin), stage + ' output')
         print(stage, len(names), actual)
 
     jars = {k: work / v for k, v in zip(locations, files, strict=True)}
@@ -177,7 +177,7 @@ def compare(stock, new):
         print(('split', 'together')[i], 'stock statuses unchanged, additions', expected)
 
 
-def main(lab, prior):
+def main(lab, prior, profile=None):
     frozen = lab / 'frozen'
     graph['snapshot'](frozen, Path('/proc/self/mountinfo').read_text())
     out = (lab.parent / 'sources/lineage-23.2/out').resolve(strict=True)
@@ -189,7 +189,8 @@ def main(lab, prior):
     for d in (scratch, prior):
         graph['path'](d)
         graph['private'](d)
-    new = pinned(prior, 'framework.jar', '4e4c66686ab1efdfdec93bbc973daa5e5d4f2a9f87bbc5989eff9872583618f0')
+    pin = '4e4c66686ab1efdfdec93bbc973daa5e5d4f2a9f87bbc5989eff9872583618f0'
+    new = pinned(prior, 'framework.jar', profile['final'] if profile is not None else pin)
     art = frozen / 'art/runtime'
     layout = ['class_status.h', 'oat/oat.h', 'oat/oat_file.cc']
     check(sha256(b''.join((art / name).read_bytes() for name in layout)).hexdigest() ==
@@ -200,7 +201,7 @@ def main(lab, prior):
         print('disabled candidate' if candidate else 'stock control')
         with tempfile.TemporaryDirectory(dir=scratch, prefix='check.') as tmp:
             work = Path(tmp)
-            states = trial(work, frozen, out, candidate)
+            states = trial(work, frozen, out, candidate, profile if profile is not None else CHANGED)
             if not candidate:
                 stock = states
                 continue
@@ -209,6 +210,7 @@ def main(lab, prior):
             (work / 'out').rename(saved / 'out')
             print('private candidate retained in', saved.name)
     print('max child RSS KiB', resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
+    return saved
 
 
 if __name__ == '__main__':

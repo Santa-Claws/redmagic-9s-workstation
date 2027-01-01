@@ -18,7 +18,7 @@ def helper(name, digest):
     return run_path(str(path))
 
 
-dex = helper('services-boot-dex/test.py', '2c30877d92adf26dc59b031ab35a811630118083e43b23d7ef3503ad3fe3372e')
+dex = helper('services-boot-dex/test.py', '6addf13030895684385be760ce1e7c03c576be4ce0982c9cbb5267b8b5cf15d6')
 replay = helper('sdk-joint-dex/replay.py', 'b6acaba99b369500d3884405cdcd77cf03f15a7a5769c10e07d3e66a0df7c0d4')
 api = helper('services-bundle-api/test.py', '480118d8f6a4cda19c18640278c4920a159fe654db6f8306db35fa0f6ba965f7')
 art = helper('services-boot-hidden/check.py', 'c9b548ed33658f042174e4250ed425205088989f5f0638dab7ce7841d6d7ace2')
@@ -73,18 +73,23 @@ def encode(work, out, aligned):
     return raw
 
 
-def trial(work, frozen, out, jar, impl, stock):
+def trial(work, frozen, out, jar, impl, stock, profile=None):
     align = pinned(out, 'host/linux-x86/bin/zipalign',
                    '5bd0a7ac65cb4901058d9aaa49e88b905010338964c4e2ae00afdb39e5d8f2f8')
     aligned = work / 'aligned.jar'
     execute(work, align, '-p', '4', jar, aligned)
     print('aligned', audit.digest(aligned))
-    check(audit.digest(aligned) == (ALIGNED if stock else
-          'ffb12eba7527e1d61ba0e5cafafb438b0d75a3400834942b79afd40ffa4f1c94'), 'DEX alignment')
+    aligned_pin = ALIGNED if stock else 'ffb12eba7527e1d61ba0e5cafafb438b0d75a3400834942b79afd40ffa4f1c94'
+    if profile is not None:
+        check(not stock, 'cannot override stock checks')
+        aligned_pin = profile['aligned']
+    check(audit.digest(aligned) == aligned_pin, 'DEX alignment')
     replay['policy'](work, out, frozen, {BASE + 'aligned/framework.jar': aligned})
     print('stubs', audit.digest(work / 'stubs'), 'flags', audit.digest(work / 'flags'))
     stub_pin = audit.STOCK[STUBS] if stock else '6016df012c870e3c8dc9898881393c76c9094979a296d57e9d066ef05de3c446'
     flags_pin = audit.STOCK[audit.FLAGS] if stock else 'e84c59bc8a773d6f6d6aaa0519e2b8e8e9a617ccd61cc07855640d53374c438a'
+    if profile is not None:
+        stub_pin, flags_pin = profile['stubs'], profile['flags']
     check(audit.digest(work / 'stubs') == stub_pin and audit.digest(work / 'flags') == flags_pin,
           'policy drift')
     annotations(work, frozen, out, impl)
@@ -95,15 +100,20 @@ def trial(work, frozen, out, jar, impl, stock):
     print('raw', audit.digest(raw), 'final', audit.digest(final))
     raw_pin = RAW if stock else '3027a8b694ec2ce7eca274cc5539ac5c2d7bb605da0b1704657f7e17435e0d2c'
     final_pin = FINAL if stock else '4e4c66686ab1efdfdec93bbc973daa5e5d4f2a9f87bbc5989eff9872583618f0'
+    if profile is not None:
+        raw_pin, final_pin = profile['raw'], profile['final']
     check(audit.digest(raw) == raw_pin and audit.digest(final) == final_pin, 'hidden API rewrite')
     added = {} if stock else api['difference'](out / audit.FLAGS, work / 'flags')
     labels = dict(api['rows'](work / 'flags'))
     art['verify'](final, labels, added, refs['dex'])
     if stock:
         return
-    components, counts = api['inspect'](
-        frozen, out, work, flags_pin, 'c3b9435336191b3ff0de130284aac88d9983a7ef172fb2174897f9895adeb2bc')
-    check(counts.total() == 1329 and counts['blocked'] == 1195 and components == {
+    pin = 'c3b9435336191b3ff0de130284aac88d9983a7ef172fb2174897f9895adeb2bc'
+    total, blocked = 1329, 1195
+    if profile is not None:
+        pin, total, blocked = profile['dexset'], profile['total'], profile['blocked']
+    components, counts = api['inspect'](frozen, out, work, flags_pin, pin)
+    check(counts.total() == total and counts['blocked'] == blocked and components == {
         'Lcom/android/internal/gmscompat/GmcBinderDefs$BinderDefStateListener;',
         'Lcom/android/internal/gmscompat/PlayStoreHooks$InternalBroadcastReceiver;'}, 'surface drift')
     boot, _ = audit.graph(out)
@@ -111,7 +121,7 @@ def trial(work, frozen, out, jar, impl, stock):
                     dict(api['rows'](out / audit.FLAGS)), labels)
 
 
-def main(lab, boot, prior):
+def main(lab, boot, prior, profile=None):
     frozen = lab / 'frozen'
     graph['snapshot'](frozen, Path('/proc/self/mountinfo').read_text())
     out = (lab.parent / 'sources/lineage-23.2/out').resolve(strict=True)
@@ -127,8 +137,9 @@ def main(lab, boot, prior):
     base = out / BASE[4:]
     old = pinned(base, 'dex/framework.jar', dex['ORIGINAL'])
     before = pinned(base, 'jarjar/framework.jar', '39e7c9da0e99f48a1dbf9596e431d6747e9530c76cd85d586ed8ffff1b8cf00e')
-    new = pinned(prior, 'framework.jar', '7840289de2a2efa89fea84eb75d09ea804614ea6ffb13a433ce1302ab99e3bce')
-    after = pinned(boot, 'framework.jar', dex['CANDIDATE'])
+    pin = '7840289de2a2efa89fea84eb75d09ea804614ea6ffb13a433ce1302ab99e3bce'
+    new = pinned(prior, 'framework.jar', profile['dex'] if profile is not None else pin)
+    after = pinned(boot, 'framework.jar', profile['jar'] if profile is not None else dex['CANDIDATE'])
     pinned(base, 'aligned/framework.jar', ALIGNED)
     pinned(base, 'hiddenapi/unaligned/framework.jar', RAW)
     pinned(base, 'hiddenapi/framework.jar', FINAL)
@@ -144,12 +155,13 @@ def main(lab, boot, prior):
               'need 6 GiB free storage and 8 GiB available memory')
         with tempfile.TemporaryDirectory(dir=scratch, prefix='check.') as tmp:
             work = Path(tmp)
-            trial(work, frozen, out, jar, impl, jar == old)
+            trial(work, frozen, out, jar, impl, jar == old, profile if jar == new else None)
             if jar == new:
                 target = Path(tempfile.mkdtemp(dir=scratch, prefix='passed.'))
                 for item in ('framework.jar', 'flags'):
                     (work / item).rename(target / item)
                 print('private result', target.name)
+                return target
 
 
 if __name__ == '__main__':

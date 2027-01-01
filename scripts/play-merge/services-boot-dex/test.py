@@ -11,7 +11,7 @@ from zipfile import ZipFile
 import zlib
 
 helper = Path(__file__).resolve().parents[1] / 'services-boot/test.py'
-if sha256(helper.read_bytes()).hexdigest() != '687ba2bc999274b31202f4adba92ca31b604b7c2e360846e825651e7b1947b6a':
+if sha256(helper.read_bytes()).hexdigest() != '58c8e059e39399eb7f1ec5f0ae3670ea2ed866704f37a2474f599c85964ec6d1':
     raise ValueError('review services-boot')
 boot = runpy.run_path(str(helper))
 check, pinned, graph, g = (boot[k] for k in ('check', 'pinned', 'graph', 'g'))
@@ -120,7 +120,7 @@ def inventory(path):
     return names, entries
 
 
-def main(lab, prior):
+def main(lab, prior, profile=None):
     frozen = lab / 'frozen'
     graph['snapshot'](frozen, Path('/proc/self/mountinfo').read_text())
     out = (lab.parent / 'sources/lineage-23.2/out').resolve(strict=True)
@@ -131,7 +131,7 @@ def main(lab, prior):
     for d in [scratch, prior]:
         graph['path'](d)
         graph['private'](d)
-    jar = pinned(prior, 'framework.jar', CANDIDATE)
+    jar = pinned(prior, 'framework.jar', profile['jar'] if profile is not None else CANDIDATE)
     base = out / BASE[4:]
     stock = pinned(base, 'jarjar/framework.jar', '39e7c9da0e99f48a1dbf9596e431d6747e9530c76cd85d586ed8ffff1b8cf00e')
     pinned(base, 'dex/framework.jar', ORIGINAL)
@@ -154,11 +154,12 @@ def main(lab, prior):
                 extra = classes - original
                 check(len(extra) == 142 and extra & inputs == inputs - compiled and len(extra - inputs) == 42,
                       'compiler-generated class delta')
-                check(g['digest'](result) == '7840289de2a2efa89fea84eb75d09ea804614ea6ffb13a433ce1302ab99e3bce',
-                      'candidate DEX bytes')
+                pin = '7840289de2a2efa89fea84eb75d09ea804614ea6ffb13a433ce1302ab99e3bce'
+                check(g['digest'](result) == (profile['dex'] if profile is not None else pin), 'candidate DEX bytes')
                 target = Path(tempfile.mkdtemp(dir=scratch, prefix='passed.'))
                 result.rename(target / 'framework.jar')
                 print(target.name)
+                return target
 
 
 if __name__ == '__main__':

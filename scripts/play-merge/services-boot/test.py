@@ -187,7 +187,7 @@ def jar_contents(path):
         return {k: sha256(z.read(k)).hexdigest() for k in names}
 
 
-def package(frozen, out, work, ninja, env, dst, count):
+def package(frozen, out, work, ninja, env, dst, count, profile=None):
     # Batch the two relocation passes, checking all resulting entries against stock.
     java = pinned(frozen, g['JDK'] + 'java', 'cfa21aeadd00925925c9e1287f5c08f3e04ee7f26a9e23d9dbfb16149153d842')
     tool = pinned(out, 'host/linux-x86/framework/jarjar.jar',
@@ -243,6 +243,8 @@ def package(frozen, out, work, ninja, env, dst, count):
         else:
             digest = ('fcc32b857a88e9118edb64bc1a554e034df6823604fac01e96e1377a3f4664d6' if path == combined else
                       '2a3b62901a04779126c3aa23f249d8b1a7d2afb9c659933b5935eb353f3773ce')
+            if profile is not None:
+                digest = profile[orig]
             check(signature(actual, '') == digest, 'unexpected packaged implementation ' + orig)
             compare(old, actual)
         print(dst.name, path.name, len(actual), 'payloads validated')
@@ -258,7 +260,7 @@ def compare(old, new):
           'class or processor metadata drift')
 
 
-def verify_javac(out, dst, count, baseline):
+def verify_javac(out, dst, count, baseline, profile=None):
     data = summary(dst, count)
     if count == 60:
         expected = {}
@@ -273,13 +275,13 @@ def verify_javac(out, dst, count, baseline):
               '8868f914cb0be38e3b73eb900cc5223510a73291ae18195a0056fdcf171044ed', 'stock javac bytes')
     else:
         compare(baseline, data)
-        check(signature(data, '.class') ==
-              'e9aa147c459841edbccbe19f5006edacb315c48d9a1d98eac7b9113291442c74', 'candidate javac bytes')
+        pin = 'e9aa147c459841edbccbe19f5006edacb315c48d9a1d98eac7b9113291442c74'
+        check(signature(data, '.class') == (profile['javac'] if profile is not None else pin), 'candidate javac bytes')
     print(dst.name, sum(k.endswith('.class') for k in data), 'javac classes validated')
     return data
 
 
-def main(lab, prior):
+def main(lab, prior, profile=None):
     check((lab / 'companion-lab/services-graph').is_dir(), 'prepare services-graph first')
     frozen, out, existing, _ = g['prepare'](lab, prior)
     scratch = existing.parent / 'services-boot'
@@ -291,6 +293,9 @@ def main(lab, prior):
     with tempfile.TemporaryDirectory(dir=scratch, prefix='check.') as folder:
         env = dict(PATH='/usr/bin:/bin', LC_ALL='C.UTF-8', HOME=folder, TMPDIR=folder)
         work = Path(folder)
+        if profile is not None:
+            profile['source']['stage'](tree, work / 'redacted')
+            tree = work / 'redacted/tree'
         ninja, cp, options, groups = inputs(frozen, out, work)
         baseline = None
         for changed in (False, True):
@@ -301,14 +306,20 @@ def main(lab, prior):
                 cp[0] = header
             dst = work / ('candidate' if changed else 'stock')
             build(javac, env, dst, cp, options, groups)
-            baseline = verify_javac(out, dst, len(groups), baseline)
-            result = package(frozen, out, work, ninja, env, dst, len(groups))
+            baseline = verify_javac(out, dst, len(groups), baseline, profile)
+            result = package(frozen, out, work, ninja, env, dst, len(groups), profile)
             if not changed:
                 shutil.rmtree(dst)
-        source['verify'](tree, 156, source['TREE'])
+        source['verify'](prior / 'tree', 156, source['TREE'])
+        if profile is not None:
+            manifest, files = profile['source']['transform'](prior / 'tree')
+            check((tree.parent / 'inventory.json').read_bytes() == manifest and
+                  {str(p.relative_to(tree)): p.read_bytes() for p in tree.rglob('*') if p.is_file()} == files,
+                  'redacted tree changed during build')
         target = Path(tempfile.mkdtemp(dir=scratch, prefix='passed.'))
         result.rename(target / 'framework.jar')
         print('Validated disabled implementation in', target.name, 'before DEX and hidden-API processing')
+        return target
 
 
 if __name__ == '__main__':
