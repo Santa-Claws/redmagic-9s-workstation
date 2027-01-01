@@ -41,3 +41,5 @@ This subset drops ten configuration and navigation sources and the foreground no
 The resource shell is disabled and has no code, permissions or components. The DEX stays separate. No package is signed, installed or assigned any role. The [metadata codec](play-sdk-config.md) still rejects version metadata as a complete policy. A reviewed manifest, authenticated config delivery, real process and lifecycle tests, trusted upgrades and the ordinary Store install flow remain prerequisites for use.
 
 The [offline policy comparison](play-local-policy.md) identifies the compatibility rules that could mask denied operations. All remain disabled.
+
+The [two-UID protocol test](../../scripts/play-merge/sdk-protocol-trial/) passed on Android 16 at first launch and after stopping both processes. It exercised the restricted client's real synchronous Binder methods. The Play role stayed disabled.

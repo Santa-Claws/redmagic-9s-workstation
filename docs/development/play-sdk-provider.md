@@ -31,3 +31,5 @@ The two synthetic apps shared a disposable signer. The client checked the export
 | Cleanup after both runs | Both test packages removed, SELinux enforcing |
 
 A matching pair cannot establish rejection of a mismatched signer on the device. Direct Boot behavior, factory identity, activation, authenticated policy delivery and the full [protocol](play-sdk-core.md) remain untested here. Do not ship the test receipt or replace a privileged service with this trial.
+
+The [two-UID protocol test](../../scripts/play-merge/sdk-protocol-trial/) passed on Android 16 at first launch and after stopping both processes. It exercised the restricted client's real synchronous Binder methods. The Play role stayed disabled.
