@@ -1,0 +1,50 @@
+    // Shared with the existing role-gated Kotlin allocator. Never initialize a
+    // Binder service just to validate a stale broadcast after process death.
+    static final java.util.Map<String, Integer> postIds = new java.util.HashMap<>();
+
+    private static boolean allowed(String key, boolean value, int id) {
+        if (key == null || !value) return false;
+        String prefix = App.MainProcessPrefs.NOTIFICATION_DO_NOT_SHOW_AGAIN_PREFIX;
+        switch (id) {
+            case Notifications.ID_GmsCore_POWER_EXEMPTION_PROMPT:
+                return App.MainProcessPrefs.GmsCore_POWER_EXEMPTION_PROMPT_DISMISSED.equals(key);
+            case Notifications.ID_GmsCore_BACKGROUND_DATA_EXEMPTION_PROMPT:
+                return App.MainProcessPrefs.GmsCore_BACKGROUND_DATA_EXEMPTION_PROMPT_DISMISSED.equals(key);
+            case Notifications.ID_CONTACTS_SYNC_PROMPT:
+            case Notifications.ID_MISSING_RCS_PERMISSIONS:
+                return (prefix + id).equals(key);
+            default:
+                String start = prefix + Notifications.ID_MISSING_POST_NOTIFICATIONS_PERM;
+                if (id < 10000 || !key.startsWith(start) || key.length() == start.length()
+                        || key.length() > start.length() + 255) return false;
+                synchronized (postIds) {
+                    return Integer.valueOf(id).equals(postIds.get(key.substring(start.length())));
+                }
+        }
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (intent == null || !ACTION_SET_PREF_BOOLEAN_AND_CANCEL_NOTIF.equals(intent.getAction())) return;
+        final int id;
+        final String key;
+        try {
+            Bundle extras = intent.getExtras();
+            if (extras == null || extras.size() != 3) return;
+            Object number = extras.get(EXTRA_NOTIF_ID);
+            Object name = extras.get(EXTRA_BOOL_PREF_KEY);
+            if (!(number instanceof Integer) || !(name instanceof String)
+                    || !Boolean.TRUE.equals(extras.get(EXTRA_BOOL_PREF_VALUE))) return;
+            id = (Integer) number;
+            key = (String) name;
+        } catch (RuntimeException malformed) {
+            // A Bundle can fail during lazy decoding. No preference or cancellation yet.
+            return;
+        }
+        if (!allowed(key, true, id)) return;
+        SharedPreferences.Editor ed = App.preferences().edit();
+        ed.putBoolean(key, true);
+        ed.apply();
+        Notifications.cancel(id);
+    }
+}

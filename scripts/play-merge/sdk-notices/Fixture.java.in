@@ -1,0 +1,104 @@
+package app.grapheneos.gmscompat;
+import android.content.*;
+import android.os.Bundle;
+
+class App {
+    PREFS
+    static final SharedPreferences prefs = new SharedPreferences();
+    static SharedPreferences preferences() { return prefs; }
+}
+
+class Notifications {
+    IDS
+    static int cancelled, last;
+    static void cancel(int id) { cancelled++; last = id; }
+}
+
+public class Fixture {
+    static final Context ctx = new Context();
+    static final PendingActionReceiver receiver = new PendingActionReceiver();
+    static final String ACTION = "set_pref_boolean_and_cancel_notif";
+    static int expected;
+    static int invalid;
+
+    static void check(boolean ok) { if (!ok) throw new AssertionError(); }
+
+    static void checkCounts() {
+        check(App.prefs.edits == expected && App.prefs.writes == expected
+                && App.prefs.applies == expected && Notifications.cancelled == expected);
+    }
+
+    static Intent make(String key, int id) {
+        return PendingActionReceiver.makeWriteBoolPrefAndCancelNotif(ctx, key, true, id).intent;
+    }
+
+    static void valid(String key, int id) {
+        Intent intent = make(key, id);
+        check(!intent.identifier.equals(make(key, id).identifier));
+        receiver.onReceive(ctx, intent);
+        expected++;
+        checkCounts();
+        check(key.equals(App.prefs.last) && Notifications.last == id);
+    }
+
+    static Intent action(String name, Object key, Object value, Object id) {
+        return new Intent(name).putExtra("bool_pref_key", key)
+                .putExtra("bool_pref_value", value).putExtra("notif_id", id);
+    }
+
+    static void reject(Intent intent) {
+        receiver.onReceive(ctx, intent);
+        checkCounts();
+        invalid++;
+    }
+
+    public static void main(String[] args) {
+        String prefix = "do_not_show_notification_";
+        String key = prefix + "8";
+        String dynamic = prefix + "9example.first";
+        var ids = PendingActionReceiver.postIds;
+        ids.put("example.first", 10000);
+        ids.put("example.second", 10001);
+        valid("GmsCore_power_exemption_prompt_dismissed_2", 7);
+        valid("GmsCore_background_data_exemption_prompt_dismissed", 11);
+        valid(key, 8);
+        valid(prefix + "14", 14);
+        valid(dynamic, 10000);
+        valid(prefix + "9example.second", 10001);
+        reject(null);
+        reject(new Intent(ACTION));
+        Intent missing = new Intent(ACTION);
+        missing.data = null;
+        reject(missing);
+        Intent corrupt = new Intent(ACTION);
+        corrupt.data = new Bundle() { public int size() { throw new IllegalStateException(); } };
+        reject(corrupt);
+        reject(action(ACTION, key, true, 8).putExtra("foreign", 1));
+        for (String name : new String[]{null, "", "unknown", "write_gosps_and_cancel_notif"})
+            reject(action(name, key, true, 8));
+        for (Object k : new Object[]{null, 8, "", prefix + "14", prefix + "12", "enabled_redirections"})
+            reject(action(ACTION, k, true, 8));
+        for (Object value : new Object[]{null, "true", false, 1})
+            reject(action(ACTION, key, value, 8));
+        for (Object id : new Object[]{null, "8", 8L, 0, -1, 7, 12, 14, 10000})
+            reject(action(ACTION, key, true, id));
+        reject(action(ACTION, prefix + "12", true, 12));
+        reject(action(ACTION, dynamic, true, 10001));
+        reject(action(ACTION, prefix + "9", true, 10000));
+        reject(action(ACTION, prefix + "9unknown", true, 10000));
+        Intent stale = make(dynamic, 10000);
+        ids.clear();
+        reject(stale);
+        try {
+            make("enabled_redirections", 8);
+            throw new AssertionError();
+        } catch (IllegalArgumentException expectedError) {}
+        try {
+            PendingActionReceiver.makeWriteBoolPrefAndCancelNotif(ctx, key, false, 8);
+            throw new AssertionError();
+        } catch (IllegalArgumentException expectedError) {}
+        checkCounts();
+        System.out.println("Notification actions passed " + expected + " valid deliveries, " + invalid
+                + " rejected broadcasts and two invalid factories");
+    }
+}

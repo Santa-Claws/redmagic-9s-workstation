@@ -1,0 +1,82 @@
+// The actual requireCaller logic and transformed one-way handler run on this synthetic host.
+data class ApplicationInfo(val uid: Int, val packageName: String, val enabled: Boolean)
+class PackageManager {
+    class NameNotFoundException : Exception()
+    var owners: Array<String>? = arrayOf("example.first")
+    var info = ApplicationInfo(1234, "example.first", true)
+    var resolvedUid = 1234
+    var missing = false
+    fun getPackagesForUid(uid: Int) = owners
+    fun getApplicationInfo(pkg: String, flags: Int): ApplicationInfo {
+        if (missing) throw NameNotFoundException()
+        return info
+    }
+    fun getPackageUid(pkg: String, flags: Int) = resolvedUid
+}
+class Context { val packageManager = PackageManager() }
+object Binder { fun getCallingUid() = 1234 }
+object App {
+    private val ctx = Context()
+    fun ctx() = ctx
+}
+object GmsCompat {
+    fun isEnabledFor(app: ApplicationInfo, disabled: Boolean): Boolean =
+        error("client must never ask for privileged eligibility")
+}
+object Log {
+    var calls = 0
+    fun w(tag: String, msg: String) {
+        check(tag == "GmsCompat" && msg == "Play Integrity notification unsupported in disabled profile")
+        calls++
+    }
+}
+
+@ROLE@
+
+interface Client {
+    fun showPlayIntegrityNotification(pkgName: String, isBlocked: Boolean)
+}
+class Handler : Client {
+@HANDLER@
+}
+
+fun main() {
+    val pm = App.ctx().packageManager
+    val owner = "example.first"
+    val original = pm.info
+    for (signal in listOf(false, true)) {
+        val handler = Handler()
+        Log.calls = 0
+        fun denied(name: String = owner) {
+            try {
+                handler.showPlayIntegrityNotification(name, signal)
+                error("accepted untrusted caller")
+            } catch (_: SecurityException) {}
+        }
+        denied("example.other")
+        pm.owners = null
+        denied()
+        pm.owners = arrayOf(owner, "example.other")
+        denied()
+        pm.owners = arrayOf(owner)
+        pm.missing = true
+        denied()
+        pm.missing = false
+        for (bad in listOf(original.copy(uid = 1235), original.copy(enabled = false),
+                original.copy(packageName = "example.other"))) {
+            pm.info = bad
+            denied()
+        }
+        pm.info = original
+        pm.resolvedUid = 1235
+        denied()
+        check(Log.calls == 0)
+        pm.resolvedUid = 1234
+        handler.showPlayIntegrityNotification(owner, signal)
+        check(Log.calls == 1)
+        handler.showPlayIntegrityNotification(owner, !signal)
+        denied("example.other")
+        check(Log.calls == 1)
+    }
+    println("One-way caller checks and unsupported diagnostic passed for both signal values")
+}

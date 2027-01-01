@@ -1,0 +1,136 @@
+package app.grapheneos.gmscompat;
+
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
+import android.os.Binder;
+import android.os.Process;
+import android.os.UserHandle;
+
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+
+/** Identity checks only. This preview has no enabled compatibility roles. */
+public final class SdkIdentity {
+    private SdkIdentity() {}
+
+    private static final String CORE = "com.google.android.gms";
+    private static final String STORE = "com.android.vending";
+    private static final String OLD_PIN =
+            "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83";
+    private static final String MAIN_PIN =
+            "7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053";
+    private static final String CORE_PIN =
+            "5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402";
+
+    private static boolean ownerApp(int uid) {
+        return uid >= Process.FIRST_APPLICATION_UID && uid <= Process.LAST_APPLICATION_UID
+                && Process.isApplicationUid(uid)
+                && Process.myUserHandle().equals(UserHandle.getUserHandleForUid(uid));
+    }
+
+    private static PackageInfo installed(PackageManager pm, int uid, String name)
+            throws PackageManager.NameNotFoundException {
+        if (!ownerApp(Process.myUid()) || !ownerApp(uid) || uid == Process.myUid()
+                || name == null || name.isBlank() || name.contains(":")) {
+            throw new SecurityException();
+        }
+        // A filtered singleton alone does not exclude a hidden shared UID peer.
+        String[] names = pm.getPackagesForUid(uid);
+        if (names == null || names.length != 1 || !name.equals(names[0])
+                || !name.equals(pm.getNameForUid(uid))) throw new SecurityException();
+        PackageInfo p = pm.getPackageInfo(name, PackageManager.PackageInfoFlags.of(
+                PackageManager.GET_SIGNING_CERTIFICATES));
+        ApplicationInfo a = p.applicationInfo;
+        int mask = ApplicationInfo.FLAG_INSTALLED | ApplicationInfo.FLAG_SYSTEM
+                | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP | ApplicationInfo.FLAG_SUSPENDED
+                | ApplicationInfo.FLAG_DEBUGGABLE | ApplicationInfo.FLAG_TEST_ONLY;
+        if (a == null || !a.enabled || a.isArchived || a.uid != uid || p.sharedUserId != null
+                || !name.equals(p.packageName) || !name.equals(a.packageName)
+                || (a.flags & mask) != ApplicationInfo.FLAG_INSTALLED || pm.isInstantApp(name)) {
+            throw new SecurityException();
+        }
+        return p;
+    }
+
+    private static PackageInfo caller(Context ctx, String expected) {
+        try {
+            int uid = Binder.getCallingUidOrThrow();
+            PackageManager pm = ctx.getPackageManager();
+            return installed(pm, uid, expected == null ? pm.getNameForUid(uid) : expected);
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            throw new SecurityException();
+        }
+    }
+
+    /** Untrusted third-party identity only. Never use this to authorize a role. */
+    public static String requireClient(Context ctx, String expected) {
+        String name = caller(ctx, expected).packageName;
+        if (CORE.equals(name) || STORE.equals(name)) throw new SecurityException();
+        return name;
+    }
+
+    private static boolean matches(Signature cert, String pin) throws NoSuchAlgorithmException {
+        return cert != null && MessageDigest.isEqual(HexFormat.of().parseHex(pin),
+                MessageDigest.getInstance("SHA-256").digest(cert.toByteArray()));
+    }
+
+    private static boolean signed(SigningInfo s, String... pins) throws NoSuchAlgorithmException {
+        if (s == null || s.hasMultipleSigners()) return false;
+        Signature[] current = s.getApkContentsSigners();
+        Signature[] history = s.getSigningCertificateHistory();
+        if (current == null || current.length != 1 || !matches(current[0], pins[pins.length - 1])
+                || history == null || history.length != pins.length) return false;
+        for (int i = 0; i < pins.length; ++i) {
+            if (!matches(history[i], pins[i])) return false;
+        }
+        return true;
+    }
+
+    private static boolean reviewedSnapshot(PackageInfo p) throws NoSuchAlgorithmException {
+        return switch (p.packageName) {
+            case CORE -> p.getLongVersionCode() == 263234035L
+                    && signed(p.signingInfo, OLD_PIN, MAIN_PIN, CORE_PIN);
+            case STORE -> p.getLongVersionCode() == 85312740L
+                    && signed(p.signingInfo, OLD_PIN, MAIN_PIN);
+            default -> false;
+        };
+    }
+
+    private static boolean withinCaps(PackageInfo p) {
+        long v = p.getLongVersionCode();
+        return v > 0 && ((CORE.equals(p.packageName) && v <= 245099999L)
+                || (STORE.equals(p.packageName) && v <= 84459999L));
+    }
+
+    private static boolean enabled(PackageInfo p) {
+        try {
+            if (!reviewedSnapshot(p) || !withinCaps(p)) return false;
+        } catch (NoSuchAlgorithmException | RuntimeException e) {
+            return false;
+        }
+        // Even future matching metadata cannot supply missing framework eligibility.
+        return false;
+    }
+
+    public static String requireRole(Context ctx, String expected) {
+        PackageInfo p = caller(ctx, expected);
+        if (!enabled(p)) throw new SecurityException();
+        return p.packageName;
+    }
+
+    /** UI lookup only, using the companion's own Owner context. */
+    public static boolean isEnabledFor(Context ctx, String name) {
+        if (!CORE.equals(name) && !STORE.equals(name)) return false;
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            return enabled(installed(pm, pm.getPackageUid(name, 0), name));
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return false;
+        }
+    }
+}

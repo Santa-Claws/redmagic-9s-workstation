@@ -1,0 +1,63 @@
+// test.py splits each public top-level type into a test-only file.
+package android.os;
+public class Binder {
+    public static int caller;
+    public static int getCallingUidOrThrow() {
+        if (caller < 0) throw new IllegalStateException();
+        return caller;
+    }
+}
+public record UserHandle(int id) {
+    public static UserHandle getUserHandleForUid(int uid) { return new UserHandle(uid / 100000); }
+}
+public class Process {
+    public static int self = 10100;
+    public static int myUid() { return self; }
+    public static UserHandle myUserHandle() { return UserHandle.getUserHandleForUid(self); }
+    public static boolean isApplicationUid(int uid) { return uid % 100000 >= 10000 && uid % 100000 < 20000; }
+}
+package android.content;
+public class Context {
+    public final android.content.pm.PackageManager pm = new android.content.pm.PackageManager();
+    public android.content.pm.PackageManager getPackageManager() { return pm; }
+}
+package android.content.pm;
+public class ApplicationInfo {
+    public String packageName;
+    public boolean enabled = true, isArchived;
+    public int uid = 10101, flags = 8388608;
+}
+public class PackageInfo {
+    public String packageName, sharedUserId;
+    public ApplicationInfo applicationInfo = new ApplicationInfo();
+    public SigningInfo signingInfo;
+    public long version;
+    public long getLongVersionCode() { return version; }
+}
+public class PackageManager {
+    public static class NameNotFoundException extends Exception {}
+    public record PackageInfoFlags(long value) {
+        public static PackageInfoFlags of(long flags) { return new PackageInfoFlags(flags); }
+    }
+    public PackageInfo p = new PackageInfo();
+    public String name;
+    public String[] names;
+    public boolean instant, absent;
+    public int getPackageUid(String n, int flags) { return p.applicationInfo.uid; }
+    public String getNameForUid(int uid) { return name; }
+    public String[] getPackagesForUid(int uid) { return names; }
+    public boolean isInstantApp(String n) { return instant; }
+    public PackageInfo getPackageInfo(String n, PackageInfoFlags flags) throws NameNotFoundException {
+        if (absent) throw new NameNotFoundException();
+        if (flags.value() != 0x08000000L) throw new AssertionError();
+        return p;
+    }
+}
+public record Signature(byte[] toByteArray) {}
+public class SigningInfo {
+    public boolean multiple;
+    public Signature[] current, history;
+    public boolean hasMultipleSigners() { return multiple; }
+    public Signature[] getApkContentsSigners() { return current; }
+    public Signature[] getSigningCertificateHistory() { return history; }
+}

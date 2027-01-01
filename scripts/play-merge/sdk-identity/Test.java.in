@@ -1,0 +1,126 @@
+import android.content.Context;
+import android.content.pm.*;
+import android.os.Binder;
+import android.os.Process;
+import app.grapheneos.gmscompat.SdkIdentity;
+import com.android.apksig.SigningCertificateLineage;
+
+import java.io.File;
+import java.util.function.Consumer;
+
+class Test {
+    static final String CLIENT = "org.example.client";
+    static int checks;
+    static void check(boolean ok) {
+        ++checks;
+        if (!ok) throw new AssertionError("failed check " + checks);
+    }
+    static void denied(Runnable call) {
+        try {
+            call.run();
+        } catch (SecurityException expected) {
+            check(true);
+            return;
+        }
+        throw new AssertionError("unexpected acceptance at " + (checks + 1));
+    }
+    static Context fixture(String name) {
+        Context ctx = new Context();
+        Binder.caller = ctx.pm.p.applicationInfo.uid;
+        Process.self = 10100;
+        ctx.pm.name = ctx.pm.p.packageName = ctx.pm.p.applicationInfo.packageName = name;
+        ctx.pm.names = new String[]{name};
+        return ctx;
+    }
+    static void reject(Consumer<PackageManager> mutate) {
+        Context ctx = fixture(CLIENT);
+        mutate.accept(ctx.pm);
+        denied(() -> SdkIdentity.requireClient(ctx, null));
+        denied(() -> SdkIdentity.requireClient(ctx, CLIENT));
+    }
+    // Private policy predicates are never exposed by the companion.
+    static boolean test(String method, PackageInfo p) throws Exception {
+        var m = SdkIdentity.class.getDeclaredMethod(method, PackageInfo.class);
+        m.setAccessible(true);
+        return (boolean) m.invoke(null, p);
+    }
+    static void review(String path, String name, long version, long cap) throws Exception {
+        Context ctx = fixture(name);
+        PackageInfo p = ctx.pm.p;
+        p.version = version;
+        var certs = SigningCertificateLineage.readFromApkFile(new File(path)).getCertificatesInLineage();
+        Signature[] history = new Signature[certs.size()];
+        for (int i = 0; i < history.length; ++i) history[i] = new Signature(certs.get(i).getEncoded());
+        Signature last = history[history.length - 1];
+        SigningInfo s = p.signingInfo = new SigningInfo();
+        s.history = history;
+        s.current = new Signature[]{last};
+        check(test("reviewedSnapshot", p));
+        check(!test("withinCaps", p));
+        denied(() -> SdkIdentity.requireClient(ctx, null));
+        denied(() -> SdkIdentity.requireRole(ctx, name));
+        denied(() -> SdkIdentity.requireRole(ctx, null));
+        check(!SdkIdentity.isEnabledFor(ctx, name));
+        for (long v : new long[]{0, cap, cap + 1, version - 1, version + 1, version + (1L << 32)}) {
+            p.version = v;
+            check(!test("reviewedSnapshot", p));
+            check(test("withinCaps", p) == (v == cap));
+            denied(() -> SdkIdentity.requireRole(ctx, name));
+        }
+        p.version = version;
+        for (Signature[] wrong : new Signature[][]{null, {}, {null}, {history[0]}, {last, last},
+                {new Signature(new byte[]{0})}}) {
+            s.current = wrong;
+            check(!test("reviewedSnapshot", p));
+        }
+        s.current = new Signature[]{last};
+        for (Signature[] wrong : new Signature[][]{null, {}, {last}, {last, history[0]},
+                {history[0], last, last}}) {
+            s.history = wrong;
+            check(!test("reviewedSnapshot", p));
+        }
+        s.history = history.clone();
+        s.history[0] = null;
+        check(!test("reviewedSnapshot", p));
+        s.history = history;
+        s.multiple = true;
+        check(!test("reviewedSnapshot", p));
+        p.signingInfo = null;
+        check(!test("reviewedSnapshot", p));
+    }
+    public static void main(String[] args) throws Exception {
+        Context ctx = fixture(CLIENT);
+        check(CLIENT.equals(SdkIdentity.requireClient(ctx, CLIENT)));
+        check(CLIENT.equals(SdkIdentity.requireClient(ctx, null)));
+        denied(() -> SdkIdentity.requireClient(ctx, "org.example.wrong"));
+        denied(() -> SdkIdentity.requireRole(ctx, null));
+        check(!SdkIdentity.isEnabledFor(ctx, CLIENT));
+        check(!SdkIdentity.isEnabledFor(ctx, null));
+        for (int uid : new int[]{-1, 0, 1000, 9999, 10100, 20000, 99000, 110101}) {
+            reject(pm -> Binder.caller = pm.p.applicationInfo.uid = uid);
+        }
+        reject(pm -> Process.self = 110100);
+        reject(pm -> Process.self = 1000);
+        reject(pm -> pm.names = null);
+        reject(pm -> pm.names = new String[0]);
+        reject(pm -> pm.names = new String[]{CLIENT, "peer"});
+        reject(pm -> pm.name = "hidden:10101");
+        reject(pm -> pm.name = null);
+        reject(pm -> pm.p.sharedUserId = "hidden");
+        reject(pm -> pm.p.packageName = "other");
+        reject(pm -> pm.p.applicationInfo.packageName = "other");
+        reject(pm -> pm.p.applicationInfo.uid++);
+        reject(pm -> pm.p.applicationInfo.enabled = false);
+        reject(pm -> pm.p.applicationInfo.isArchived = true);
+        reject(pm -> pm.p.applicationInfo = null);
+        reject(pm -> pm.p.applicationInfo.flags = 0);
+        for (int flag : new int[]{1, 2, 128, 256, 1073741824}) {
+            reject(pm -> pm.p.applicationInfo.flags |= flag);
+        }
+        reject(pm -> pm.absent = true);
+        reject(pm -> pm.instant = true);
+        review(args[0], "com.google.android.gms", 263234035L, 245099999L);
+        review(args[1], "com.android.vending", 85312740L, 84459999L);
+        System.out.println(checks + " checks passed. No enabled roles.");
+    }
+}

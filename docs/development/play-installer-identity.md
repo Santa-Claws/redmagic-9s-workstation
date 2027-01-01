@@ -4,6 +4,8 @@
 
 The least invasive direct path requires an independently authenticated publisher build that declares the ordinary request. Re-evaluate the complete release and [compatibility caps](play-update-policy.md) before considering it. In the meantime, a user can independently choose a separate trusted ordinary distribution source for an app it publishes. That source must own its own user-initiated transaction, use Android’s own source approval and require fresh platform confirmation per install. A helper accepting Store sessions, APKs, intents or commands would change attribution. Do not add such a relay. No alternative tested here enables Play Store installs or updates of Core and Store.
 
+The [consent replay](play-installer-consent.md) separates the Settings source switch from Android’s per-install decision. Even an allowed source needs a valid declaration.
+
 ## What changed
 
 The [earlier lifecycle model](play-installer-lifecycle.md) relied on a test flag for fresh APK verification. This independent host fixture can instead verify the actual private historical release and feed its reviewed identity into an in-memory lifecycle test. It has **no approval output**. Missing evidence, new release information and the known missing request all stop the review.

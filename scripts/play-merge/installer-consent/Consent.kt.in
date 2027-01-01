@@ -1,0 +1,185 @@
+package fixture
+
+import fixture.Oracle.*
+import fixture.Legacy.AppOpsManager
+import fixture.Legacy.AppOpsManager.*
+import fixture.Legacy.Log
+
+object Consent {
+    private const val LOG_TAG = "fixture"
+    private const val PERMISSION = Manifest.permission.REQUEST_INSTALL_PACKAGES
+    private const val USER_ACTION_REASON_ANONYMOUS_SOURCE = 1
+    private const val USER_ACTION_REASON_UNKNOWN_SOURCE = 2
+    private const val ABORT_REASON_INTERNAL_ERROR = 3
+    private const val localLogv = false
+    private val context = Context()
+    private val packageManager = context.packageManager
+    private val appOpsManager: AppOpsManager? = AppOpsManager()
+    private val newPackageInfo: ApplicationInfo? = null
+    private val ApplicationInfo.packageName get() = packageManager.getPackagesForUid(uid).single()
+    private fun Context.getPackageInfoWithPermissions(pkg: String): PackageInfo? =
+        packageManager.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS)
+
+    /* SETTINGS */
+
+    private data class AppOpRequestInfo(val originatingPackage: String?, val originatingUid: Int,
+                                        val attributionTag: String?)
+    private class Session(val installerAttributionTag: String, val originatingUid: Int)
+    private lateinit var appOpRequestInfo: AppOpRequestInfo
+    private object PackageUtil {
+        fun isDocumentsManager(context: Context, uid: Int) = false
+        fun getSystemDownloadsProviderInfo(pm: PackageManager, uid: Int): ApplicationInfo? = null
+    }
+    private object Process {
+        const val INVALID_UID = -1
+        fun myUserHandle() = 0
+    }
+    private object UserManager {
+        const val DISALLOW_INSTALL_APPS = "all"
+        const val DISALLOW_INSTALL_UNKNOWN_SOURCES = "local"
+        const val DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY = "global"
+        var blocked: String? = null
+        fun hasUserRestrictionForUser(restriction: String, user: Int): Boolean {
+            check(user == 0)
+            return restriction == blocked
+        }
+    }
+    private val userManager: UserManager? = UserManager
+    private data class CallerInfo(val packageName: String?, val uid: Int = INDEPENDENT)
+    private object TextUtils { fun equals(a: String?, b: String?) = a == b }
+    private object EventLog { fun writeEvent(vararg values: Any) {} }
+    private fun isPermissionGranted(pm: PackageManager, perm: String, name: String): Boolean {
+        check(perm == Manifest.permission.INSTALL_PACKAGES && name == SOURCE_NAME)
+        return false
+    }
+    private val intent = Intent
+    /* POLICY */
+    private object Intent {
+        const val EXTRA_INSTALLER_PACKAGE_NAME = "installer"
+        var candidate: String? = null
+        fun getStringExtra(key: String): String? {
+            check(key == EXTRA_INSTALLER_PACKAGE_NAME)
+            return candidate
+        }
+        fun removeExtra(key: String) {
+            check(key == EXTRA_INSTALLER_PACKAGE_NAME)
+            candidate = null
+        }
+        const val EXTRA_ORIGINATING_UID = "synthetic"
+        fun getIntExtra(key: String, fallback: Int): Int = error("ordinary caller cannot set origin")
+    }
+    private fun getSystemDownloadsProviderInfo(pm: PackageManager, uid: Int): ApplicationInfo? = null
+    /* RESOLVE */
+    private fun attribution(callingUid: Int, callingPackage: String?, sessionInfo: Session?) {
+        var callingAttributionTag: String? = null
+        var originatingUid: Int
+        var originatingUidFromSessionInfo = Process.INVALID_UID
+        /* ORIGIN */
+        /* ATTRIBUTION */
+        check(originatingUidFromSessionInfo == STORE)
+        check(appOpRequestInfo == AppOpRequestInfo(SOURCE_NAME, INDEPENDENT, "fixture-tag"))
+    }
+
+    open class InstallStage(val stageCode: Int) {
+        companion object { const val STAGE_READY = 1; const val STAGE_ABORTED = 2 }
+    }
+    private class InstallAborted(val reason: Int): InstallStage(STAGE_ABORTED)
+    private class InstallReady: InstallStage(STAGE_READY)
+    private class InstallUserActionRequired(val reason: Int, val appSnippet: Int? = null,
+            val unknownSourcePackageName: String? = null): InstallStage(3)
+    private class PromptBoundary: InstallStage(4)
+    private fun getAppSnippet(ctx: Context, source: ApplicationInfo) = source.uid
+    private fun generateConfirmationSnippet(): InstallStage = PromptBoundary()
+    /* SOURCE */
+
+    private fun settings(uid: Int, mode: Int) {
+        val app = packageManager.getPackagesForUid(uid)?.single()?.let {
+            packageManager.getApplicationInfo(it, 0)
+        }
+        val legacy = Legacy.InstallAppsState()
+        legacy.appOpMode = mode
+        legacy.permissionRequested = uid == INDEPENDENT
+        check(legacy.canInstallApps() == (mode == MODE_ALLOWED))
+        check(legacy.isPotentialAppSource() == (uid == INDEPENDENT || mode != MODE_DEFAULT))
+        check(installUnknownAppsFilter(context, app) == (uid == INDEPENDENT))
+    }
+
+    @JvmStatic fun main(args: Array<String>) {
+        for (blocked in listOf("all", "local", "global", null)) {
+            UserManager.blocked = blocked
+            check(getDevicePolicyRestrictions(false) == blocked)
+        }
+        for (name in listOf(STORE_NAME, SOURCE_NAME, null)) {
+            Intent.candidate = name
+            maybeRemoveInvalidInstallerPackageName(CallerInfo(SOURCE_NAME))
+            check(Intent.candidate == name?.takeIf { it == SOURCE_NAME })
+        }
+        val oracle = Oracle()
+        val ops = checkNotNull(appOpsManager)
+        val modes = listOf(MODE_ALLOWED, MODE_DEFAULT, MODE_ERRORED, MODE_IGNORED)
+        var rejected = 0
+        var admitted = 0
+        var returns = 0
+        for (mode in modes) {
+            for (uid in listOf(STORE, INDEPENDENT, OTHER, 12004)) {
+                settings(uid, mode)
+                for (session in listOf(1, 2, 3)) {
+                    val expected = uid == INDEPENDENT && session == 2
+                    val v2 = Replay.isCallerSessionOwner(oracle.mPackageInstaller, uid, session) &&
+                            Replay.isInstallPermissionGrantedOrRequested(context, uid, false)
+                    check(oracle.v1(uid, session) == expected && v2 == expected)
+                    if (!expected) { rejected++; continue }
+                    admitted++
+                    // A non-authoritative preferred name and different session origin must
+                    // never replace the single ordinary caller for the source operation.
+                    attribution(uid, STORE_NAME, Session("fixture-tag", STORE))
+                    val legacy = Legacy()
+                    ops.observed = mode
+                    val reads = ops.reads
+                    val first = handleUnknownSources(appOpRequestInfo)
+                    val v1 = legacy.initial(mode)
+                    check(ops.reads == reads + 1 && legacy.mAppOpsManager.reads == 1)
+                    val recorded = if (mode == MODE_DEFAULT) MODE_ERRORED else mode
+                    check(ops.observed == recorded && legacy.mAppOpsManager.observed == recorded)
+                    when (mode) {
+                        MODE_ALLOWED -> check(first is InstallReady && v1 == Legacy.CONFIRM_BOUNDARY)
+                        MODE_IGNORED -> check(first is InstallAborted && v1 == Legacy.STOP)
+                        else -> {
+                            check(first is InstallUserActionRequired &&
+                                first.reason == USER_ACTION_REASON_UNKNOWN_SOURCE &&
+                                first.unknownSourcePackageName == SOURCE_NAME &&
+                                first.appSnippet == INDEPENDENT && v1 == Legacy.DLG_EXTERNAL_SOURCE_BLOCKED)
+                            for (after in modes) {
+                                // Replay each return independently, without a persisted decision.
+                                val attempt = Legacy()
+                                check(attempt.initial(mode) == Legacy.DLG_EXTERNAL_SOURCE_BLOCKED)
+                                ops.observed = after
+                                val result = reattemptInstall()
+                                val old = attempt.returned(after, Legacy.REQUEST_TRUST_EXTERNAL_SOURCE,
+                                    if (after == MODE_ALLOWED) 0 else -1)
+                                if (after == MODE_ALLOWED) {
+                                    check(result is PromptBoundary && old == Legacy.CONFIRM_BOUNDARY)
+                                } else {
+                                    check(result is InstallAborted && old == Legacy.STOP)
+                                }
+                                check(attempt.mAllowUnknownSources == (after == MODE_ALLOWED))
+                                returns++
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        check(rejected == 44 && admitted == 4 && returns == 8)
+        check(Legacy().returned(MODE_ALLOWED, 99, -1) == Legacy.STOP)
+        val old = Legacy()
+        old.mOriginatingPackage = null
+        val before = ops.reads
+        val anonymous = handleUnknownSources(AppOpRequestInfo(null, Process.INVALID_UID, null))
+        check(anonymous is InstallUserActionRequired &&
+            anonymous.reason == USER_ACTION_REASON_ANONYMOUS_SOURCE)
+        check(old.initial(MODE_ALLOWED) == Legacy.DLG_ANONYMOUS_SOURCE && before == ops.reads)
+        println("PASS 4 restriction and 3 attribution checks, 16 Settings comparisons, $rejected rejected and $admitted eligible source checks, " +
+                "$returns Settings returns, wrong callback and anonymous-source controls. No approvals.")
+    }
+}

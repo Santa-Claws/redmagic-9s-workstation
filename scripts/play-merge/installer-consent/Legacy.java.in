@@ -1,0 +1,73 @@
+package fixture;
+import fixture.Oracle.Manifest;
+
+class Legacy {
+    static final int REQUEST_TRUST_EXTERNAL_SOURCE = 1, DLG_EXTERNAL_SOURCE_BLOCKED = 2,
+        DLG_ANONYMOUS_SOURCE = 3, STOP = 4, CONFIRM_BOUNDARY = 5;
+    static final String TAG = "test";
+    static class Log {
+        static void i(String tag, String m) {}
+        static void e(String tag, String m) {}
+    }
+    static class Intent {}
+    static class DialogFragment { void dismissAllowingStateLoss() {} }
+    Legacy getFragmentManager() { return this; }
+    Object findFragmentByTag(String tag) { return null; }
+    static class ApplicationInfo { String packageName = "example.target"; }
+    static class PackageUtil {
+        static ApplicationInfo getSystemDownloadsProviderInfo(Oracle.PackageManager pm, int uid) {
+            return null;
+        }
+    }
+    static class AppOpsManager {
+        static final int MODE_ALLOWED = 0, MODE_IGNORED = 1, MODE_ERRORED = 2, MODE_DEFAULT = 3;
+        int observed, reads;
+        static String permissionToOp(String permission) {
+            if (!Manifest.permission.REQUEST_INSTALL_PACKAGES.equals(permission)) throw new AssertionError();
+            return "fixture-op";
+        }
+        void validate(String op, int uid, String pkg) {
+            if (!"fixture-op".equals(op) || uid != Oracle.INDEPENDENT ||
+                    !Oracle.SOURCE_NAME.equals(pkg)) throw new AssertionError("wrong attribution");
+        }
+        int noteOpNoThrow(String op, int uid, String pkg, String tag, String reason) {
+            validate(op, uid, pkg);
+            if (!"fixture-tag".equals(tag)) throw new AssertionError("wrong tag");
+            reads++;
+            return observed;
+        }
+        // Only the default-to-blocked transition is permitted in this in-memory double.
+        void setMode(String op, int uid, String pkg, int next) {
+            validate(op, uid, pkg);
+            if (observed != MODE_DEFAULT || next != MODE_ERRORED) throw new AssertionError();
+            observed = next;
+        }
+    }
+
+    /* SETTINGS */
+    /* CALLBACK */
+
+    final Oracle.PackageManager mPm = new Oracle.PackageManager();
+    final ApplicationInfo mPkgInfo = new ApplicationInfo();
+    final AppOpsManager mAppOpsManager = new AppOpsManager();
+    int mOriginatingUid = Oracle.INDEPENDENT, stage;
+    String mCallingPackage = Oracle.STORE_NAME, mCallingAttributionTag = "fixture-tag";
+    String mOriginatingPackage = getPackageNameForUid(mOriginatingUid);
+    boolean mAllowUnknownSources, mLocalLOGV;
+
+    void finish() { stage = STOP; }
+    void showDialogInner(int which) { stage = which; }
+    // Session-based boundary only. No UI, user choice or install implementation.
+    void initiateInstall() { stage = CONFIRM_BOUNDARY; }
+    int initial(int observed) {
+        mAppOpsManager.observed = observed;
+        handleUnknownSources();
+        return stage;
+    }
+    int returned(int observed, int request, int result) {
+        stage = 0;
+        mAppOpsManager.observed = observed;
+        onActivityResult(request, result, null);
+        return stage;
+    }
+}
