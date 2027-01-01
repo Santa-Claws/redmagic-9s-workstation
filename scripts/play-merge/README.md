@@ -2,6 +2,8 @@
 
 Host integration tests for the frozen tiro LineageOS 23.2 tree. Follow the [upstream contract probe](../../docs/development/gmscompat-port.md) first. The [GrapheneOS model](https://grapheneos.org/usage#sandboxed-google-play) keeps Google apps unprivileged. The [halogenOS 16.2 guide](https://github.com/halogenOS/android_manifest/wiki/Integrating-Sandboxed-Google-Play-(16.2)) supplied a smaller Android 16 QPR2 patch set. Neither project supports this local build.
 
+For the Android 16 and SDK 1011 integration results, see [framework and server replay](../../docs/development/play-services-bundle.md) and [API visibility](../../docs/development/play-services-bundle-api.md). Both run with Play disabled.
+
 ## Run from the workstation repository
 
 Use trusted, private directories outside the ROM checkout. Set SOURCE to the frozen source root, LINEAGE to the build root containing out and .repo/tiro-frozen.xml, LAB to an empty directory and DONOR to the completed upstream contract stage. Use Bash, Git with partial clones, curl, GNU coreutils, Python 3.12+ and a JDK supporting Java 17 and the [parser fixture](parser.sh) (tested with JDK 25). Keep the original completed Soong intermediates available. The compiler builds and runs a small host test from the pinned source. Never run it as root.

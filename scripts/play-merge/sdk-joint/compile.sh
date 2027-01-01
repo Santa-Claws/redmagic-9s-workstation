@@ -2,7 +2,12 @@
 # Invoked in private scratch by run.py, after verification of the complete source set.
 set -euo pipefail
 umask 077
-[[ $# == 4 ]]
+profile=joint
+if [[ $# == 5 && $5 == --services-1011 ]]; then
+    profile=services-1011
+else
+    [[ $# == 4 ]]
+fi
 orig=$(realpath "$1")
 out=$(realpath "$2")
 host=$(realpath "$3")
@@ -36,14 +41,22 @@ PINS
     done | xargs -0 cp --parents -t "$build/includes"
 )
 mapfile -d '' inputs < <(find "$fw" -name '*.aidl' -print0 | sort -z)
-[[ ${#inputs[@]} == 12 ]]
+if [[ $profile == joint ]]; then
+    [[ ${#inputs[@]} == 12 ]]
+else
+    [[ ${#inputs[@]} == 11 ]]
+fi
 "$out/host/linux-x86/bin/aidl" --lang=java --transaction_names --min_sdk_version=current -I"$fw" \
     -I"$orig/frameworks/native/libs/permission/aidl" -I"$build/includes" \
     -p"$out/soong/framework.aidl" -o"$build/gen" "${inputs[@]}"
 mapfile -d '' core < <(find "$fw" frameworks/base/location/java -name '*.java' -print0 | sort -z)
 mapfile -d '' generated < <(find "$build/gen" -name '*.java' -print0 | sort -z)
-mapfile -d '' services < <(find frameworks/base/services/core/java -name '*.java' -print0 | sort -z)
-[[ ${#core[@]} == 111 && ${#generated[@]} == 13 && ${#services[@]} == 37 ]]
+if [[ $profile == joint ]]; then
+    mapfile -d '' services < <(find frameworks/base/services/core/java -name '*.java' -print0 | sort -z)
+    [[ ${#core[@]} == 111 && ${#generated[@]} == 13 && ${#services[@]} == 37 ]]
+else
+    [[ ${#core[@]} == 115 && ${#generated[@]} == 12 && ! -e frameworks/base/services ]]
+fi
 # Exclusively the frozen SDK and stock ROM build outputs. No reference framework
 # classes, generated API bridge or companion on the classpath.
 fwbase=$base/frameworks/base
@@ -64,6 +77,10 @@ for j in "${jars[@]}"; do test -s "$j"; done
 opts=(-XDstringConcat=inline -proc:none -source 17 -target 17 --system "$system"
       --patch-module java.base="$build/base" -sourcepath '' -J-XX:ActiveProcessorCount=4)
 javac -J-Xmx1g "${opts[@]}" -cp "$framework" -d "$build/classes" "${core[@]}" "${generated[@]}"
+if [[ $profile == services-1011 ]]; then
+    printf 'Compiled %d platform sources plus %d generated Java files\n' "${#core[@]}" "${#generated[@]}"
+    exit 0
+fi
 javac -J-Xmx3g "${opts[@]}" -cp "$build/classes:$framework:$server" -d "$build/server" "${services[@]}"
 printf 'Clean build with %d framework and %d server classes\n' \
     "$(find "$build/classes" -name '*.class' | wc -l)" "$(find "$build/server" -name '*.class' | wc -l)"

@@ -18,7 +18,8 @@ from probe import pinned
 from runpy import run_path
 sys.path.insert(0, str(HERE))
 from references import compare
-examine = run_path(str(HERE.parent / "sdk-joint-hidden" / "check.py"))["examine"]
+hidden = run_path(str(HERE.parent / "sdk-joint-hidden" / "check.py"))
+examine = hidden["examine"]
 
 BASE = "soong/.intermediates/frameworks/base/"
 MAIN = BASE + "framework-minus-apex/android_common/"
@@ -58,7 +59,7 @@ def execute(tmp, *cmd):
         raise ValueError("tool failed or produced diagnostics")
 
 
-def rebuild(tmp, out, frozen, java, target):
+def rebuild(tmp, out, frozen, java, target, *, main_count=855):
     module, name, phase, source_pin, dex_pin, edge_pin, library_pin = target
     source = pinned(out, module + phase + "/" + name, source_pin)
     reference = pinned(out, module + "dex/" + name, dex_pin)
@@ -92,7 +93,7 @@ def rebuild(tmp, out, frozen, java, target):
     patch = tmp / ("patch-" + name)
     with ZipFile(tmp / "joint.jar") as joint, ZipFile(patch, "x") as subset:
         names = {x for x in joint.namelist() if x.startswith("android/location/") == (module == LOCATION)}
-        check(len(names) == (855 if module == MAIN else 25), "unexpected class split")
+        check(len(names) == (main_count if module == MAIN else 25), "unexpected class split")
         for x in sorted(names):
             subset.writestr(x, joint.read(x))
     tool = pinned(out, "host/linux-x86/framework/jarjar.jar",
@@ -187,7 +188,10 @@ def main():
         report(tmp, out, replacements)
 
 
-def report(tmp, out, replacements):
+JOINT_REPLAY_FLAGS = "225ab0eae3425cf0b98f53f04c70518857dfdf4166fc01c418d776115ce09484"
+
+
+def report(tmp, out, replacements, *, expected_flags=JOINT_REPLAY_FLAGS):
     def rows(path):
         data = {}
         with path.open() as stream:
@@ -222,8 +226,7 @@ def report(tmp, out, replacements):
     print("Additional flags", dict(Counter(new[n] for n in extra)))
     boot, _ = audit.graph(out)
     compare({n: out / n[4:] for n in boot}, replacements, stock, new)
-    check(audit.digest(tmp / "flags") ==
-          "225ab0eae3425cf0b98f53f04c70518857dfdf4166fc01c418d776115ce09484", "candidate flags changed")
+    check(audit.digest(tmp / "flags") == expected_flags, "candidate flags changed")
 
 
 if __name__ == "__main__":
