@@ -1,0 +1,98 @@
+object Binder {
+    var uid = 10001
+    fun getCallingUid() = uid
+}
+class IEmulatedSettingObserver(val token: IBinder = IBinder()) {
+    val events = ArrayList<Int>()
+    var hook: () -> Unit = {}
+    fun asBinder() = token
+    fun changed(ownerUid: Int) {
+        events.add(ownerUid)
+        hook()
+    }
+}
+private fun denied(block: () -> Unit) {
+    try { block() } catch (_: SecurityException) { return }
+    error("Expected rejection")
+}
+fun main() {
+    val r = Registry()
+    val t = IEmulatedSettingObserver()
+    denied { r.privSettingsRegisterObserver("global", "a", t) }
+    r.owner = "core"
+    val pm = r.ctx.packageManager
+    pm.enabled = false
+    denied { r.privSettingsRegisterObserver("global", "a", t) }
+    pm.enabled = true
+    pm.shared = true
+    denied { r.privSettingsRegisterObserver("global", "a", t) }
+    pm.shared = false
+    pm.eligible = false
+    denied { r.privSettingsRegisterObserver("global", "a", t) }
+    pm.eligible = true
+    pm.mismatch = true
+    denied { r.privSettingsRegisterObserver("global", "a", t) }
+    pm.mismatch = false
+    for ((ns, key) in listOf("config:ns" to "a", "secure" to "a/b", "global" to "x".repeat(257))) {
+        denied { r.privSettingsRegisterObserver(ns, key, t) }
+    }
+    check(t.token.links.isEmpty())
+    check(r.privSettingsRegisterObserver("global", "a", t))
+    check(r.privSettingsRegisterObserver("global", "a", IEmulatedSettingObserver(t.token)))
+    denied { r.privSettingsRegisterObserver("secure", "a", t) }
+    check(t.token.links.size == 1)
+    r.owner = "store"
+    Binder.uid = 10002
+    r.privSettingsUnregisterObserver(t)
+    check(r.privSettingsPutString("global", "a", "other"))
+    r.owner = "core"
+    check(r.privSettingsGetString("global", "a") == null)
+    denied { r.privSettingsUnregisterObserver(t) }
+    denied { r.privSettingsRegisterObserver("global", "a", t) }
+    check(r.privSettingsPutString("global", "a", "same name different uid"))
+    Binder.uid = 10001
+    check(r.privSettingsPutString("secure", "a", "wrong namespace"))
+    check(r.privSettingsPutString("global", "b", "wrong key"))
+    check(t.events.isEmpty())
+    val stale = t.token.links.single()
+    t.hook = {
+        val task = java.util.concurrent.FutureTask {
+            check(r.privSettingsGetString("global", "a") == "ok")
+            r.privSettingsUnregisterObserver(t)
+        }
+        Thread(task).apply { isDaemon = true }.start()
+        task.get(3, java.util.concurrent.TimeUnit.SECONDS)
+    }
+    check(r.privSettingsPutString("global", "a", "ok"))
+    check(t.events == listOf(10001) && t.token.links.isEmpty())
+    check(r.privSettingsRegisterObserver("global", "a", t))
+    stale.binderDied()
+    t.hook = {}
+    check(r.privSettingsPutString("global", "a", null))
+    check(t.events.size == 2)
+    t.token.die()
+    check(!r.privSettingsRegisterObserver("global", "a", t))
+    check(r.privSettingsPutString("global", "a", "dead"))
+    check(t.events.size == 2)
+    val alive = IEmulatedSettingObserver()
+    val faulty = IEmulatedSettingObserver()
+    check(r.privSettingsRegisterObserver("global", "a", alive))
+    check(r.privSettingsRegisterObserver("global", "a", faulty))
+    for (failure in listOf(RemoteException(), IllegalStateException(), DeadObjectException())) {
+        faulty.hook = { throw failure }
+        check(r.privSettingsPutString("global", "a", "x"))
+    }
+    check(r.privSettingsPutString("global", "a", "x"))
+    check(faulty.events.size == 3 && alive.events.size == 4)
+    repeat(127) { check(r.privSettingsRegisterObserver("secure", "a", IEmulatedSettingObserver())) }
+    denied { r.privSettingsRegisterObserver("global", "a", IEmulatedSettingObserver()) }
+    alive.token.die()
+    check(r.privSettingsRegisterObserver("global", "a", IEmulatedSettingObserver()))
+    for (owner in listOf("three", "four", "five")) {
+        r.owner = owner
+        check(r.privSettingsGetString("secure", "x") == null)
+    }
+    r.owner = "six"
+    denied { r.privSettingsRegisterObserver("global", "a", IEmulatedSettingObserver()) }
+    println("Companion ownership, callback, quota and death checks passed")
+}

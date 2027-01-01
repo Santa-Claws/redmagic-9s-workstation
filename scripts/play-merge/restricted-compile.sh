@@ -69,5 +69,6 @@
     test "${#apps[@]}" = 1
     python3 -IB "$here/public-companion/check.py" "$orig" "$out" "$build/overlay"
     python3 -IB "$here/public-companion/full.py" "$orig" "$out" "$build/overlay" "$build" "${apps[0]}"
+    python3 -IB "$here/public-observer/run.py" "$orig" "$out" "$build" "${apps[0]}"
     echo "Restricted host checks passed. Runtime eligibility remains disabled."
 )

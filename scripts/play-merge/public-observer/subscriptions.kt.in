@@ -1,0 +1,72 @@
+    private val observers = HashMap<IBinder, Subscription>()
+
+    private inner class Subscription(val token: IBinder, val callback: IEmulatedSettingObserver,
+                                     val path: String, val uid: Int) : IBinder.DeathRecipient {
+        override fun binderDied() {
+            synchronized(observers) {
+                if (observers[token] === this) observers.remove(token)
+            }
+        }
+    }
+
+    fun addObserver(ns: String, key: String, observer: IEmulatedSettingObserver): Boolean {
+        val token = observer.asBinder()
+        val path = "$ns/$key"
+        val uid = Binder.getCallingUid()
+        synchronized(observers) {
+            val existing = observers[token]
+            if (existing != null) {
+                if (existing.path != path || existing.uid != uid) throw SecurityException()
+                return true
+            }
+            if (observers.size >= 128) throw SecurityException()
+            val sub = Subscription(token, observer, path, uid)
+            observers[token] = sub
+            try {
+                token.linkToDeath(sub, 0)
+            } catch (_: RemoteException) {
+                sub.binderDied()
+                return false
+            } catch (_: RuntimeException) {
+                sub.binderDied()
+                return false
+            }
+            return observers[token] === sub
+        }
+    }
+
+    fun removeObserver(observer: IEmulatedSettingObserver) {
+        val token = observer.asBinder()
+        val sub = synchronized(observers) {
+            val current = observers[token] ?: return
+            if (current.uid != Binder.getCallingUid()) throw SecurityException()
+            observers.remove(token)
+            current
+        }
+        try {
+            token.unlinkToDeath(sub, 0)
+        } catch (_: NoSuchElementException) {
+            // Concurrent death.
+        }
+    }
+
+    private fun notifyObservers(ns: String, key: String) {
+        val path = "$ns/$key"
+        val uid = Binder.getCallingUid()
+        val snapshot = synchronized(observers) {
+            observers.values.filter { it.path == path && it.uid == uid }
+        }
+        for (sub in snapshot) {
+            if (synchronized(observers) { observers[sub.token] !== sub }) continue
+            try {
+                sub.callback.changed(sub.uid)
+            } catch (_: DeadObjectException) {
+                sub.binderDied()
+            } catch (_: RemoteException) {
+                // Transient failure. Continue unrelated deliveries.
+            } catch (_: RuntimeException) {
+                // A failed local callback must not escape a successful write.
+            }
+        }
+    }
+}

@@ -1,0 +1,185 @@
+package com.android.internal.gmscompat;
+
+import java.util.*;
+
+// Synthetic Android runtime. Adapter and both resolver entry points are extracted unchanged.
+class Binder {
+    static int uid = 42;
+    static int getCallingUid() { return uid; }
+    static long clearCallingIdentity() { int old = uid; uid = Process.myUid(); return old; }
+    static void restoreCallingIdentity(long token) { uid = (int) token; }
+}
+class Process { static int myUid() { return 10001; } }
+class UserHandle {
+    static final int USER_SYSTEM = 0;
+    static int user = 0;
+    static int myUserId() { return user; }
+}
+class Log { static void w(String tag, String msg) {} }
+class GmsCompat {
+    static boolean enabled = true;
+    static boolean isEnabled() { return enabled; }
+    static int appContext() { return 1; }
+}
+class GmsCompatLib {
+    static boolean trusted = true;
+    static boolean isTrustedCompanion(int context, int uid) {
+        if (Binder.uid != Process.myUid()) throw new AssertionError();
+        return trusted && uid == 42;
+    }
+}
+record Uri(java.net.URI value) {
+    static Uri parse(String s) { return new Uri(java.net.URI.create(s)); }
+    String getScheme() { return value.getScheme(); }
+    String getAuthority() { return value.getAuthority(); }
+    String getQuery() { return value.getQuery(); }
+    String getFragment() { return value.getFragment(); }
+    List<String> getPathSegments() {
+        return Arrays.stream(value.getPath().split("/")).filter(s -> !s.isEmpty()).toList();
+    }
+}
+class Settings {
+    static class Global { static boolean isKnownKey(String key) { return key.equals("known"); } }
+    static class Secure extends Global {}
+    static class NameValueTable {
+        static Uri getUriFor(Uri base, String key) { return Uri.parse(base.value() + "/" + key); }
+    }
+}
+class RemoteException extends Exception {
+    RuntimeException rethrowFromSystemServer() { return new RuntimeException(this); }
+}
+class IEmulatedSettingObserver {
+    abstract static class Stub { public abstract void changed(int ownerUid); }
+}
+class IContentObserver {}
+class ContentObserver {
+    int changes;
+    Uri uri;
+    Runnable hook = () -> {};
+    IContentObserver stock;
+    IContentObserver getContentObserver() {
+        if (stock == null) stock = new IContentObserver();
+        return stock;
+    }
+    IContentObserver releaseContentObserver() { var old = stock; stock = null; return old; }
+    void dispatchChange(boolean self, Uri local) {
+        if (self || Binder.uid != Process.myUid()) throw new AssertionError();
+        changes++;
+        uri = local;
+        hook.run();
+    }
+    // Verify identity comparison, including hostile equals/hashCode.
+    public int hashCode() { throw new AssertionError(); }
+    public boolean equals(Object o) { throw new AssertionError(); }
+}
+class GmsCompatApp {
+    static final ArrayList<IEmulatedSettingObserver.Stub> live = new ArrayList<>();
+    static final GmsCompatApp service = new GmsCompatApp();
+    static String fault = "";
+    static Runnable registrationHook = () -> {};
+    static GmsCompatApp iGms2Gca() {
+        if (fault.equals("trust")) throw new SecurityException();
+        return service;
+    }
+    boolean privSettingsRegisterObserver(String ns, String key, IEmulatedSettingObserver.Stub token)
+            throws RemoteException {
+        if (fault.equals("denied")) throw new SecurityException();
+        if (fault.equals("dead")) return false;
+        live.add(token);
+        registrationHook.run();
+        if (fault.equals("reply")) throw new RemoteException();
+        return true;
+    }
+    void privSettingsUnregisterObserver(IEmulatedSettingObserver.Stub token) throws RemoteException {
+        if (fault.equals("detach")) throw new RemoteException();
+        live.remove(token);
+    }
+@CALLER@
+}
+class ClientTest {
+    final Set<IContentObserver> ordinary = new HashSet<>();
+    final int mTargetSdkVersion = 36;
+    ClientTest getContentService() { return this; }
+    void registerContentObserver(Uri u, boolean d, IContentObserver token, int id, int sdk)
+            throws RemoteException { ordinary.add(token); }
+    void unregisterContentObserver(IContentObserver token) throws RemoteException {
+        if (!ordinary.remove(token)) throw new AssertionError();
+    }
+@RESOLVER@
+    static void expect(boolean ok) { if (!ok) throw new AssertionError(); }
+    public static void main(String[] args) {
+        var c = new ClientTest();
+        var first = new ContentObserver();
+        var second = new ContentObserver();
+        var live = GmsCompatApp.live;
+        var u = Uri.parse("content://settings/global/a");
+        var v = Uri.parse("content://settings/secure/b");
+        for (String error : List.of("denied", "trust", "reply", "dead")) {
+            GmsCompatApp.fault = error;
+            c.registerContentObserver(u, false, first, 0);
+            expect(live.isEmpty() && c.ordinary.isEmpty());
+        }
+        GmsCompatApp.fault = "";
+        c.registerContentObserver(u, false, first, 10);
+        UserHandle.user = 10;
+        c.registerContentObserver(u, false, first, 0);
+        UserHandle.user = 0;
+        for (String path : List.of("a?extra", "a#frag", "a/b", "a!", "x".repeat(257))) {
+            c.registerContentObserver(Uri.parse(u.value() + path), false, first, 0);
+        }
+        expect(live.isEmpty() && c.ordinary.isEmpty());
+        GmsCompatApp.registrationHook = () -> c.unregisterContentObserver(first);
+        c.registerContentObserver(u, false, first, 0);
+        expect(live.isEmpty());
+        GmsCompatApp.registrationHook = () -> {};
+        c.registerContentObserver(u, false, first, 0);
+        c.registerContentObserver(u, false, first, 0);
+        c.registerContentObserver(v, false, first, 0);
+        c.registerContentObserver(u, false, second, 0);
+        expect(live.size() == 3);
+        var old = live.get(0);
+        old.changed(123);
+        Binder.uid = 999;
+        old.changed(10001);
+        expect(Binder.uid == 999);
+        Binder.uid = 42;
+        GmsCompatLib.trusted = false;
+        old.changed(10001);
+        expect(first.changes == 0);
+        GmsCompatLib.trusted = true;
+        old.changed(10001);
+        expect(first.changes == 1 && first.uri.equals(u));
+        live.get(1).changed(10001);
+        expect(first.changes == 2 && first.uri.equals(v) && second.changes == 0);
+        c.registerContentObserver(Uri.parse("content://settings/global/known"), false, first, 0);
+        expect(c.ordinary.size() == 1);
+        GmsCompat.enabled = false;  // teardown still runs after trust / eligibility changes
+        old.changed(10001);
+        expect(first.changes == 2);
+        c.unregisterContentObserver(first);
+        c.unregisterContentObserver(first);
+        GmsCompat.enabled = true;
+        expect(c.ordinary.isEmpty() && live.size() == 1);
+        old.changed(10001);
+        expect(first.changes == 2);
+        second.hook = () -> { c.unregisterContentObserver(second); throw new IllegalStateException(); };
+        live.get(0).changed(10001);
+        expect(Binder.uid == 42 && second.changes == 1 && live.isEmpty());
+        for (int i = 0; i < 65; i++) {
+            c.registerContentObserver(Uri.parse(u.value() + Integer.toString(i)), false, first, 0);
+        }
+        expect(live.size() == 64);
+        c.unregisterContentObserver(first);
+        c.registerContentObserver(u, false, first, 0);
+        GmsCompatApp.fault = "detach";
+        c.unregisterContentObserver(first);
+        GmsCompatApp.fault = "";
+        c.registerContentObserver(u, false, first, 0);
+        live.get(0).changed(10001);
+        expect(first.changes == 2);
+        live.get(1).changed(10001);
+        expect(first.changes == 3);
+        c.unregisterContentObserver(first);
+        System.out.println("Client and resolver lifecycle checks passed");
+    }
+}
