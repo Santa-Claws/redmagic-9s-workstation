@@ -93,6 +93,12 @@ In Kitty, run `cd` first. To remove a helper, stop it and unlink its copy in the
 
 ### Preview a local page in Android
 
-In Kitty run `cd` then `python preview` for the demo, or `python preview index.html` for a single HTML file in your home directory. Open the printed address in Android's browser. Press Back to return to Kitty and use **^C** to stop. The helper sets a two-minute alarm and serves a snapshot. Restart to pick up changes. Inline CSS and JavaScript work. Separate assets and external requests are restricted by the page policy.
+If updating a previous copy, stop it first. Move the verified old helper to an unused backup name before following the Transfer steps above. The copy command refuses to overwrite files.
 
-Use only trusted, non-sensitive examples. Other apps on the device can reach loopback. The random port provides no authentication. The helper serves only / and rejects unexpected Host headers, explicit cross-site requests, final symlinks and files larger than 1 MiB. It never lists directories. On LineageOS, Jelly displayed the demo, a tap changed the button to Input OK and Back returned to the same Kitty session. This checks Android rendering and guest networking only.
+1. In Kitty run `cd` then `python preview` for the demo, or `python preview index.html` for a single trusted, non-sensitive page in your home directory.
+2. Switch to a trusted Android browser. Type the entire printed address directly in its address bar, including `http://127.0.0.1`, the port, slash and 14 lowercase letters. Avoid search or link sharing. Opening Android links from Kitty hasn't been verified.
+3. Press Back to return to Kitty. The helper exits after one accepted request or two minutes. Use **^C** to cancel early. Run it again for a fresh link to reload the page or retry after an interrupted response.
+
+Other apps can reach loopback. The random path makes guessing difficult, but anyone with the link can fetch the snapshot first. Local apps can also stall the server. Terminal output and browser history may retain the address. The page policy allows inline CSS and JavaScript and restricts external requests. The helper serves one exact path, checks the Host header, rejects explicit cross-site requests and prefetch headers, refuses final symlinks and limits files to 1 MiB. It never lists directories.
+
+From the repository root run `python3 -IB tests/test_tiro_preview.py` for in-memory HTTP and file tests. Jelly previously displayed the demo and handled input on LineageOS using the older port-only helper. The one-use version still needs a phone test.

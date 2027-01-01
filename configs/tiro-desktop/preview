@@ -1,9 +1,15 @@
-"""Two-minute loopback preview of one trusted, non-sensitive HTML file."""
+"""One-use loopback preview of one trusted, non-sensitive HTML file."""
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
+import secrets
 import stat
 import sys
 import signal
+
+
+def new_path():
+    # 23^14 choices. Stay on the lowercase keyboard in Android's address bar.
+    return "/" + "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz") for _ in range(14))
 
 
 class Preview(BaseHTTPRequestHandler):
@@ -12,14 +18,23 @@ class Preview(BaseHTTPRequestHandler):
 
     def do_GET(self):
         host = "127.0.0.1:%d" % self.server.server_port
-        if (self.headers.get_all("Host") != [host] or self.path != "/"
-                or self.headers.get("Sec-Fetch-Site") == "cross-site"):
+        # The HTTP parser normalizes leading double slashes. Check the original path.
+        parts = self.raw_requestline.split()
+        if (self.server.consumed or len(parts) != 3
+                or not secrets.compare_digest(parts[1], self.server.path.encode("ascii"))
+                or self.headers.get_all("Host") != [host]
+                or self.headers.get_all("Sec-Fetch-Site") not in (None, ["none"], ["same-origin"])
+                or "Purpose" in self.headers or "Sec-Purpose" in self.headers):
             self.send_error(404)
             return
+        # Single-threaded. A partial response must not leave the link reusable.
+        self.server.consumed = True
         data = self.server.page
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
                          "style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; "
                          "form-action 'none'; base-uri 'none'")
@@ -30,6 +45,10 @@ class Preview(BaseHTTPRequestHandler):
 
 
 class LocalServer(HTTPServer):
+    def handle_error(self, request, client_address):
+        # Do not put request details or the one-use URL in a traceback.
+        print("Request interrupted", file=sys.stderr)
+
     def get_request(self):
         conn, addr = super().get_request()
         conn.settimeout(2)
@@ -47,6 +66,22 @@ def snapshot(path):
         return data
 
 
+def serve(page):
+    with LocalServer(("127.0.0.1", 0), Preview) as server:
+        server.page = page
+        server.path = new_path()
+        server.consumed = False
+        print(f"http://127.0.0.1:{server.server_port}{server.path}", flush=True)
+        signal.alarm(120)
+        try:
+            while not server.consumed:
+                server.handle_request()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            signal.alarm(0)
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 2:
         sys.exit("python preview [page.html]")
@@ -58,14 +93,4 @@ h1{color:#65f3c2}button{padding:14px;background:#65f3c2;border-radius:12px;font:
 <h1>Tiro Preview</h1><p>Served by Arch Linux ARM</p>
 <button onclick="this.textContent='Input OK'">Test input</button>
 <script>document.title='Tiro JS OK'</script>"""
-    with LocalServer(("127.0.0.1", 0), Preview) as server:
-        server.page = page
-        server.timeout = 0.5
-        print(f"http://127.0.0.1:{server.server_port}/", flush=True)
-        signal.alarm(120)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
-        finally:
-            signal.alarm(0)
+    serve(page)
