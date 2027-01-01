@@ -99,7 +99,11 @@ final class OwnerPrivacy {
             case CHECK_MEDIA: summary = R.string.tiro_owner_check_media; break;
             default: return;
         }
-        if (!contacts && grants.warnMediaLocation) {
+        // The stock Contacts dialog can grant write access together with read access.
+        if (contacts && grants.warnContactWrite) {
+            row.setSummary(activity.getString(R.string.tiro_owner_contact_write,
+                    activity.getString(summary)));
+        } else if (!contacts && grants.warnMediaLocation) {
             row.setSummary(activity.getString(R.string.tiro_owner_media_location,
                     activity.getString(summary)));
         } else {

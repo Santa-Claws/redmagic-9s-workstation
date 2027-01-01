@@ -5,6 +5,7 @@
     <string name="tiro_owner_write">Write permission granted</string>
     <string name="tiro_owner_both">Read and write permissions granted</string>
     <string name="tiro_owner_denied">No read or write grant reported</string>
+    <string name="tiro_owner_contact_write">%1$s. Allowing Contacts may let this app edit or delete contacts.</string>
     <string name="tiro_owner_media_denied">No media read grant reported</string>
     <string name="tiro_owner_selected">Selected media permission granted</string>
     <string name="tiro_owner_check_media">Image or video permission granted · Check access level</string>

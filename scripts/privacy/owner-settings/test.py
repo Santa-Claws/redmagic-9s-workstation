@@ -92,7 +92,9 @@ def compile_client(tmp, output):
     subprocess.run(["javac", "-proc:none", "--release", "17", "-classpath",
                     os.pathsep.join(map(str, [android, jar])), "-d", classes, r,
                     base / "OwnerPrivacy.java", base / "OwnerGrantSummary.java",
-                    here / "HostTest.java", fixture, location], check=True)
+                    here / "HostTest.java", here / "ContactTest.java", fixture, location], check=True)
+    subprocess.run(["java", "-cp", classes, "com.android.settings.applications.appinfo.ContactTest"],
+                   check=True, timeout=15)
     subprocess.run(["java", "-cp", classes, "com.android.settings.applications.appinfo.LocationFixture"],
                    check=True, timeout=15)
     subprocess.run(["java", "-cp", classes, "com.android.settings.applications.appinfo.FilesFixture"],
@@ -139,6 +141,10 @@ def run(tmp):
     require(warning is not None and warning.text ==
             "%1$s. Location tags in library photos and videos may be visible.",
             "preserve original grant text and avoid implying guaranteed location access")
+    write = ET.parse(out / stage.STRINGS).find("string[@name='tiro_owner_contact_write']")
+    require(write is not None and write.text ==
+            "%1$s. Allowing Contacts may let this app edit or delete contacts.",
+            "report current access separately from a possible future write grant")
     layout = ET.parse(out / stage.LAYOUT)
     keys = [n.get("{http://schemas.android.com/apk/res/android}key") for n in layout.getroot()]
     offset = keys.index("permission_settings") + 1

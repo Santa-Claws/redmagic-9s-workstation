@@ -23,7 +23,7 @@ The destination must be new. APKs are unsigned and cannot be installed as genera
 
 Use an isolated Android 16 Owner with the overlay installed, no accounts, no contacts and only two distinct synthetic pictures in local media. Keep the picker away from personal and cloud libraries. After independent review and approval use a disposable test signer and install the fixtures as ordinary fresh apps without pregranting permissions. Never use the platform or ROM key. Stop if any package already exists. All names start with `org.redmagicworkstation.ownertrial.` followed by the variant below.
 
-Open **Settings → Apps → See all apps → Tiro trial both**. Test each shortcut without changing anything first. Verify the group title and app label, then press Back. Expect the same App info page, both denial summaries and unchanged stock Permissions. A missing shortcut is a failure for a requested group.
+Open **Settings → Apps → See all apps → Tiro trial both**. Test each shortcut without changing anything first. Verify the group title and app label, then press Back. Expect the same App info page, both denial summaries and unchanged stock Permissions. A missing shortcut is a failure for a requested group. Before granting anything, the Contacts row should warn about edits and deletions on **both** and **write** only. After granting write access the summary should report the grant and drop that warning. Denying it again should restore the warning.
 
 | Variant | Manual change then Back | Expected App info |
 | --- | --- | --- |

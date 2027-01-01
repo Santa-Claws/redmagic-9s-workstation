@@ -71,7 +71,7 @@ def main():
         print("APK SHA-256", hashlib.sha256(apk.read_bytes()).hexdigest(), flush=True)
     compare_archives(*(OWNER["archive"](apk) for apk in files))
     compare_tables(*(OWNER["dump"](args.tools / "aapt2", apk) for apk in files))
-    print("PASS manifest, ZIP inventory, alignment, 17 string names, 4 rows, VPN and Nubia layouts")
+    print("PASS manifest, ZIP inventory, alignment, 18 string names, 4 rows, VPN and Nubia layouts")
     print("Use apksigner separately for signed builds. Runtime behavior requires a device.")
 
 
