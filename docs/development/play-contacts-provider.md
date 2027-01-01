@@ -1,6 +1,6 @@
 # One-number Contact Scopes query experiment
 
-**Disabled, host only.** Keep Instagram's Contacts permission denied. Use the ordinary contact picker when the app supports it. No authority, permission, caller grant, package or device setting is installed here.
+**Disabled.** See the [ARM64 remote cursor test](contact-art.md) for the delayed read after revocation. Keep Instagram's Contacts permission denied. Use the ordinary contact picker when the app supports it. No authority, permission, caller grant, package or device setting is installed here.
 
 The [previous selection tests](play-contact-test.md) showed why the existing version 0 integer IDs cannot safely identify a phone number after a replacement. A new row can have the same ID, contact, MIME type and even version as the old row. This experiment tests one alternative for explicit, one-time sharing. It requires the exact value selected by the user at grant time. It cannot turn an existing number ID into such a grant.
 

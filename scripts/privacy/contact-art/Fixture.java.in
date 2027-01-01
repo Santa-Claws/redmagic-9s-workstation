@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.providers.contacts;
+
+import android.content.Context;
+import android.content.UriMatcher;
+import android.content.pm.ProviderInfo;
+import android.database.sqlite.SQLiteDatabase;
+import android.os.Binder;
+import android.os.IBinder;
+import android.os.RemoteException;
+import android.provider.ContactsContract;
+import com.android.internal.app.RedirectedContentProvider;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+
+// Never start the production provider. Only its one DATA_ID matcher registration is needed.
+final class ContactsProvider2 extends RedirectedContentProvider {
+    static final int DATA_ID = 3001;
+    static final ProfileAwareUriMatcher sUriMatcher = new ProfileAwareUriMatcher(UriMatcher.NO_MATCH);
+    static {
+        final UriMatcher matcher = sUriMatcher;
+        // REGISTER
+    }
+    ContactsProvider2 getDatabaseHelper() { return this; }
+    SQLiteDatabase getReadableDatabase() { return Fixture.read(); }
+}
+
+public final class Fixture {
+    public static final int CLIENT = 10001;
+    public static final String PKG = "test.contact.reader";
+    public static final long ID = 4294967301L;
+    public static final String VALUE = "synthetic-one";
+    private static final String[] BASE = /*BASE*/;
+    private static final String[] CHANGES = /*CHANGES*/;
+    private static final String[][] SQL = /*SQL*/;
+    private static final ScopedContactsProvider route = new ScopedContactsProvider();
+    private static SQLiteDatabase db;
+    private static boolean enabled;
+    private static String mode;
+    private static int reads, checks;
+
+    public static IBinder attach(Context context) {
+        ProviderInfo info = new ProviderInfo();
+        info.authority = ContactsContract.AUTHORITY;
+        info.exported = true; // Test transport only. No manifest, resolver or system server.
+        route.attachInfoForTesting(context, info);
+        return route.getIContentProvider().asBinder();
+    }
+
+    public static synchronized void prepare(String name) {
+        close();
+        db = SQLiteDatabase.create(null);
+        for (String command : BASE) db.execSQL(command);
+        int index = Arrays.asList(CHANGES).indexOf(name);
+        if (index >= 0) {
+            for (String command : SQL[index]) db.execSQL(command);
+        } else if ("recreated".equals(name)) {
+            db.execSQL("DELETE FROM data WHERE _id=4294967301");
+            db.execSQL("INSERT INTO data VALUES(4294967301,2,1,5,'synthetic-one')");
+        } else if (!Arrays.asList("initial", "unarmed", "expired", "disabled", "changedState",
+                "revokeDuring", "shared").contains(name)) {
+            throw new IllegalArgumentException();
+        }
+        enabled = !"disabled".equals(name);
+        mode = name;
+        reads = checks = 0;
+        route.armFixture(name);
+    }
+
+    static synchronized SQLiteDatabase read() { reads++; return db; }
+    public static synchronized boolean shared() { return "shared".equals(mode); }
+    public static synchronized void expect(int sql, int state) {
+        if (reads != sql || checks != state || !route.spentFixture()) throw new IllegalStateException();
+    }
+    public static synchronized void revoke() {
+        expect(1, 2);
+        enabled = false;
+        // Leave the remote cursor open, change the underlying value, try the original snapshot again.
+        db.execSQL("UPDATE data SET data1='synthetic-two' WHERE _id=4294967301");
+        route.armFixture("initial");
+    }
+    public static synchronized void close() {
+        if (db != null) db.close();
+        db = null;
+    }
+
+    static final class GosPackageStateFlag { static final int CONTACT_SCOPES_ENABLED = 5; }
+    static final class GosPackageState {
+        final byte[] contactScopes;
+        final boolean allowed;
+        GosPackageState(long id, boolean allowed) {
+            this.allowed = allowed;
+            contactScopes = ByteBuffer.allocate(14).put((byte)0).put((byte)2).putInt(1).putLong(id).array();
+        }
+        boolean hasFlag(int flag) { return flag == GosPackageStateFlag.CONTACT_SCOPES_ENABLED && allowed; }
+    }
+    // The only package-state source is this process-local fixture.
+    static final class AppGlobals {
+        static AppGlobals getPackageManager() { return new AppGlobals(); }
+        GosPackageState getGosPackageState(String pkg, int user) throws RemoteException {
+            synchronized (Fixture.class) {
+                if (Binder.getCallingUid() != CLIENT || !PKG.equals(pkg) || user != 0)
+                    throw new SecurityException();
+                if (++checks == 2 && "revokeDuring".equals(mode)) enabled = false;
+                return new GosPackageState("changedState".equals(mode) ? ID + 1 : ID, enabled);
+            }
+        }
+    }
+}

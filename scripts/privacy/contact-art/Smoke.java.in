@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: Apache-2.0
+package android.app;
+
+import android.content.*;
+import android.content.pm.*;
+import android.database.*;
+import android.net.Uri;
+import android.os.*;
+import android.os.Process;
+import com.android.internal.os.BinderInternal;
+import com.android.providers.contacts.Fixture;
+import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import static com.android.providers.contacts.Fixture.*;
+
+@SuppressWarnings("deprecation")
+public final class Smoke extends Binder {
+    private static native boolean publish(Binder b);
+    private static final CountDownLatch done = new CountDownLatch(1);
+    private static final int LOOKUP = 101, RESET = 102, CHECK = 103, REVOKE = 104, END = 105;
+    private static final String CONTROL = "fixture.contacts";
+    private static IBinder target, control;
+    private static IContentProvider remote;
+
+    private static void require(boolean ok) {
+        if (!ok) throw new AssertionError();
+    }
+
+    // Only this test UID and its one synthetic package may query the test transport.
+    private static final class TestContext extends ContextWrapper {
+        TestContext() { super(null); }
+        @Override public int getUserId() { return 0; }
+        final AppOpsManager ops = new AppOpsManager(null, null) {
+            @Override public void checkPackage(int uid, String pkg) {
+                if (uid != CLIENT || !PKG.equals(pkg)) throw new SecurityException();
+            }
+        };
+        @Override public Object getSystemService(String name) {
+            require(APP_OPS_SERVICE.equals(name));
+            return ops;
+        }
+        final PackageManager pm = new ApplicationPackageManager(null, null) {
+            @Override public PackageInfo getPackageInfo(String name, int flags) {
+                require(PKG.equals(name) && flags == 0);
+                PackageInfo info = new PackageInfo();
+                info.packageName = PKG;
+                info.applicationInfo = new ApplicationInfo();
+                info.applicationInfo.uid = CLIENT;
+                if (shared()) info.sharedUserId = "test.shared";
+                return info;
+            }
+            @Override public String[] getPackagesForUid(int uid) {
+                require(uid == CLIENT);
+                return new String[]{PKG};
+            }
+        };
+        @Override public PackageManager getPackageManager() { return pm; }
+    }
+
+    // Test setup and assertions use a separate control Binder. Queries use IContentProvider.
+    @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags) {
+        if (code < LOOKUP || code > END) return false;
+        in.enforceInterface(CONTROL);
+        require(Process.myUid() == 10000 && Binder.getCallingUid() == CLIENT);
+        String name = in.readString();
+        int sql = in.readInt(), state = in.readInt();
+        in.enforceNoDataAvail();
+        switch (code) {
+            case LOOKUP -> require(target != null);
+            case RESET -> Fixture.prepare(name);
+            case CHECK -> Fixture.expect(sql, state);
+            case REVOKE -> Fixture.revoke();
+            case END -> Fixture.close();
+        }
+        out.writeNoException();
+        if (code == LOOKUP) out.writeStrongBinder(target);
+        if (code == END) done.countDown();
+        return true;
+    }
+
+    private static void send(int code, String name, int sql, int state) throws Exception {
+        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(CONTROL);
+            data.writeString(name);
+            data.writeInt(sql);
+            data.writeInt(state);
+            require(control.transact(code, data, reply, 0));
+            reply.readException();
+            if (code == LOOKUP) {
+                IBinder b = reply.readStrongBinder();
+                require(b != null && !(b instanceof Binder));
+                remote = ContentProviderNative.asInterface(b);
+            }
+            reply.enforceNoDataAvail();
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    private static final Uri ROW = Uri.parse("content://com.android.contacts/data/" + ID);
+    private static final String[] ONE = {"data1"};
+
+    private static BulkCursorToCursorAdaptor query(Uri row, String[] columns, Bundle args)
+            throws RemoteException {
+        AttributionSource source = new AttributionSource(Process.myUid(), PKG, null);
+        Cursor answer = remote.query(source, row, columns, args, null);
+        require(answer instanceof BulkCursorToCursorAdaptor);
+        return (BulkCursorToCursorAdaptor)answer;
+    }
+
+    private static void denied(Uri row, String[] columns, Bundle args) throws Exception {
+        try (Cursor unexpected = query(row, columns, args)) {
+            throw new AssertionError();
+        } catch (SecurityException expected) {
+            // A null or empty result is different from rejection at the query boundary.
+        }
+    }
+
+    private static void header(BulkCursorToCursorAdaptor c, int count) {
+        require(c.getCount() == count && Arrays.equals(ONE, c.getColumnNames()));
+        require(c.getWindow() == null && c.getExtras().isEmpty() && c.getNotificationUri() == null);
+    }
+
+    private static void value(BulkCursorToCursorAdaptor c) {
+        require(c.moveToFirst());
+        CursorWindow w = c.getWindow();
+        require(w != null && w.getNumRows() == 1 && w.getStartPosition() == 0);
+        require(w.getType(0, 0) == Cursor.FIELD_TYPE_STRING && VALUE.equals(w.getString(0, 0)));
+        require(VALUE.equals(c.getString(0)) && !c.moveToNext());
+    }
+
+    private static void cases() throws Exception {
+        for (String name : new String[] {/*CASES*/}) {
+            send(RESET, name, 0, 0);
+            boolean matches = Arrays.asList("initial", "local", "unrelated", "recreated").contains(name);
+            try (var c = query(ROW, ONE, null)) {
+                header(c, matches ? 1 : 0);
+                if (matches) value(c);
+                else require(!c.moveToFirst() && c.getWindow() == null);
+            }
+            denied(ROW, ONE, null);
+            send(CHECK, null, 1, 2);
+        }
+        System.out.println("CONTACT-ART SQLite rows=23 match=4 stale=19 single-use=23");
+
+        for (String name : new String[]{"unarmed", "expired", "shared", "disabled",
+                "changedState", "revokeDuring"}) {
+            send(RESET, name, 0, 0);
+            denied(ROW, ONE, null);
+            int checks = switch (name) {
+                case "disabled", "changedState" -> 1;
+                case "revokeDuring" -> 2;
+                default -> 0;
+            };
+            send(CHECK, null, checks == 2 ? 1 : 0, checks);
+        }
+        send(RESET, "initial", 0, 0);
+        denied(Uri.parse("content://com.android.contacts/data/" + (ID + 1)), ONE, null);
+        denied(ROW, new String[]{"data1", "_id"}, null);
+        Bundle predicate = new Bundle();
+        predicate.putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "data1 IS NOT NULL");
+        denied(ROW, ONE, predicate);
+        System.out.println("CONTACT-ART rejected=9");
+
+        // The first read happens after revocation. No data window has arrived at the client yet.
+        try (var held = query(ROW, ONE, null)) {
+            header(held, 1);
+            send(REVOKE, null, 0, 0);
+            denied(ROW, ONE, null);
+            value(held);
+            require(held.requery());
+            header(held, 1);
+            value(held);
+            send(CHECK, null, 1, 3);
+        }
+        System.out.println("CONTACT-ART revoked fresh=denied held=original requery=original");
+    }
+
+    public static void main(String[] args) {
+        try {
+            require(Build.VERSION.SDK_INT == 36 && "aarch64".equals(System.getProperty("os.arch")));
+            if (Process.myUid() == 10000) {
+                System.load("/system/lib64/libfixture.so");
+                target = attach(new TestContext());
+                require(publish(new Smoke()));
+                System.out.println("CONTACT-ART provider uid=10000 sdk=36");
+                require(done.await(45, TimeUnit.SECONDS));
+                Thread.sleep(300);
+            } else {
+                require(Process.myUid() == CLIENT);
+                for (int i = 0; i < 180 && control == null; i++) {
+                    Thread.sleep(100);
+                    control = BinderInternal.getContextObject();
+                }
+                require(control != null && !(control instanceof Binder));
+                send(LOOKUP, null, 0, 0);
+                System.out.println("CONTACT-ART reader uid=10001 remote=IContentProvider");
+                cases();
+                send(END, null, 0, 0);
+            }
+        } catch (Throwable failure) {
+            failure.printStackTrace(System.out);
+            System.exit(1);
+        }
+    }
+}

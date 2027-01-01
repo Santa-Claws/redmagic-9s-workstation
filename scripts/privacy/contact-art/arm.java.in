@@ -1,0 +1,12 @@
+
+    // Injected solely into the guest fixture so production query methods stay intact.
+    void armFixture(String mode) {
+        cachedProvider = new ContactsProvider2();
+        if (pending.get() != null) throw new IllegalStateException();
+        if ("unarmed".equals(mode)) return;
+        boolean local = "local".equals(mode);
+        pending.set(new Snapshot(Fixture.PKG, Fixture.CLIENT, Fixture.ID, 2, 3, 4, 5, 6,
+                local ? null : "fixture", local ? null : "type", null, Fixture.VALUE,
+                "expired".equals(mode) ? 0 : Long.MAX_VALUE));
+    }
+    boolean spentFixture() { return pending.get() == null; }
