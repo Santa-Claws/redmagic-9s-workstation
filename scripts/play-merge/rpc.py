@@ -37,3 +37,28 @@ if 'WRITE_GSERVICES' in source or source.count('wrapBinder(BinderGms2Gca)') != 1
     raise ValueError('Unexpected companion dispatch')
 template = Path(__file__).with_name('Caller.kt.in').read_text()
 (out/'Caller.kt').write_text(template.replace('// CALLER_CHECK', check))
+
+# Keep the full transaction source separate from the inert provider dependencies.
+transactions = (src/'BinderGms2Gca.kt').read_bytes()
+if hashlib.sha256(transactions).hexdigest() != 'bec59c31afbda6d7860fc1c395a624149649045797595a580c90b2b9b49778d9':
+    raise ValueError('Unexpected Binder implementation')
+lines = transactions.decode().splitlines(keepends=True)
+for method, role in {
+    'connect': 'pkg',
+    'connectGmsCore': 'PACKAGE_GMS_CORE',
+    'onPlayStorePendingUserAction': 'PACKAGE_PLAY_STORE',
+    'maybeGetPlayStorePendingUserActionIntent': 'PACKAGE_PLAY_STORE',
+}.items():
+    index, = [i for i, line in enumerate(lines)
+              if line.startswith('    override fun ' + method + '(') and line.endswith(' {\n')]
+    if method == "connect":
+        lines.insert(index + 1, "        checkProcessRole(pkg, processName, PACKAGE_GMS_CORE, "
+                     "GmsHooks.PERSISTENT_GmsCore_PROCESS, PACKAGE_PLAY_STORE)\n")
+    lines.insert(index + 1, f'        requireRole(ctx, {role})\n')
+
+(out/'transactions').mkdir()
+(out/'transactions/BinderGms2Gca.kt').write_text(''.join(lines))
+role_source = Path(__file__).with_name('Role.kt.in').read_text()
+(out/'Role.kt').write_text(role_source)
+with (out/'Caller.kt').open('a') as tests:
+    tests.write('\n' + role_source[role_source.index('internal fun requireRole'):])

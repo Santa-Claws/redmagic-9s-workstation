@@ -1,10 +1,11 @@
 // Exercise the caller branch with synthetic package visibility and identity results.
-data class Info(val uid: Int, val eligible: Boolean)
+data class Info(val uid: Int, val eligible: Boolean, val packageName: String = "fixture")
 object Binder { fun getCallingUid() = 10001 }
 object GmsCompat {
     fun isEnabledFor(app: Info, matchDisabled: Boolean) = !matchDisabled && app.eligible
 }
-class PackageManager(val info: Info?) {
+class PackageManager(val info: Info?, val names: Array<String>? = arrayOf("fixture")) {
+    fun getPackagesForUid(uid: Int) = if (uid == 10001) names else null
     class NameNotFoundException : Exception()
     fun getApplicationInfo(name: String, flags: Int): Info {
         check(name == "fixture" && flags == 0)
@@ -27,4 +28,37 @@ fun main() {
     denied(Info(10002, true))
     denied(Info(10001, false))
     println("Companion caller branch passed five simulated cases")
+    roleTests(trusted)
+    processTests()
+}
+
+fun roleTests(trusted: Info) {
+    requireRole(Context(PackageManager(trusted)), "fixture")
+    fun reject(info: Info?, names: Array<String>? = arrayOf("fixture")) {
+        val failure = runCatching {
+            requireRole(Context(PackageManager(info, names)), "fixture")
+        }.exceptionOrNull()
+        check(failure is SecurityException)
+    }
+    reject(null)
+    reject(trusted.copy(uid = 10002))
+    reject(trusted.copy(packageName = "other"))
+    reject(trusted.copy(eligible = false))
+    reject(trusted, null)
+    reject(trusted, emptyArray())
+    reject(trusted, arrayOf("other"))
+    reject(trusted, arrayOf("fixture", "other"))
+    println("Transaction role check passed nine simulated cases")
+}
+
+fun processTests() {
+    fun attempt(pkg: String, name: String) = runCatching {
+        checkProcessRole(pkg, name, "core", "core:persistent", "store")
+    }
+    check(attempt("core", "core:persistent").isSuccess)
+    check(attempt("store", "store").isSuccess)
+    check(attempt("other", "other:service").isSuccess)
+    check(attempt("store", "core:persistent").exceptionOrNull() is SecurityException)
+    check(attempt("core", "store").exceptionOrNull() is SecurityException)
+    println("Process role check passed five simulated cases")
 }

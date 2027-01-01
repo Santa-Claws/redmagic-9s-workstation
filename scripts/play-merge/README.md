@@ -39,3 +39,9 @@ The companion dispatch probe builds the upstream provider and its base class wit
 1. Review the native and held changes separately. Keep enforcing SELinux, existing platform trust and the Shell boundary intact. Build the companion, config and library with explicit signer and update policy. Verify Binder caller identity, install consent and negative cases on a disposable target. No product inclusion or OTA is generated here.
 2. The two storage framework files match the GrapheneOS 2026061602 inputs. Five additional contact and redirection classes compile. The redirected provider and ScopedContactsProvider remain isolated as reference sources. The donor overrides authority validation that is private on Lineage. Preserve URI, caller and cross-user checks before connecting any provider. Test synthetic contacts, media, direct URIs, stale grants and revocation including already open sessions.
 3. Audit the permission UI and exercise the full app lifecycle before daily use. Follow the [Owner plan](../../docs/development/sandboxed-play.md) and [Instagram review](../privacy/README.md). No Play components or scope hooks have been deployed.
+
+## Shared library and transaction checks
+
+The host run also verifies the pinned companion archive and builds all four GmsCompatLib AIDL files and 59 library and dependency classes. It checks SafeParcel creator generation and JarJar relocation. Three framework interface copies model the reviewed Proxy visibility changes. The patched C++ generator still needs an independent build and comparison. See the [Binder integration tests](../../docs/development/play-binder.md).
+
+The role helper compiles against the framework. The host runner exercises nine identity and five process cases in addition to the five provider cases. The transaction insertion step checks the source hash and requires exactly one declaration per targeted method. Full companion compilation and on-device tests are pending.

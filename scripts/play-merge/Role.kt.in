@@ -1,0 +1,27 @@
+package app.grapheneos.gmscompat
+
+import android.app.compat.gms.GmsCompat
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Binder
+
+internal fun requireRole(ctx: Context, expected: String) {
+    val uid = Binder.getCallingUid()
+    val pm = ctx.packageManager
+    val app = try {
+        pm.getApplicationInfo(expected, 0)
+    } catch (_: PackageManager.NameNotFoundException) {
+        throw SecurityException()
+    }
+    if (app.uid != uid || app.packageName != expected ||
+        pm.getPackagesForUid(uid)?.singleOrNull() != expected ||
+        !GmsCompat.isEnabledFor(app, false)) {
+        throw SecurityException()
+    }
+}
+
+internal fun checkProcessRole(pkg: String, name: String, core: String, persistent: String, store: String) {
+    if ((name == persistent && pkg != core) || (name == store && pkg != store)) {
+        throw SecurityException()
+    }
+}
