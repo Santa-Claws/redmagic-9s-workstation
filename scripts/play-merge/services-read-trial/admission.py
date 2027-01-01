@@ -52,7 +52,7 @@ def role(text, client, lineage, change, splits):
                    "signer"))
 
 
-def guest(src, client, server, lineage, receiver_pin, apk, change, splits):
+def guest(src, client, server, lineage, receiver_pin, apk, change, splits, holder):
     local = read("services-owner/OwnerCaller.java",
                  "fc9d4737b56ae4d14d32b8e2e106183cfc3afddbc21480eddf3f8936de5367a4")
     local = role(change(local, (LOCAL, client)), client, lineage, change, splits)
@@ -73,6 +73,20 @@ def guest(src, client, server, lineage, receiver_pin, apk, change, splits):
                 && p.activities[0].enabled && p.activities[0].exported);
         String path = p.applicationInfo.sourceDir;"""))
     # Never bind a stopped target. Check both independently obtained package views.
+    checks = "" if not holder else """
+            int holder = pm.getPackageUid(HOLDER, 0);
+            require(holder != server && holder != Process.myUid()
+                    && holder >= Process.FIRST_APPLICATION_UID && holder <= Process.LAST_APPLICATION_UID
+                    && Process.isApplicationUid(holder));
+            state += inspect(pm, false, holder);
+"""
+    if holder:
+        review = change(review,
+            ("require(server && p.permissions", "if (server) require(p.permissions"),
+            ("p.activities[0].exported);", """p.activities[0].exported);
+        else require((p.activities == null || p.activities.length == 0)
+                && (p.permissions == null || p.permissions.length == 0));"""),
+            *holder)
     review = section(review, "            require(!pm.isPackageStopped(SERVER));\n            int server",
                      "            require(!pm.isPackageStopped(SERVER));\n            return hash",
                      """            boolean stopped = pm.isPackageStopped(SERVER);
@@ -84,7 +98,7 @@ def guest(src, client, server, lineage, receiver_pin, apk, change, splits):
             require(server != Process.myUid() && server >= Process.FIRST_APPLICATION_UID
                     && server <= Process.LAST_APPLICATION_UID && Process.isApplicationUid(server));
             String state = local + inspect(pm, true, server);
-""")
+""" + checks)
     (src / "ReviewPeer.java").write_text(review)
     run = src / "Run.java"
     code = read("services-read-trial/Session.java.in",
@@ -128,13 +142,13 @@ def receiver(src, client, server, lineage, change, splits):
                 checked.recheck(Start.this);""")))
 
 
-def extend(src, is_client, client, server, lineage, receiver_pin, apk, change, splits):
+def extend(src, is_client, client, server, lineage, receiver_pin, apk, change, splits, holder=None):
     if (client, server) != ("org.redmagicworkstation.replytrial.client",
                             "org.redmagicworkstation.replytrial.receiver"):
         raise ValueError("trial packages only")
     if len(lineage) != 2 or len(set([*lineage, receiver_pin])) != 3:
         raise ValueError("expected independent test certificates")
     if is_client:
-        guest(src, client, server, lineage, receiver_pin, apk, change, splits)
+        guest(src, client, server, lineage, receiver_pin, apk, change, splits, holder)
     else:
         receiver(src, client, server, lineage, change, splits)

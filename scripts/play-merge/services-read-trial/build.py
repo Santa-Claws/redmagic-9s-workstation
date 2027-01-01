@@ -70,7 +70,8 @@ def split_apks(tmp, invoke, aapt, align, sdk, sig, keys, digest):
         yield apk
 
 
-def manifest(client, known, target=36):
+def manifest(client, known, target=36, fixture=False):
+    extra = f'<package android:name="{CLIENT}.holder"/>' if fixture else ""
     own, other = (CLIENT, SERVER) if client else (SERVER, CLIENT)
     if client:
         right = f'<uses-permission android:name="{RIGHT}"/>'
@@ -85,7 +86,7 @@ def manifest(client, known, target=36):
         android:versionCode="1" android:versionName="1">
         <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="{target}"/>
         {right}
-        <queries><package android:name="{other}"/></queries>
+        <queries><package android:name="{other}"/>{extra}</queries>
         <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="Reply trial">
             <activity android:name="{activity}" android:permission="android.permission.DUMP"
                 android:exported="true" android:noHistory="true" android:excludeFromRecents="true"/>
@@ -176,12 +177,16 @@ final class Caps {{
 tree_digest = base["tree_digest"]
 
 
-def verify_tree(tree, client, known, target):
+def verify_tree(tree, client, known, target, fixture=False):
     expected = ("fc00af21c38c838e0708e92959bd8eaef2e1e925e2394e1d4866163e155b50f1" if client else
                 "2acca694d0b37c4ce5bf7d6119e7246e2f6dbb7e3a271172d8273ab9e8819372")
     if target == 37:
         check(client, "only the split caller targets 37")
         expected = "b4a98d90d6d42ba80ed3ae12af18f8890ea30b1f9689249643a56987cff3ba8e"
+    if fixture:
+        expected = ("d92ae6ea7f8ce6615dcb753dd01a0baea1fbafc80a97062a706de09f66783d1d" if client else
+                    "512cb2fd1ad00c39e71b76d74e7b38f31b08fc06cf65831080fe7d4e4377fa94")
+        check(tree.count(CLIENT + ".holder") == 2, "holder query")
     check(tree_digest(tree, client, known) == expected, "signed manifest mismatch")
     changes = [("android.permission.DUMP", "android.permission.INTERNET"),
                (f"targetSdkVersion(0x01010270)={target}", "targetSdkVersion(0x01010270)=35"),
@@ -192,13 +197,16 @@ def verify_tree(tree, client, known, target):
     else:
         changes += [(known, "F" * 64 if known != "F" * 64 else "0" * 64),
                     ("0x08000002", "0x00000000"), (".Start", ".Lookup")]
+    if fixture:
+        changes.append((CLIENT + ".holder", CLIENT + ".other"))
     for before, after in changes:
         altered = tree.replace(before, after)
         check(altered != tree and tree_digest(altered, client, known) != expected,
               "failed manifest negative control")
 
 
-def build(frozen, stock, donor, tmp, session=False, admission=False, splits=False):
+def build(frozen, stock, donor, tmp, session=False, admission=False, splits=False, configuration=None):
+    splits = splits or bool(configuration)
     admission = admission or splits
     session = session or admission
     pre = frozen / "prebuilts"
@@ -227,7 +235,11 @@ def build(frozen, stock, donor, tmp, session=False, admission=False, splits=Fals
     keys = peer.keys(trial, stage, tmp, True, invoke, sig)
     known = digest(keys["client"][1]).upper()
     wire.prepare(donor, tmp / "gen", invoke, aidl)
-    apks = []
+    apks, holder = [], None
+    if configuration:
+        config = run_path(str(HERE / "configuration.py"))
+        apks, holder = config["fixture"](configuration, tmp, invoke, aapt, align, sdk, sig, digest,
+                                         [keys[k][1] for k in ["receiver", "client", "ancestor"]])
     # The admission check pins the entire signed receiver in the caller.
     for label in (("receiver", "client") if admission else ("client", "receiver")):
         client = label == "client"
@@ -240,9 +252,13 @@ def build(frozen, stock, donor, tmp, session=False, admission=False, splits=Fals
             lineage = [digest(keys[k][1]) for k in ["ancestor", "client"]]
             src = files[0].parent
             extras["extend"](src, client, CLIENT, SERVER, lineage, digest(keys["receiver"][1]),
-                             tmp / "receiver.apk", change, SPLITS if splits else ())
+                             tmp / "receiver.apk", change, SPLITS if splits else (), holder)
             files = sorted(src.glob("*.java"))
             check(len(files) == (8 if client else 6), "unexpected admission sources")
+        if configuration:
+            config["extend"](src, own, configuration, holder, change)
+            files = sorted(src.glob("*.java"))
+            check(len(files) == 9, "unexpected configuration sources")
         classes = tmp / ("classes-" + label)
         invoke(java / "javac", "--release", "17", "-proc:none", "-sourcepath", "", "-d", classes,
                "-cp", sdk, *files)
@@ -256,7 +272,8 @@ def build(frozen, stock, donor, tmp, session=False, admission=False, splits=Fals
             dex = z.read("classes.dex")
         check(all(s.encode() in dex for s in [own, other, RIGHT, *signers, wire.descriptor(wire.MAIN),
                                               "getSigningCertificateHistory", "enforceNoDataAvail"])
-              and not any(s in dex for s in (b"com.google.", b"com.android.vending", b"Ljava/net/",
+              and ((configuration and client) or b"com.google." not in dex)
+              and not any(s in dex for s in (b"com.android.vending", b"Ljava/net/",
                     b"Ljava/lang/reflect/", b"execShell", b"Ljava/lang/Runtime;", b"startForeground",
                     b"startService", b"startActivity", b"setComponentEnabledSetting", b"ClassLoader"))
               and (b"linkToDeath" in dex) == client and (b"FD_ADDED" in dex) != client, "unexpected DEX")
@@ -264,7 +281,7 @@ def build(frozen, stock, donor, tmp, session=False, admission=False, splits=Fals
             required = ([b"onBindingDied", b"unregisterReceiver", b"onPause", b"ReviewSession",
                          b"TIMED_OUT", b"unbindService", b"CANCELLED"] if client else
                         [b"onUnbind", b"_LATE", b"_UNBIND", b"STALL"])
-            check(all(s in dex for s in required) and b"android.permission." not in dex
+            check(all(s in dex for s in required) and (configuration or b"android.permission." not in dex)
                   and b"killProcess" not in dex and b"org.redmagicworkstation.inert" not in dex,
                   "session controls missing")
         if admission:
@@ -273,11 +290,13 @@ def build(frozen, stock, donor, tmp, session=False, admission=False, splits=Fals
                        [b"CallerPeer", b"getCallingUidOrThrow", b"recheck"])
             check(all(s in dex for s in [*markers, *(pin.encode() for pin in lineage)]) and
                   b"app.grapheneos.gmscompat.config" not in dex, "missing trial checks")
+        if configuration:
+            config["inspect"](dex, client, holder)
         xml = tmp / "AndroidManifest.xml"
         target = 37 if client and splits else 36
         if splits:
             check(all(name.encode() in dex for name in [*SPLITS, "split_"]), "split checks missing")
-        xml.write_text(manifest(client, known, target))
+        xml.write_text(manifest(client, known, target, bool(configuration)))
         raw, aligned, apk = [tmp / (label + ext) for ext in (".raw", ".aligned", ".apk")]
         invoke(aapt, "link", "-I", sdk, "--manifest", xml, "-o", raw)
         with ZipFile(raw, "a") as archive:
@@ -287,7 +306,7 @@ def build(frozen, stock, donor, tmp, session=False, admission=False, splits=Fals
                   keys["ancestor"][1] if client else None, digest, True)
         invoke(align, "-c", "4", apk)
         tree = invoke(aapt, "dump", "xmltree", "--file", "AndroidManifest.xml", apk)
-        verify_tree(tree, client, known, target)
+        verify_tree(tree, client, known, target, bool(configuration))
         print(label, "passed signed manifest and DEX controls", flush=True)
         with ZipFile(apk) as z:
             check(sorted(z.namelist()) == ["AndroidManifest.xml", "classes.dex", "resources.arsc"]
@@ -307,15 +326,18 @@ def main():
     mode.add_argument("--session", action="store_true", help="build the lifecycle trial pair")
     mode.add_argument("--admission", action="store_true", help="bind only a launched, verified test peer")
     mode.add_argument("--splits", action="store_true", help="admission with a target-37 multi-APK caller")
-    *inputs, output, session, admission, splits = vars(cli.parse_args()).values()
+    mode.add_argument("--configuration", type=Path, help="read the pinned v179 SDK delivery directory")
+    *inputs, output, session, admission, splits, configuration = vars(cli.parse_args()).values()
+    if configuration:
+        configuration = configuration.resolve(strict=True)
     inputs = [p.resolve(strict=True) for p in inputs]
     parent = output.parent.resolve(strict=True)
     check(parent.stat().st_uid == os.getuid() and not parent.stat().st_mode & 0o077
-          and not any(parent.is_relative_to(p) for p in [*inputs, HERE.parents[2]])
+          and not any(parent.is_relative_to(p) for p in [*inputs, HERE.parents[2], configuration] if p)
           and output.name not in ("", ".", "..") and not output.exists() and not output.is_symlink(),
           "use fresh output under private external scratch")
     with TemporaryDirectory(dir=parent) as root:
-        apks, digest = build(*inputs, Path(root), session, admission, splits)
+        apks, digest = build(*inputs, Path(root), session, admission, splits, configuration)
         output.mkdir(mode=0o700)
         for apk in apks:
             copyfile(apk, output / apk.name)
