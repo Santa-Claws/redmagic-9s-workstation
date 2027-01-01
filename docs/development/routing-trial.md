@@ -1,5 +1,7 @@
 # Owner routing trial for an established connection
 
+The [live trial](app-routing-session.md#redmagic-results) used this sampler and classification with Route Check v5 kept visible in picture-in-picture.
+
 **Offline tested only.** The [earlier Owner trial](app-routing.md) used fresh connections. This observer pairs the existing [one-connection probe](app-routing-session.md) with read-only ADB samples of the test UID's saved Lineage policy. It can flag continuing traffic after a restriction. The observer never installs an app, changes a switch, edits VPN configuration, reads a screen or requests root.
 
 ## Which controls to use

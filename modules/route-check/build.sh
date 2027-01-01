@@ -10,12 +10,13 @@ trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/classes"
 prefix="$PWD/../../scripts/privacy/route-prefix-check"
 bash "$prefix/test.sh"
-javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/tests" Coverage.java CoverageTest.java Peer.java PeerTest.java Session.java SessionTest.java
+javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/tests" Coverage.java CoverageTest.java Peer.java PeerTest.java Session.java SessionTest.java SessionStatus.java SessionStatusTest.java
 java -cp "$tmp/tests" org.redmagicworkstation.routecheck.CoverageTest
 java -cp "$tmp/tests" org.redmagicworkstation.routecheck.PeerTest
+java -cp "$tmp/tests" org.redmagicworkstation.routecheck.SessionStatusTest
 python3 -B session_test.py "$tmp/tests"
 aapt2 link -I "$ANDROID_JAR" --manifest AndroidManifest.xml -o "$tmp/app.apk"
-javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" Check.java DefaultWatch.java Coverage.java Peer.java Session.java \
+javac --release 11 -classpath "$ANDROID_JAR" -d "$tmp/classes" Check.java DefaultWatch.java Coverage.java Peer.java Session.java SessionStatus.java \
     "$prefix/Advertised.java" "$prefix/PrefixCheck.java"
 d8 --min-api 29 --lib "$ANDROID_JAR" --output "$tmp" "$tmp"/classes/org/redmagicworkstation/routecheck/*.class
 (cd "$tmp" && zip -q app.apk classes.dex)

@@ -1,6 +1,11 @@
 package org.redmagicworkstation.routecheck;
 
 import android.app.Activity;
+import android.app.PictureInPictureParams;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.util.Rational;
+import android.view.Gravity;
 import android.net.NetworkCapabilities;
 import android.net.ConnectivityManager;
 import android.os.Bundle;
@@ -22,6 +27,38 @@ public final class Check extends Activity {
     private volatile boolean closed;
 
     private Session session;
+    private SessionStatus progress;
+    private ScrollView controls;
+    private TextView compact;
+    private boolean resumed;
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean pinned, Configuration config) {
+        super.onPictureInPictureModeChanged(pinned, config);
+        if (compact != null) {
+            controls.setVisibility(pinned ? View.GONE : View.VISIBLE);
+            compact.setVisibility(pinned ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private boolean enterCompact() {
+        try {
+            return enterPictureInPictureMode(new PictureInPictureParams.Builder()
+                    .setAspectRatio(new Rational(3, 2)).build());
+        } catch (IllegalStateException | SecurityException unavailable) {
+            return false;
+        }
+    }
+
     private TextView live;
     private DefaultWatch watch;
 
@@ -42,6 +79,8 @@ public final class Check extends Activity {
 
     @Override public void dump(String prefix, java.io.FileDescriptor fd,
                                java.io.PrintWriter writer, String[] args) {
+        writer.println(prefix + "ROUTE_SESSION " + (progress == null ? "inactive"
+                : progress.report(isInPictureInPictureMode())));
         writer.println(prefix + "ROUTE_PREFIXES " + (watch == null ? "inactive" : watch.prefixes()));
         writer.println(prefix + "ROUTE_COVERAGE " + (watch == null ? "inactive" : watch.coverage()));
         writer.println(prefix + "ROUTE_WATCH " + (watch == null ? "inactive" : watch.report()));
@@ -112,10 +151,10 @@ public final class Check extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(48, 140, 48, 48);
-        row(panel, "Connected session").setTextSize(26);
-        row(panel, "Enter your own laptop’s tailnet IPv4. One TCP connection on port 43871. "
-                + "Up to 45 replies, including while you switch apps. Use Stop to cancel.");
+        panel.setPadding(40, 112, 40, 48);
+        row(panel, "Connected session").setTextSize(22);
+        row(panel, "One TCP connection to your laptop on port 43871. "
+                + "Up to 45 replies. Expand PiP to stop.").setTextSize(15);
         EditText input = new EditText(this);
         input.setHint("Laptop tailnet IPv4");
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -126,6 +165,13 @@ public final class Check extends Activity {
         input.setSaveEnabled(false);
         input.setSingleLine();
         panel.addView(input);
+        CheckBox keep = new CheckBox(this);
+        keep.setText("Keep visible (PiP)");
+        keep.setChecked(false);
+        keep.setSaveEnabled(false);
+        keep.setFilterTouchesWhenObscured(true);
+        keep.setEnabled(getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE));
+        panel.addView(keep);
         Button action = new Button(this);
         action.setText("Start session");
         action.setFilterTouchesWhenObscured(true);
@@ -155,6 +201,8 @@ public final class Check extends Activity {
                 status.setText("Network access denied");
                 return;
             }
+            progress = new SessionStatus(keep.isEnabled() && keep.isChecked());
+            keep.setVisibility(View.GONE);
             input.setVisibility(View.GONE);
             action.setText("Stop session");
             status.setText("Connecting");
@@ -167,21 +215,39 @@ public final class Check extends Activity {
                 } catch (SecurityException denied) {
                     allowed = false;
                 }
-                String result = allowed ? current.run(value, count -> runOnUiThread(() -> {
-                    if (!closed && action.isEnabled()) status.setText("Replies " + count + " / 45");
-                }), SystemClock::elapsedRealtime) : "Stopped before connect";
+                String result = allowed ? current.run(value, count -> {
+                    progress.echo(count);
+                    runOnUiThread(() -> {
+                        if (closed || !action.isEnabled() || isFinishing()) return;
+                        if (progress.enterOnFirstEcho(count, resumed) && !enterCompact()) {
+                            Toast.makeText(this, "PiP unavailable. Keep this screen open.",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                        status.setText("Replies " + count + " / 45");
+                        compact.setText(count + " / 45");
+                    });
+                }, SystemClock::elapsedRealtime) : "Stopped before connect";
                 current.close();
+                progress.finish();
                 runOnUiThread(() -> {
                     if (!closed) {
                         status.setText(result);
+                        compact.setText(progress.finalLabel());
                         action.setVisibility(View.GONE);
                     }
                 });
             });
         });
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(panel);
-        setContentView(scroll);
+        FrameLayout frame = new FrameLayout(this);
+        controls = new ScrollView(this);
+        controls.addView(panel);
+        frame.addView(controls);
+        compact = new TextView(this);
+        compact.setTextSize(28);
+        compact.setGravity(Gravity.CENTER);
+        compact.setVisibility(View.GONE);
+        frame.addView(compact);
+        setContentView(frame);
     }
 
     @Override public void onCreate(Bundle state) {
