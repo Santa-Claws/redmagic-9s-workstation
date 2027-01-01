@@ -1,6 +1,6 @@
 # Core process selection on Android 16
 
-**Keep 1009 as the historical Android 16 reference.** Replacing it with 1011 alone would leave two incompatible startup assumptions. Both rows remain blocked for release.
+**Keep 1009 as the historical Android 16 reference.** Replacing it with 1011 alone would leave two incompatible startup assumptions. Both rows remain blocked for release. The [service contract audit](play-services-contract.md) shows which Binder calls changed despite identical descriptors.
 
 | Assumed system companion | Core | Store | Expected Core process | Android 16 QPR2 reference |
 |---|---:|---:|---|---|
