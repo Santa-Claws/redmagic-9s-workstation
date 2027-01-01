@@ -25,7 +25,8 @@ FIXTURE = HERE / "fixture"
 HOLDER = "org.redmagicworkstation.deliverytrial.holder"
 
 
-def manifest(name, independent, version):
+def manifest(name, independent, version, cold=False):
+    app = f' android:name="{CLIENT}.Cold"' if cold and name != PKG else ""
     if name == PKG:
         declaration = f'<permission android:name="{PERMISSION}" android:protectionLevel="signature"/>'
         queries = (HOLDER, CLIENT, CLIENT + ".wrong")
@@ -47,7 +48,7 @@ def manifest(name, independent, version):
         <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
         {declaration}
         <queries>{packages}</queries>
-        <application android:label="Startup trial" android:usesCleartextTraffic="false"
+        <application{app} android:label="Startup trial" android:usesCleartextTraffic="false"
                 android:allowBackup="false">{component}</application>
     </manifest>"""
 
@@ -57,7 +58,8 @@ def trial_builder():
                           "cae5ff5844f72dffe9a1e95f3deb5169219384635173948186a6a9ce64fec5c4")))
 
 
-def package(frozen, shared, tmp, trial, independent):
+def package(frozen, shared, tmp, trial, independent, cold=False):
+    check(independent or not cold, "cold client requires independent signers")
     data = shared / "delivery"
     pre = frozen / "prebuilts"
     pins = runpy.run_path(str(require(BASE / "sdk-identity-trial/build.py",
@@ -82,9 +84,14 @@ def package(frozen, shared, tmp, trial, independent):
     (tmp / "Snapshot.java").write_text("package " + PKG + ";\n" + snapshot())
     (tmp / "Caps.java").write_text("package " + OLD + ";\n" + extract(data))
     payloads = {}
+    caller = [FIXTURE / "Run.java"]
+    if cold:
+        caller = [FIXTURE / "cold/Run.java", FIXTURE / "cold/Cold.java",
+                  require(BASE / "sdk-startup-link/StartupLink.java",
+                          "1593875710b4e56a02600a41f25743f613ca2e5a387ede92fdac5126ea137477")]
     for side, extra in (("app", [data / "GmsCompatConfigParser.java", data / "PinnedHolder.java",
                                  "Snapshot.java", FIXTURE / "TrialEndpoint.java", FIXTURE / "StartupProvider.java"]),
-                        ("caller", ["Caps.java", FIXTURE / "Verify.java", FIXTURE / "Run.java"])):
+                        ("caller", ["Caps.java", FIXTURE / "Verify.java", *caller])):
         pins = client if side == "app" else receiver
         (tmp / "Peer.java").write_text(peer.source(PKG if side == "app" else CLIENT, pins, independent))
         classes = tmp / side
@@ -114,14 +121,17 @@ def package(frozen, shared, tmp, trial, independent):
             check(HOLDER.encode() in dex and b"Snapshot;" in dex and b"getVerifiedSigningInfo" in dex
                   and b"Landroid/util/Log;" not in dex and startup.V1.encode() not in dex, "wrong receiver")
         else:
-            check(startup.V1.encode() in dex and b"STARTUP_TRIAL" in dex and b"/Caps;" in dex
+            check((startup.V1.encode() in dex) != cold and b"STARTUP_TRIAL" in dex and b"/Caps;" in dex
+                  and all((token in dex) == cold for token in
+                          (b"COLD_VERIFIED", b"COLD_REJECTED", b"acquireUnstableContentProviderClient",
+                           b"/Cold;", b"/StartupLink;"))
                   and b"getVerifiedSigningInfo" not in dex and HOLDER.encode() not in dex, "wrong client")
         payloads[side] = dex
 
     results = [data / "trial" / (stem + ".apk") for stem in ("holder", "changed", "foreign", "update")]
     for label, name, identity, version in peer.variants(independent):
         xml = tmp / "AndroidManifest.xml"
-        xml.write_text(manifest(name, independent, version))
+        xml.write_text(manifest(name, independent, version, cold))
         raw, aligned, apk = [tmp / (label + ext) for ext in (".raw", ".aligned", ".apk")]
         invoke(aapt, "link", "-I", sdk, "--manifest", xml, "-o", raw)
         with ZipFile(raw, "a") as archive:
@@ -150,6 +160,7 @@ def package(frozen, shared, tmp, trial, independent):
         else:
             expected += ["queries", "package", "application", "activity"]
         check(nodes == expected and f'package="{name}"' in tree and (PERMISSION in tree) != independent
+              and (f'"{CLIENT}.Cold"' in tree) == (cold and name != PKG)
               and re.search(rf"versionCode\([^)]*\)={version}\b", tree)
               and all(x not in tree for x in ("android.permission.", "sharedUserId", "debuggable", "testOnly")),
               "manifest surface")
@@ -171,7 +182,10 @@ def main():
     for name in ("frozen", "stock", "joint", "host", "catalog", "cache", "output"):
         cli.add_argument(name, type=Path)
     cli.add_argument("--cross-signer", action="store_true", help="rotate client key and test independent signers")
-    *inputs, output, independent = vars(cli.parse_args()).values()
+    cli.add_argument("--cold", action="store_true", help="measure independent peers at Application startup")
+    *inputs, output, independent, cold = vars(cli.parse_args()).values()
+    if cold and not independent:
+        cli.error("--cold requires --cross-signer")
     inputs = [p.resolve(strict=True) for p in inputs]
     parent = output.parent.resolve(strict=True)
     check(parent.stat().st_uid == os.getuid() and not parent.stat().st_mode & 0o077
@@ -187,7 +201,7 @@ def main():
         trial["build"](*inputs[:2], *inputs[3:], data)
         directory = tmp / "packages"
         directory.mkdir()
-        apks = package(inputs[0], tmp, directory, trial, independent)
+        apks = package(inputs[0], tmp, directory, trial, independent, cold)
         output.mkdir(mode=0o700)
         for apk in apks:
             shutil.copyfile(apk, output / apk.name)
