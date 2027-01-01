@@ -1,0 +1,130 @@
+import java.awt.Font;
+import java.awt.font.FontRenderContext;
+import java.awt.font.LineBreakMeasurer;
+import java.awt.font.TextAttribute;
+import java.io.File;
+import java.text.AttributedString;
+import java.util.Locale;
+
+// Compile the staged controller methods, including the loader callback, against a minimal host.
+class Replay {
+    static class ApplicationInfo {
+        static final int FLAG_INSTALLED = 1, FLAG_EXTERNAL_STORAGE = 2, FLAG_SYSTEM = 4;
+        String packageName = "com.instagram.android";
+        int flags = FLAG_INSTALLED, uid = 10034;
+        boolean instant;
+        boolean isInstantApp() { return instant; }
+    }
+    static class ApplicationsState {
+        static class AppEntry { ApplicationInfo info = new ApplicationInfo(); }
+    }
+    static class AppUtils {
+        @INSTALLED@
+    }
+    static class UserHandle {
+        static int user;
+        static int myUserId() { return user; }
+    }
+    static class android { static class os { static class Process {
+        static final int FIRST_APPLICATION_UID = 10000, LAST_APPLICATION_UID = 19999;
+    }}}
+    static class R { static class string {
+        static String computing_size = "Computing…", storage_summary_format = "%1$s used in %2$s",
+                storage_type_external = "external storage", storage_type_internal = "internal storage",
+                tiro_owner_saved_access = @HINT@;
+    }}
+    static class Context {
+        String getText(String s) { return s; }
+        String getString(String s, Object... values) { return String.format(Locale.ROOT, s, values); }
+    }
+    static class Formatter {
+        static String formatFileSize(Context context, long bytes) { return bytes / 1000000 + " MB"; }
+    }
+    static class StorageStatsSource {
+        record AppStorageStats(long getTotalBytes) {}
+    }
+    static class Loader<T> {}
+    static class Preference {
+        String summary;
+        void setSummary(CharSequence value) { summary = value.toString(); }
+    }
+    static class SettingsPreferenceFragment {}
+    static class AppStorageSettings extends SettingsPreferenceFragment {}
+    final Context mContext = new Context();
+    final Preference mPreference = new Preference();
+    ApplicationsState.AppEntry mAppEntry = new ApplicationsState.AppEntry();
+    StorageStatsSource.AppStorageStats mLastResult;
+    @METHODS@
+
+    void expect(String text) {
+        if (!text.equals(mPreference.summary)) throw new AssertionError("unexpected summary");
+    }
+    void refresh(String text) {
+        refreshUi();
+        expect(text);
+    }
+    void replay() {
+        if (getDetailFragmentClass() != AppStorageSettings.class) throw new AssertionError();
+        String hint = "\nCheck for saved file access even if photo access is off.";
+        String size = "250 MB used in internal storage";
+        var app = mAppEntry.info;
+        refresh("Computing…" + hint);
+        onLoadFinished(null, new StorageStatsSource.AppStorageStats(250000000));
+        expect(size + hint);
+        for (int n = 0; n < 10; n++) refresh(size + hint);
+        app.flags |= ApplicationInfo.FLAG_EXTERNAL_STORAGE;
+        onLoadFinished(null, new StorageStatsSource.AppStorageStats(64000000));
+        expect("64 MB used in external storage" + hint);
+        app.flags = ApplicationInfo.FLAG_INSTALLED;
+        app.packageName += ".other";
+        onLoadFinished(null, new StorageStatsSource.AppStorageStats(250000000));
+        expect(size);
+        app.packageName = null;
+        refresh(size);
+        app.packageName = "com.instagram.android";
+        UserHandle.user = 1;
+        refresh(size);
+        UserHandle.user = 0;
+        for (int uid : new int[] {-1, 0, 9999, 20000, 110034}) {
+            app.uid = uid;
+            refresh(size);
+        }
+        app.uid = 19999;
+        refresh(size + hint);
+        app.instant = true;
+        refresh(size);
+        app.instant = false;
+        app.flags |= ApplicationInfo.FLAG_SYSTEM;
+        refresh(size);
+        app.flags = 0;
+        refresh("");
+        mAppEntry.info = null;
+        refresh("");
+        mAppEntry = null;
+        onLoadFinished(null, null);
+        expect("");
+    }
+
+    public static void main(String[] args) throws Exception {
+        new Replay().replay();
+        Font font = Font.createFont(Font.TRUETYPE_FONT, new File(args[0]));
+        var context = new FontRenderContext(null, true, true);
+        String sample = String.format(R.string.tiro_owner_saved_access, "123.45 GB used in internal storage");
+        for (int size : new int[]{14, 20, 28}) {
+            for (int width : new int[]{200, 250}) {
+                int lines = 0;
+                for (String line : sample.split("\n")) {
+                    var text = new AttributedString(line);
+                    text.addAttribute(TextAttribute.FONT, font.deriveFont((float)size));
+                    var wrap = new LineBreakMeasurer(text.getIterator(), context);
+                    while (wrap.getPosition() < line.length()) {
+                        wrap.nextLayout(width);
+                        lines++;
+                    }
+                }
+                if (lines > 10) throw new AssertionError("long summary");
+                System.out.printf("Roboto host estimate %d px at width %d px = %d lines%n", size, width, lines);
+            }
+        }
+    }
+}

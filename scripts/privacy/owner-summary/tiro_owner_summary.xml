@@ -1,0 +1,3 @@
+<resources>
+    <string name="tiro_owner_saved_access">%1$s\nCheck for saved file access even if photo access is off.</string>
+</resources>
