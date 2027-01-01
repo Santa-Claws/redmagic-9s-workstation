@@ -50,3 +50,25 @@ python3 -IB "$p/receipt/framework.py" "$OWNER_LAB" "$SERVICES_SOURCE_RUN" \
 All 22 Android 16 host cases passed. The test harness supplies three snapshot maps through a Computer proxy and round-trips both replies through Android Parcel. Cases include changed install time, changed path, current or historical signer mismatch, duplicate UIDs, disabled and shared packages, existing unrelated fields, malformed replies and unavailable data. This exercises the comparison with Android package classes. It does not simulate a live Binder caller identity.
 
 The source replay rebuilt 2,082 ordinary and 517 generated service sources into 7,200 implementation classes before compiling the two PackageManager variants against the generated services header. The inactive PackageManagerHooks disassembly matched after exactly 51 constant-pool references moved by two. The 34 ActivityThread disassemblies matched with the same 91 local moves as the earlier check. Private comparison builds checked method order on both sides. The service processor warned that it targets Java 17 on a Java 21 build. No production image, hardware boot or DEX comparison for this experiment is implied.
+
+### Core handoff across application creation
+
+The optional `--startup` check joins the two observations to a [single-use handoff](../../scripts/play-merge/services-early/receipt/PreparedLaunch.java). It is restricted to the main process of Play services 264032035. The first observation precedes component loading. The existing onBind reply arrives **after** the custom factory can run. At that point the temporary build prepares the two unconditional false values from the pinned [v179 model](play-services-startup-flags.md). This precedes makeApplicationInner, providers and Application.onCreate. The handoff is consumed after creation, even on failure. It never changes a value visible to the app.
+
+A foreground comparison shares the same five-second elapsed-time deadline. Delayed creation or resume cannot renew the deadline. In the private branch the peer checks the caller’s current package, path, UID, version, update time and stopped state. The [independent typed reader](play-services-config-full.md) compares the signed holder with the projected response before comparing both prepared values again. There is no trusted live peer. The successful host scenario uses a simulated connection and caller with the real signed holder. A local comparison alone provides no authority.
+
+```sh
+p=scripts/play-merge/services-early
+python3 -IB "$p/receipt/test.py" --startup "$DELIVERY" "$FROZEN" "$STOCK_OUT" "$OVERLAY_TREE" \
+    "$CATALOG" "$HOST_DEPS" "$PRIVATE_SCRATCH"
+python3 -IB "$p/receipt/framework.py" --startup "$OWNER_LAB" "$SERVICES_SOURCE_RUN" \
+    "$JOINED" "$SESSION_SRC" "$DELIVERY"
+python3 -IB "$p/../services-first-resume/test.py" --startup "$FROZEN" "$SDK_SYSTEM" \
+    "$JOINED" "$SESSION_SRC" "$COMPANION_1011" "$DELIVERY" "$CACHE" "$OFFLINE_DEPS" "$PRIVATE_SCRATCH"
+```
+
+* The host package suite passed 23 tests. Twelve handoff cases include duplicate preparation, stale code and factory, missing preparation, wrong user, changes during creation, expiry and replay. The harness first parses packages from read-only mounts and models Android installation paths only in the package records.
+* The foreground suite passed 26 tests including success with signed data, mismatched identities, expiry before registration and no renewal on resume. The unmodified scenarios passed separately with 22 tests for each suite.
+* SDK 36 compilation, D8 and reference tracing passed. The extra client DEX SHA-256 is `d71eb94529f7d8baeddfc6af0f7d3f8490667339c85c56943f3f716cb4137e80`. The disabled entry compiles to a return. The augmented framework and service replay passed the same inactive comparisons as above. Private disassembly checks the order of calls on the enabled path.
+
+The handoff starts too late to handle anything required in the component factory. It also lacks live package continuity, permission-dependent rules, provider behavior and process retirement. It does not enable Play, configure permissions or authorize installation.

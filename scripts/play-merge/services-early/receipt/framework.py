@@ -17,8 +17,8 @@ def load(path, digest):
     return run_path(str(path))
 
 
-base = load(HERE.parent / "framework.py", "b5366cb49eded1b82d5f93cd0a790a08cf2f4c20cb1f2beb042d5a80b18cbb38")
-trial = load(HERE / "test.py", "8c39b084ee1f0505465bc029335ac9327c6b41f14ab6ea51987d765434204e7a")
+base = load(HERE.parent / "framework.py", "38ee138b7d83cf29cc7f61673d1297c146a55e8100dc393ec40dd701f40f152a")
+trial = load(HERE / "test.py", "6555ff928853a631a23468f06f4049a40ebc90bd441c74c6ebfcf66cf1a20119")
 check, pin, BEFORE, AFTER, FQ = [base[k] for k in ("check", "pin", "BEFORE", "AFTER", "FQ")]
 replace = base["full"]["replace"]
 g = base["boot"]["g"]
@@ -68,6 +68,56 @@ class Compare:
         for mark in self.sequence:
             check(active.count(mark) == 1, f"unexpected launch code {mark} {active.count(mark)}")
         server(work, frozen, out, tree, env, javac, javap)
+
+
+class Startup(Compare):
+    sequence = ("EarlyLaunch.capture:", "IPackageManager.getExtraAppBindArgs:", "OwnerObservation.begin:",
+                "PreparedLaunch.begin:", "Method getPackageInfo:", "ContextImpl.createAppContext:",
+                "ActivityThreadHooks.onBind:", "PreparedLaunch.prepare:",
+                "LoadedApk.makeApplicationInner:", "Method installContentProviders:",
+                "Instrumentation.callApplicationOnCreate:", "PreparedLaunch.take:", "FirstResume.afterCreate:")
+
+    def __init__(self, delivery):
+        self.delivery = delivery
+
+    def extra(self, src):
+        policy = run_path(str(HERE / "policy.py"))
+        return super().extra(src) + [HERE / "PreparedLaunch.java", policy["stage"](self.delivery, src)]
+
+    def connect(self, text):
+        # Keep the early observation local. Use only the existing onBind reply for
+        # the second view, before making the application. No async wait on this path.
+        early = super().connect(text)
+        early = replace(early, "        final OwnerObservation launch;", "        final PreparedLaunch launch;")
+        early = replace(early, "            launch = first;",
+                        "            launch = PreparedLaunch.begin(first, Process.myProcessName());")
+        early = replace(early, "            if (early != null) {",
+                        '            if (early != null && "com.google.android.gms".equals(Process.myProcessName())) {')
+        mark = "            app = data.info.makeApplicationInner(data.restrictedBackupMode, null);"
+        early = replace(early, mark, f"""            if ({FQ}.REVIEW && launch != null && data.info != null) {{
+                launch.prepare(extraAppBindArgs, data, data.info.getApplicationInfo(),
+                        Process.myUid(), UserHandle.myUserId(), Process.myProcessName(),
+                        !mSystemThread && mBoundApplication == data && mInitialApplication == null
+                                && appContext.mPackageInfo == data.info);
+            }}
+{mark}""")
+        return replace(early, f"""                if ({FQ}.REVIEW && launch != null && data.info != null
+                        && launch.same(extraAppBindArgs, data, data.info.getApplicationInfo(),
+                            Process.myUid(), UserHandle.myUserId(), Process.myProcessName(),
+                            !mSystemThread && mBoundApplication == data && app == mInitialApplication
+                                    && appContext.mPackageInfo == data.info)) {{
+                    {FQ}.afterCreate(app);
+                }}""", f"""                if ({FQ}.REVIEW && launch != null && data.info != null) {{
+                    {FQ}.afterCreate(app,
+                            launch.take(extraAppBindArgs, data, data.info.getApplicationInfo(),
+                                    Process.myUid(), UserHandle.myUserId(), Process.myProcessName(),
+                                    !mSystemThread && mBoundApplication == data && app == mInitialApplication
+                                            && appContext.mPackageInfo == data.info));
+                }}""")
+
+    def validate(self, work, frozen, out, tree, env, javac, javap, off, active):
+        check("PreparedLaunch" not in off and "CorePolicy" not in off, "static policy reference")
+        super().validate(work, frozen, out, tree, env, javac, javap, off, active)
 
 
 def server(work, frozen, out, tree, env, javac, javap):
@@ -149,7 +199,10 @@ def service_inputs(work, frozen, out, tree, env):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 6:
-        sys.exit("framework.py OWNER_LAB SERVICES_SOURCE_RUN JOINED SESSION_SRC DELIVERY")
+    startup = sys.argv[1:2] == ["--startup"]
+    args = sys.argv[2:] if startup else sys.argv[1:]
+    if len(args) != 5:
+        sys.exit("framework.py [--startup] OWNER_LAB SERVICES_SOURCE_RUN JOINED SESSION_SRC DELIVERY")
     os.umask(0o077)
-    base["main"](*(Path(v).resolve(strict=True) for v in sys.argv[1:]), extension=Compare())
+    paths = [Path(v).resolve(strict=True) for v in args]
+    base["main"](*paths, extension=Startup(paths[-1]) if startup else Compare())

@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 checkfile = HERE / "test.py"
-if sha256(checkfile.read_bytes()).hexdigest() != "99a52a1a1d94943052660b4f4813571b61c9de90298d31f47cac15a01f457729":
+if sha256(checkfile.read_bytes()).hexdigest() != "a71f2e82f7175b6cd638d128917fc76ebd6c7c8996a7516afd7e97aa7fc012cf":
     raise ValueError("review changed client")
 client = run_path(str(checkfile))
 full, pin, check = (client[k] for k in ("full", "pin", "check"))

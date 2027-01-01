@@ -15,6 +15,10 @@ final class OwnerObservation {
         this.updated = updated;
     }
 
+    long updated() {
+        return updated;
+    }
+
     private static long check(Bundle args, int uid, String name, ApplicationInfo app) {
         if (args == null || app == null || name == null || !OwnerSnapshot.local(uid, name, app, app)) return 0;
         Bundle item = args.getBundle(KEY);

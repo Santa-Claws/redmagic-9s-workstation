@@ -23,7 +23,7 @@ pin("services-typed-trial/model.py", "ed13da3f53fd773ff12c600662367057e41b5095b6
 typed = run_path(str(pin("services-typed-trial/build.py",
                          "afaa5c1e644dfbf9ec1a60e44c1cd212ce7fff8a2ed0010e3a8341797cbc37dc")))
 first = run_path(str(pin("services-first-resume/test.py",
-                         "99a52a1a1d94943052660b4f4813571b61c9de90298d31f47cac15a01f457729")))
+                         "a71f2e82f7175b6cd638d128917fc76ebd6c7c8996a7516afd7e97aa7fc012cf")))
 build = run_path(str(src))
 check, change, CLIENT = (build[x] for x in ("check", "change", "CLIENT"))
 HOLDER = CLIENT + ".holder"

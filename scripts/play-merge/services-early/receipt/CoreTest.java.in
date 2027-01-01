@@ -1,0 +1,90 @@
+
+    private static final String BASE = "/data/app/~~salt/com.google.android.gms-random/base.apk";
+
+    private static CorePolicy policy() {
+        CorePolicy pending = CorePolicy.prepare(10137, CORE, BASE, 264032035L, 30L);
+        assertNotNull(pending);
+        return pending;
+    }
+
+    @Test public void launchIsOnlyForOneCoreGeneration() {
+        var p = policy();
+        assertTrue(p.same(10137, CORE, BASE, 264032035L, 30));
+        assertTrue(p.agrees(Caps.decode(0x696e7fd320000021L)));
+        assertFalse(p.agrees(null));
+        assertFalse(p.same(10138, CORE, BASE, 264032035L, 30));
+        assertFalse(p.same(10137, STORE, BASE, 264032035L, 30));
+        assertFalse(p.same(10137, CORE, BASE + ".old", 264032035L, 30));
+        assertFalse(p.same(10137, CORE, BASE, 263234035L, 30));
+        assertFalse(p.same(10137, CORE, BASE, 264032035L, 31));
+        for (int uid : new int[]{-1, 0, 9999, 20000, 110137}) {
+            assertNull(CorePolicy.prepare(uid, CORE, BASE, 264032035L, 30));
+        }
+        assertNull(CorePolicy.prepare(10137, CORE, null, 264032035L, 30));
+        assertNull(CorePolicy.prepare(10137, CORE, "/candidate/core/base.apk", 264032035L, 30));
+        assertNull(CorePolicy.prepare(10137, CORE, BASE + ".old", 264032035L, 30));
+        assertNull(CorePolicy.prepare(10137, CORE, BASE, 264032035L, 0));
+        assertNull(CorePolicy.prepare(10137, CORE, BASE, 263234035L, 30));
+        assertNull(CorePolicy.prepare(10137, STORE, BASE, 264032035L, 30));
+        assertNull(CorePolicy.prepare(10137, CORE + ".persistent", BASE, 264032035L, 30));
+        Fake store = new Fake(STORE);
+        assertThrows(SecurityException.class, () -> new FirstResume(new Registry(),
+                store, STORE, store, store.result::add, p));
+    }
+
+    @Test public void comparePreparedValuesWithSignedHolder() throws Exception {
+        Fake f = new Fake(CORE);
+        var app = RuntimeEnvironment.getApplication();
+        var scope = new FirstResume(app, f, CORE, f, f.result::add, policy());
+        scope.start();
+        var controller = org.robolectric.Robolectric.buildActivity(android.app.Activity.class);
+        controller.create().start().resume();
+        waitFor(() -> f.conn != null);
+        f.conn.onServiceConnected(TARGET, f.remote());
+        waitFor(() -> !f.result.isEmpty());
+        controller.pause().stop().destroy();
+        assertEquals(List.of(MATCH), f.result);
+        assertEquals(3, f.snapshots);
+        assertEquals(1, f.copies);
+        assertEquals(List.of(1, 14), f.calls);
+        assertEquals(1, f.unbinds);
+        assertEquals(1, f.removed);
+    }
+
+    @Test public void expiredBeforeCreateDoesNotRegister() {
+        Registry app = new Registry();
+        Fake f = new Fake(CORE);
+        var p = policy();
+        idleFor(5000);
+        assertFalse(p.same(10137, CORE, BASE, 264032035L, 30));
+        assertFalse(p.agrees(Caps.decode(0x696e7fd320000021L)));
+        var scope = new FirstResume(app, f, CORE, f, f.result::add, p);
+        scope.start();
+        assertThrows(IllegalStateException.class, scope::start);
+        scope.onActivityPostResumed(new android.app.Activity());
+        idleFor(50);
+        assertEquals(List.of(TIMED_OUT), f.result);
+        assertEquals(0, f.registered);
+        assertEquals(0, f.binds);
+        assertEquals(0, app.added);
+        assertEquals(0, app.removed);
+    }
+
+    @Test public void resumeCannotRenewPreparationBudget() {
+        Registry app = new Registry();
+        Fake f = new Fake(CORE);
+        var p = policy();
+        idleFor(4000);
+        var scope = new FirstResume(app, f, CORE, f, f.result::add, p);
+        scope.start();
+        idleFor(999);
+        assertTrue(f.result.isEmpty());
+        idleFor(1);
+        scope.onActivityPostResumed(new android.app.Activity());
+        idleFor(1000);
+        assertEquals(List.of(TIMED_OUT), f.result);
+        assertEquals(0, f.registered);
+        assertEquals(0, f.binds);
+        assertEquals(1, app.added);
+        assertEquals(1, app.removed);
+    }

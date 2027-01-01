@@ -1,0 +1,38 @@
+
+    @Test public void prepareBeforeAndConsumeAfterCreate() throws Exception {
+        assertNull(PreparedLaunch.begin(null, CORE));
+        for (int mode = 0; mode <= 11; ++mode) {
+            var server = new ServerView(CORE);
+            var f = server.f;
+            server.owner();
+            f.state.setLastUpdateTime(30);
+            var data = launch(f, CORE);
+            data.appInfo = bindArgument(f.bound);
+            data.appInfo.flags |= ApplicationInfo.FLAG_STOPPED;
+            var loaded = bindArgument(data.appInfo);
+            var early = EarlyLaunch.capture(data, f.uid, 0, CORE, true);
+            var obs = OwnerObservation.begin(early, fresh(server), data.appInfo, f.uid, CORE);
+            assertNotNull(obs);
+            assertNull(PreparedLaunch.begin(obs, STORE));
+            var trial = PreparedLaunch.begin(obs, CORE);
+            assertNotNull(trial);
+            if (mode == 1) f.state.setLastUpdateTime(31);
+            var second = fresh(server);
+            if (mode != 2) trial.prepare(second, data, loaded, f.uid, 0, CORE, mode != 3);
+            if (mode == 4) trial.prepare(second, data, loaded, f.uid, 0, CORE, true);
+            if (mode == 5) second.getBundle(ENTRY).putLong("updated", 32L);
+            if (mode == 6) data.appInfo.sourceDir = "/tmp/stale/base.apk";
+            if (mode == 7) loaded.appComponentFactory = "unknown";
+            if (mode == 8) loaded.longVersionCode++;
+            if (mode == 9) android.os.SystemClock.sleep(5000);
+            var policy = trial.take(second, data, loaded, f.uid, mode == 10 ? 10 : 0, CORE, mode != 11);
+            assertEquals("mode " + mode, mode == 0, policy != null);
+            if (mode == 0) {
+                assertTrue(policy.same(f.uid, CORE, loaded.sourceDir, loaded.longVersionCode, 30));
+                assertFalse(policy.same(f.uid, CORE, loaded.sourceDir, loaded.longVersionCode, 31));
+            }
+            assertNull(trial.take(second, data, loaded, f.uid, 0, CORE, true));
+            trial.prepare(second, data, loaded, f.uid, 0, CORE, true);
+            assertNull(trial.take(second, data, loaded, f.uid, 0, CORE, true));
+        }
+    }

@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 prior = ROOT / "services-first-resume/framework.py"
-if sha256(prior.read_bytes()).hexdigest() != "a58f48609dbe2d5fb1cf7bef2d11a670e6cae84dc6585709607da937d8b0c9a0":
+if sha256(prior.read_bytes()).hexdigest() != "302b8bdf9568241bab27f23b3109012ef5e38a5b4bfee65cd7f96e2fc6aa9464":
     raise ValueError("review foreground framework checks")
 fg = run_path(str(prior))
 full, boot, client, check, pin = (fg[k] for k in ("full", "boot", "client", "check", "pin"))
