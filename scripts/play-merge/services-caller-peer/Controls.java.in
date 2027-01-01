@@ -1,0 +1,77 @@
+    private Context binder(int caller, int receiver, char generation) {
+        var c = fresh(caller, generation);
+        Binder.caller = caller;
+        Process.self = c.loaded.uid = receiver;
+        Process.name = Application.name = c.name = c.op = c.loaded.packageName
+            = c.loaded.processName = "org.redmagicworkstation.inert1011";
+        c.path = c.loaded.sourceDir = null;
+        return c;
+    }
+
+    private Context transaction() { return binder(10101, 10102, 'A'); }
+
+    private static void denied(Runnable r) {
+        try {
+            r.run();
+            throw new AssertionError("accepted " + checks);
+        } catch (SecurityException expected) {
+            check(expected.getCause() == null && expected.getMessage() == null);
+        }
+    }
+
+    private void reject(Consumer<Context> mutate) {
+        var c = transaction();
+        mutate.accept(c);
+        denied(() -> CallerPeer.capture(c));
+    }
+
+    private void test() throws Exception {
+        var c = transaction();
+        var peer = CallerPeer.capture(c);
+        peer.checkClaim(name);
+        peer.recheck(c);
+        // The receiver still calls this original role gate first.
+        denied(() -> SdkIdentity.requireRole(c, null));
+        denied(() -> SdkIdentity.requireRole(c, name));
+        for (String s : new String[]{null, "", name + ".persistent", "other",
+                name.equals("com.google.android.gms") ? "com.android.vending" : "com.google.android.gms"}) {
+            denied(() -> peer.checkClaim(s));
+        }
+        var task = new java.util.concurrent.FutureTask<Void>(() -> {
+            denied(() -> peer.recheck(c));
+            return null;
+        });
+        new Thread(task).start();
+        task.get();
+        for (int id : new int[]{-1, 0, 1000, 9999, 20000, 99000, 110101, 10102}) {
+            denied(() -> CallerPeer.capture(binder(id, 10102, 'A')));
+            denied(() -> CallerPeer.capture(binder(10102, id, 'A')));
+        }
+        for (int id : new int[]{-1, 10102, 10103}) {
+            Binder.caller = id;
+            denied(() -> peer.checkClaim(name));
+            denied(() -> peer.recheck(c));
+        }
+        denied(() -> peer.recheck(binder(10101, 10102, 'B')));
+        denied(() -> peer.recheck(binder(10103, 10102, 'A')));
+        peer.recheck(transaction());
+        c.pm.p.firstInstallTime++;
+        denied(() -> peer.recheck(c));
+        c.pm.p.firstInstallTime--;
+        c.pm.p.lastUpdateTime++;
+        denied(() -> peer.recheck(c));
+        c.pm.p.lastUpdateTime--;
+        c.pm.p.signingInfo.current[0] = certs[0];
+        denied(() -> peer.recheck(c));
+        reject(x -> x.pm.lastLookup = () -> Binder.caller = Process.self);
+        reject(x -> x.pm.lastLookup = () -> Binder.caller = -1);
+        reject(x -> x.loaded.uid++);
+        reject(x -> x.pm.name = null);
+        reject(x -> x.pm.name = "other");
+        reject(x -> x.pm.names = new String[]{"other"});
+        reject(x -> Build.VERSION.SDK_INT = 37);
+        reject(x -> Build.SUPPORTED_64_BIT_ABIS = new String[]{"x86_64"});
+        reject(x -> Process.isolated = true);
+        reject(x -> Process.sandbox = true);
+        reject(x -> x.pm.p.applicationInfo.sourceDir = x.pm.p.applicationInfo.publicSourceDir =
+                x.pm.p.applicationInfo.sourceDir.replace("base.apk", "../base.apk"));

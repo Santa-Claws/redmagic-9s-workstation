@@ -1,0 +1,47 @@
+    private final Thread thread = Thread.currentThread();
+    private final int uid;
+    private final String name;
+    private final String state;
+
+    private CallerPeer(int uid, String name, String state) {
+        this.uid = uid;
+        this.name = name;
+        this.state = state;
+    }
+
+    private static boolean ordinary(int id) {
+        return id >= Process.FIRST_APPLICATION_UID && id <= Process.LAST_APPLICATION_UID
+                && Process.isApplicationUid(id);
+    }
+
+    void checkClaim(String claimedPackage) {
+        try {
+            require(thread == Thread.currentThread() && uid == Binder.getCallingUidOrThrow()
+                    && name.equals(claimedPackage));
+        } catch (RuntimeException e) {
+            throw new SecurityException();
+        }
+    }
+
+    void recheck(Context ctx) {
+        checkClaim(name);
+        CallerPeer now = capture(ctx);
+        require(uid == now.uid && name.equals(now.name) && state.equals(now.state));
+    }
+
+    /** Synchronous receiver stack only, with the original calling identity intact. */
+    static CallerPeer capture(Context ctx) {
+        try {
+            int uid = Binder.getCallingUidOrThrow();
+            int self = Process.myUid();
+            require(Build.VERSION.SDK_INT == 36 && "arm64-v8a".equals(Build.SUPPORTED_64_BIT_ABIS[0])
+                    && ordinary(uid) && ordinary(self) && uid != self
+                    && !Process.isIsolated() && !Process.isSdkSandbox()
+                    && ctx.getApplicationInfo().uid == self);
+            PackageManager pm = ctx.getPackageManager();
+            String name = pm.getNameForUid(uid);
+            boolean core = CORE.equals(name);
+            require(core || STORE.equals(name));
+            PackageInfo p = pm.getPackageInfo(name, PackageManager.PackageInfoFlags.of(
+                    PackageManager.GET_SIGNING_CERTIFICATES));
+            String path = p.applicationInfo.sourceDir;

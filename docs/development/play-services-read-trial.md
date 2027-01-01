@@ -41,3 +41,26 @@ python3 -IBu scripts/play-merge/services-read-trial/build.py \
 The builder checks the signed manifests after normalizing the one disposable public certificate, runs twelve manifest mutation checks across the pair, checks API references and records the APK hashes. The keys are removed with the temporary build directory. Keep the pair together.
 
 For an authorized test, select one API 36 device with just Owner unlocked. Check both package names and the permission are unused before installing the pair. Verify the two installed APK digests against the fresh manifest. Explicitly open `org.redmagicworkstation.replytrial.receiver/.Prime` once. Launch `org.redmagicworkstation.replytrial.client/.Run` with each table action individually. Start at Home each time, capture only the trial UIDs' REPLY_TRIAL and REPLY_PEER records since that launch, and stop on any mismatch. A timeout or generic failure cannot count as a denial. Remove only the APKs matching this build and confirm both packages and the custom permission are gone.
+
+## Optional lifecycle pair
+
+Add `--session` to the same build for a separate pair using [ReviewSession](play-services-session.md). Use a fresh directory and ensure the earlier pair is absent. The mode is carried on the explicit test intent. Test package names replace the role literals. The checks compare the receiver's component, certificate, UID, update time and path, with simulated changes for PRE and POST. The test activity counts registrations and bindings, requires a main-thread callback after cleanup and closes the connection on pause. No real holder, Store or Core is installed.
+
+The following results were observed on the same Android 16 RedMagic with this second pair. The count is the number of client identity snapshots. The service records are independent and shown in order.
+
+| Action | Client result | Count | Service events |
+|---|---|---|---|
+| PASS | Match | 3 | Connect, get, unbind |
+| STALE | Rejected | 2 | Connect, get, unbind |
+| PRE | Rejected | 2 | Unbind |
+| POST | Rejected | 3 | Connect, get, unbind |
+| NULL | Rejected | 1 | Unbind |
+| CANCEL | Cancelled | 2 | Connect, unbind, late reply |
+| LEAVE | Cancelled | 2 | Connect, unbind, late reply |
+| STALL | Timed out | 2 | Connect, unbind, late reply |
+| DEATH | Rejected | 2 | Connect |
+| RESUME | Match | 3 | Connect, get, unbind |
+
+For DEATH the host verified the receiver's installed APK again after CONNECT and stopped just that disposable package before it replied. Open Prime again before RESUME. The stalled peer delayed its first reply for 6.3 seconds, beyond the client's five-second limit. Neither cancellation nor timeout led to a second request. The late peer log establishes that ending the wait did not interrupt its running method. The trial recorded no second result. The two packages and test permission were absent after removal.
+
+A launchable test activity primes the service. The proposed single-service production shape has no such activity. Cold activation after a fresh install and honoring an explicit user stop still need a design. This trial does not establish startup under ActivityThread or a way to activate the [closed peer policy](play-services-peer.md).

@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat.review;
+
+import android.content.ComponentName;
+import android.content.pm.*;
+import android.os.Process;
+import java.util.function.Consumer;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implements;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(shadows=PeerTest.PlatformSigningInfo.class, sdk=36, manifest=Config.NONE)
+public class PeerTest {
+    @Implements(SigningInfo.class)
+    public static class PlatformSigningInfo {}
+
+    static final ComponentName TARGET = ReviewSession.TARGET;
+    static final String SERVER = TARGET.getPackageName();
+    static final String HOLDER = ReviewSession.HOLDER;
+    static Fake pm;
+
+    static PackageInfo info(String name, int uid) throws Exception {
+        boolean server = SERVER.equals(name);
+        PackageInfo p = new PackageInfo();
+        ApplicationInfo a = p.applicationInfo = new ApplicationInfo();
+        a.flags = ApplicationInfo.FLAG_INSTALLED | (server ? ApplicationInfo.FLAG_HAS_CODE
+                : ApplicationInfo.FLAG_STOPPED);
+        a.minSdkVersion = server ? 36 : 32;
+        a.targetSdkVersion = server ? 36 : 37;
+        a.processName = a.packageName = p.packageName = name;
+        a.uid = uid;
+        a.enabled = true;
+        a.sourceDir = a.publicSourceDir = "/candidate/" + name + "/base.apk";
+        p.firstInstallTime = p.lastUpdateTime = 3;
+        p.setLongVersionCode(server ? 1011 : 179);
+        p.versionName = server ? "1011" : "179";
+        if (server) {
+            p.signingInfo = new SigningInfo(new SigningDetails(
+                    new Signature[]{new Signature("marker".getBytes())}, 3, null, null));
+            ServiceInfo s = new ServiceInfo();
+            s.name = TARGET.getClassName();
+            s.processName = s.packageName = name;
+            s.enabled = s.exported = true;
+            s.applicationInfo = a;
+            p.services = new ServiceInfo[]{s};
+        } else {
+            Signature cert = new Signature(java.util.Base64.getDecoder().decode("@CERT@"));
+            p.signingInfo = new SigningInfo(new SigningDetails(new Signature[]{cert}, 2));
+        }
+        return p;
+    }
+
+    static class Fake {
+        PackageInfo server, holder;
+        ServiceInfo service, resolved;
+        boolean shared, instant;
+        Fake() throws Exception {
+            int uid = Process.myUid() == 13370 || Process.myUid() == 13371 ? 13372 : 13370;
+            server = info(SERVER, uid);
+            holder = info(HOLDER, uid + 1);
+            service = server.services[0];
+            resolved = new ServiceInfo(service);
+        }
+        ServiceInfo getServiceInfo(ComponentName name, int flags) {
+            assertEquals(TARGET, name);
+            assertEquals(0, flags);
+            return resolved;
+        }
+        PackageInfo getPackageInfo(String name, PackageManager.PackageInfoFlags flags) {
+            assertTrue((flags.getValue() & PackageManager.MATCH_DISABLED_COMPONENTS) != 0);
+            return byName(name);
+        }
+        PackageInfo byName(String name) {
+            assertTrue(name.equals(SERVER) || name.equals(HOLDER));
+            return name.equals(SERVER) ? server : holder;
+        }
+        int getPackageUid(String name, int flags) { return byName(name).applicationInfo.uid; }
+        String getNameForUid(int uid) { return uid == getPackageUid(SERVER, 0) ? SERVER : HOLDER; }
+        String[] getPackagesForUid(int uid) {
+            return shared ? new String[]{SERVER, HOLDER} : new String[]{getNameForUid(uid)};
+        }
+        boolean isInstantApp(String name) { return instant; }
+    }
+
+    String generation() { return new SyntheticPeer().snapshot(null, "unused"); }
+    void deny(Consumer<Fake> change) throws Exception {
+        pm = new Fake();
+        change.accept(pm);
+        assertThrows(SecurityException.class, this::generation);
+    }
+
+    @Test public void closedByDefault() {
+        assertThrows(SecurityException.class, () -> new ReviewPeer().snapshot(null, SERVER));
+    }
+
+    @Test public void stableThenReplaced() throws Exception {
+        pm = new Fake();
+        String before = generation();
+        assertEquals(before, generation());
+        pm.server.lastUpdateTime++;
+        String replaced = generation();
+        assertNotEquals(before, replaced);
+        pm.holder.firstInstallTime++;
+        assertNotEquals(replaced, generation());
+    }
+
+    @Test public void sameSizeChangedBytes() throws Exception {
+        pm = new Fake();
+        String original = pm.holder.applicationInfo.sourceDir;
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("snapshot");
+        java.nio.file.Path altered = dir.resolve("base.apk");
+        try {
+            byte[] bytes = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(original));
+            bytes[bytes.length / 2] ^= 1;
+            java.nio.file.Files.write(altered, bytes);
+            String path = altered.toRealPath().toString();
+            deny(f -> f.holder.applicationInfo.sourceDir = f.holder.applicationInfo.publicSourceDir = path);
+        } finally {
+            java.nio.file.Files.deleteIfExists(altered);
+            java.nio.file.Files.delete(dir);
+        }
+    }
+
+    @Test public void wrongEndpoint() throws Exception {
+        deny(f -> f.service.exported = false);
+        deny(f -> f.service.enabled = false);
+        deny(f -> f.service.name = "other");
+        deny(f -> f.service.permission = "unexpected");
+        deny(f -> f.service.flags |= ServiceInfo.FLAG_ISOLATED_PROCESS);
+        deny(f -> f.resolved.processName += ":other");
+        deny(f -> f.resolved.applicationInfo = f.holder.applicationInfo);
+        deny(f -> f.resolved = null);
+        deny(f -> f.server.services = new ServiceInfo[]{f.service, f.service});
+        deny(f -> f.server.activities = new ActivityInfo[]{new ActivityInfo()});
+        deny(f -> f.server.requestedPermissions = new String[]{"unexpected"});
+        deny(f -> f.server.permissions = new PermissionInfo[]{new PermissionInfo()});
+        deny(f -> f.server.applicationInfo.flags |= ApplicationInfo.FLAG_STOPPED);
+        deny(f -> f.server.applicationInfo.enabled = false);
+        deny(f -> f.server.setLongVersionCode((1L << 32) + 1011));
+    }
+
+    @Test public void identityOrConfigMismatch() throws Exception {
+        deny(f -> f.shared = true);
+        deny(f -> f.instant = true);
+        deny(f -> f.holder.sharedUserId = "other");
+        deny(f -> f.holder.applicationInfo.uid = f.server.applicationInfo.uid);
+        deny(f -> f.server.applicationInfo.uid = Process.myUid());
+        deny(f -> f.server.applicationInfo.uid += 100000);
+        deny(f -> f.holder.applicationInfo.uid = 999);
+        deny(f -> f.holder.applicationInfo.flags |= ApplicationInfo.FLAG_HAS_CODE);
+        deny(f -> f.holder.applicationInfo.flags |= ApplicationInfo.FLAG_SYSTEM);
+        deny(f -> f.holder.services = f.server.services);
+        deny(f -> f.server.signingInfo = new SigningInfo(new SigningDetails(
+                new Signature[]{new Signature("other".getBytes())}, 3, null, null)));
+        deny(f -> f.holder.signingInfo = new SigningInfo(new SigningDetails(
+                new Signature[]{new Signature("other".getBytes())}, 2, null, null)));
+        deny(f -> f.server.signingInfo = f.holder.signingInfo);
+        deny(f -> f.holder.signingInfo = f.server.signingInfo);
+        deny(f -> f.holder.setLongVersionCode(178));
+        deny(f -> f.holder.splitNames = new String[]{"other"});
+        deny(f -> f.holder = null);
+        deny(f -> f.holder.applicationInfo.sourceDir = f.holder.applicationInfo.publicSourceDir
+                = f.server.applicationInfo.sourceDir);
+        deny(f -> f.server.applicationInfo.sourceDir = f.server.applicationInfo.publicSourceDir
+                = f.holder.applicationInfo.sourceDir);
+    }
+}

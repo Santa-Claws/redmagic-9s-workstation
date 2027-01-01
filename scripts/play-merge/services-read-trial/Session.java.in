@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: Apache-2.0
+package org.redmagicworkstation.replytrial.client;
+
+import android.app.Activity;
+import android.app.Application;
+import android.content.*;
+import android.content.pm.*;
+import android.os.*;
+import android.util.Log;
+
+/** Short foreground interaction between two disposable test apps. */
+public final class Run extends Activity {
+    private static final String CLIENT = "org.redmagicworkstation.replytrial.client";
+    private static final String SERVER = "org.redmagicworkstation.replytrial.receiver";
+    private static final String RIGHT = SERVER + ".READ_TRIAL";
+    private static final ComponentName TARGET = new ComponentName(SERVER, SERVER + ".Start");
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private ReviewSession request;
+    private String mode;
+    private volatile int snapshots;
+    private int bindings;
+    private int observers;
+    private boolean completed;
+
+    @Override public boolean bindService(Intent intent, ServiceConnection connection, int flags) {
+        if (bindings != 0 || !TARGET.equals(intent.getComponent()) || flags != BIND_AUTO_CREATE
+                || !mode.equals(intent.getAction())) throw new SecurityException();
+        bindings++;
+        return super.bindService(intent, connection, flags);
+    }
+
+    @Override public void unbindService(ServiceConnection connection) {
+        super.unbindService(connection);
+        bindings--;
+    }
+
+    @Override public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter, int flags) {
+        if (observers != 0 || flags != RECEIVER_NOT_EXPORTED
+                || !filter.hasDataScheme("package") || filter.countDataSchemeSpecificParts() != 3) {
+            throw new SecurityException();
+        }
+        Intent sticky = super.registerReceiver(receiver, filter, flags);
+        observers++;
+        return sticky;
+    }
+
+    @Override public void unregisterReceiver(BroadcastReceiver receiver) {
+        super.unregisterReceiver(receiver);
+        observers--;
+    }
+
+    private String observe(Context context, String claim) {
+        if (context != this || !CLIENT.equals(claim) || Looper.myLooper() == Looper.getMainLooper()
+                || !CLIENT.equals(getPackageName()) || !CLIENT.equals(Application.getProcessName())
+                || checkSelfPermission(RIGHT) != PackageManager.PERMISSION_GRANTED) {
+            throw new SecurityException();
+        }
+        int uid = android.os.Process.myUid();
+        if (uid < 10000 || uid > 19999) throw new SecurityException();
+        PackageManager pm = getPackageManager();
+        try {
+            ServiceInfo service = pm.getServiceInfo(TARGET, 0);
+            int remote = service.applicationInfo.uid;
+            if (!service.enabled || !service.exported || !RIGHT.equals(service.permission)
+                    || !SERVER.equals(service.packageName) || !SERVER.equals(service.processName)
+                    || !TARGET.getClassName().equals(service.name)
+                    || (service.applicationInfo.flags & ApplicationInfo.FLAG_STOPPED) != 0) {
+                throw new SecurityException();
+            }
+            Peer.require(this, remote, SERVER);
+            PackageInfo peer = pm.getPackageInfo(SERVER, 0);
+            if (remote != peer.applicationInfo.uid || remote == uid) throw new SecurityException();
+            int index = ++snapshots;
+            if (index == 2 && (mode.equals("CANCEL") || mode.equals("LEAVE"))) {
+                main.postDelayed(() -> {
+                    if (!completed) {
+                        if ("LEAVE".equals(mode)) finish();
+                        else request.close();
+                    }
+                }, 700);
+            }
+            if ((index == 2 && mode.equals("PRE")) || (index == 3 && mode.equals("POST"))) {
+                return "simulated_replacement";
+            }
+            return remote + "|" + peer.lastUpdateTime + "|" + peer.applicationInfo.sourceDir;
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new SecurityException();
+        }
+    }
+
+    private void result(ReviewSession.Result result, Caps caps) {
+        boolean clean = !completed && observers == 0 && bindings == 0
+                && Looper.myLooper() == Looper.getMainLooper()
+                && (result == ReviewSession.Result.MATCH ? caps != null && caps.version == 179 : caps == null);
+        completed = true;
+        main.removeCallbacksAndMessages(null);
+        Log.i("REPLY_TRIAL", clean ? mode + "_" + result + "_" + snapshots : "FAIL");
+        if (!isFinishing()) finish();
+    }
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        mode = getIntent().getAction();
+        if (Build.VERSION.SDK_INT != 36 || saved != null || mode == null || !TARGET.equals(ReviewSession.TARGET)
+                || !mode.matches("PASS|STALE|NULL|PRE|POST|CANCEL|LEAVE|STALL|RESUME|DEATH")) {
+            Log.i("REPLY_TRIAL", "FAIL");
+            finish();
+            return;
+        }
+        request = new ReviewSession(this, CLIENT, this::observe, this::result);
+        request.begin();
+    }
+
+    @Override protected void onPause() {
+        if (request != null) request.close();
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        if (request != null) request.close();
+        super.onDestroy();
+    }
+}

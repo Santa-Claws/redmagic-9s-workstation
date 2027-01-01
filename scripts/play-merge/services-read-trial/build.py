@@ -57,7 +57,41 @@ def manifest(client, known):
     </manifest>"""
 
 
-def sources(main, root, own, pins):
+def session_client(src, own):
+    code = pin(HERE.parent / "services-session/ReviewSession.java",
+               "26b7b0ba3dd42a2f31abeb9718d128b8a9cd58757aee649e77823167ad1be5b7").read_text()
+    wire.write(src / "ReviewSession.java", change(code,
+        (wire.SIDE["caller"], own), ("com.google.android.gms", CLIENT),
+        ("com.android.vending", CLIENT + ".unused"),
+        ("org.redmagicworkstation.inert1011", SERVER),
+        ("app.grapheneos.gmscompat.GmsCompatService", SERVER + ".Start"),
+        ("app.grapheneos.gmscompat.config", CLIENT + ".holder"),
+        ("new Intent().setComponent(TARGET)", "new Intent(((Run) context).getIntent().getAction()).setComponent(TARGET)")))
+    copyfile(HERE / "Session.java.in", src / "Run.java")
+
+
+def session_receiver(src):
+    code = pin(HERE / "Start.java",
+               "695218920a63b5fecbc1d3699b24956f4c7d9f5dfb316944b960077b637f1983").read_text()
+    wire.write(src / "Start.java", change(code,
+        ("PASS|EXTRA|SHORT|STALE|FAIL|FD|WRONG|UNKNOWN|FIRST",
+         "PASS|STALE|PRE|POST|CANCEL|LEAVE|STALL|RESUME|DEATH"),
+        ('                return "FIRST".equals(mode) ? SAMPLE ^ 1 : SAMPLE;', """
+                if ("CANCEL".equals(mode) || "LEAVE".equals(mode) || "STALL".equals(mode)
+                        || "DEATH".equals(mode)) {
+                    SystemClock.sleep("STALL".equals(mode) || "DEATH".equals(mode) ? 6300 : 1750);
+                    Log.i("REPLY_PEER", mode + "_LATE");
+                }
+                return SAMPLE;"""),
+        ("    @Override public IBinder onBind(Intent intent) {", """    @Override public boolean onUnbind(Intent intent) {
+        Log.i("REPLY_PEER", intent.getAction() + "_UNBIND");
+        return false;
+    }
+
+    @Override public IBinder onBind(Intent intent) {""")))
+
+
+def sources(main, root, own, pins, session=False):
     client = own == CLIENT
     role = "caller" if client else "receiver"
     src = root / role
@@ -83,7 +117,10 @@ final class Caps {{
     }}
 }}
 """)
-        copyfile(HERE / "Run.java", src / "Run.java")
+        if session:
+            session_client(src, own)
+        else:
+            copyfile(HERE / "Run.java", src / "Run.java")
     else:
         code = pin(SDK / "Request.java",
                    "fb46e8070cf4ef864ae81506f8ce1c7ae8df3481eb6522264ed66f94db29e122").read_text()
@@ -92,7 +129,10 @@ final class Caps {{
         prime = pin(OLD / "Prime.java",
                     "20f2da6bfa78997dd9b05416c90f8cc5e17b02e8c94b872ba9572a5b22b29912").read_text()
         wire.write(src / "Prime.java", change(prime, (base["SERVER"], SERVER), ("SERVICE_PEER", "REPLY_PEER")))
-        copyfile(HERE / "Start.java", src / "Start.java")
+        if session:
+            session_receiver(src)
+        else:
+            copyfile(HERE / "Start.java", src / "Start.java")
     return sorted(src.glob("*.java"))
 
 
@@ -118,7 +158,7 @@ def verify_tree(tree, client, known):
               "failed manifest negative control")
 
 
-def build(frozen, stock, donor, tmp):
+def build(frozen, stock, donor, tmp, session=False):
     pre = frozen / "prebuilts"
     pins = run_path(str(pin(HERE.parent / "sdk-identity-trial/build.py",
                     "1592aa4899486039b3995246ad281f863f021ad540c75d7194c29db3114c345e")))["PINS"]
@@ -150,8 +190,8 @@ def build(frozen, stock, donor, tmp):
         client = label == "client"
         own, other = (CLIENT, SERVER) if client else (SERVER, CLIENT)
         signers = [digest(keys[k][1]) for k in (["receiver"] if client else ["ancestor", "client"])]
-        files = sources(tmp / "gen", tmp / "src", own, signers)
-        check(len(files) == 5, "unexpected trial sources")
+        files = sources(tmp / "gen", tmp / "src", own, signers, session)
+        check(len(files) == 5 + int(session and client), "unexpected trial sources")
         classes = tmp / ("classes-" + label)
         invoke(java / "javac", "--release", "17", "-proc:none", "-sourcepath", "", "-d", classes,
                "-cp", sdk, *files)
@@ -169,6 +209,13 @@ def build(frozen, stock, donor, tmp):
                     b"Ljava/lang/reflect/", b"execShell", b"Ljava/lang/Runtime;", b"startForeground",
                     b"startService", b"startActivity", b"setComponentEnabledSetting", b"ClassLoader"))
               and (b"linkToDeath" in dex) == client and (b"FD_ADDED" in dex) != client, "unexpected DEX")
+        if session:
+            required = ([b"onBindingDied", b"unregisterReceiver", b"onPause", b"ReviewSession",
+                         b"TIMED_OUT", b"unbindService", b"CANCELLED"] if client else
+                        [b"onUnbind", b"_LATE", b"_UNBIND", b"STALL"])
+            check(all(s in dex for s in required) and b"android.permission." not in dex
+                  and b"killProcess" not in dex and b"org.redmagicworkstation.inert" not in dex,
+                  "session controls missing")
         xml = tmp / "AndroidManifest.xml"
         xml.write_text(manifest(client, known))
         raw, aligned, apk = [tmp / (label + ext) for ext in (".raw", ".aligned", ".apk")]
@@ -194,7 +241,8 @@ def main():
     cli = ArgumentParser(description=__doc__)
     for name in ("frozen", "stock", "donor", "output"):
         cli.add_argument(name, type=Path)
-    *inputs, output = vars(cli.parse_args()).values()
+    cli.add_argument("--session", action="store_true", help="build the lifecycle trial pair")
+    *inputs, output, session = vars(cli.parse_args()).values()
     inputs = [p.resolve(strict=True) for p in inputs]
     parent = output.parent.resolve(strict=True)
     check(parent.stat().st_uid == os.getuid() and not parent.stat().st_mode & 0o077
@@ -202,7 +250,7 @@ def main():
           and output.name not in ("", ".", "..") and not output.exists() and not output.is_symlink(),
           "use fresh output under private external scratch")
     with TemporaryDirectory(dir=parent) as root:
-        apks, digest = build(*inputs, Path(root))
+        apks, digest = build(*inputs, Path(root), session)
         output.mkdir(mode=0o700)
         for apk in apks:
             copyfile(apk, output / apk.name)
