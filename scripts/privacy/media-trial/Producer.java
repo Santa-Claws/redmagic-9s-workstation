@@ -1,6 +1,8 @@
 package org.redmagicworkstation.media;
 
+import android.app.ActivityOptions;
 import android.content.ContentResolver;
+import android.content.Intent;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.database.Cursor;
@@ -17,10 +19,41 @@ public final class Producer extends Trial {
             MediaStore.VOLUME_EXTERNAL_PRIMARY);
     private final EnumMap<Markers, Uri> rows = new EnumMap<>(Markers.class);
 
+    private boolean waiting;
+
     @Override void ready() {
         offer("Create two synthetic markers", () -> {
+            peerUid(READER);
             for (Markers marker : Markers.values()) create(marker);
-            stop("Created. Switch to Tiro Pick via Home. Return here via Recents.");
+            require(!rows.get(Markers.GREEN).equals(rows.get(Markers.ORANGE)));
+            stop("Two markers created. Test the green plus or cancel.");
+            offer("Start isolated reader", () -> {
+                peerUid(READER);
+                for (Markers marker : Markers.values()) verify(marker);
+                // No URI, ClipData, grants or forwarded caller extras.
+                Intent launch = new Intent().setClassName(READER, "org.redmagicworkstation.media.Consumer")
+                        .putExtra(CONTROL, ContentUris.parseId(rows.get(Markers.ORANGE)));
+                startActivityForResult(launch, 1, ActivityOptions.makeBasic()
+                        .setShareIdentityEnabled(true).toBundle());
+                waiting = true;
+            });
+        });
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        boolean valid = waiting && request == 1 && data == null;
+        waiting = false;
+        try {
+            require(valid);
+            peerUid(READER);
+            for (Markers marker : Markers.values()) verify(marker);
+            if (result == EXPOSED) {
+                stop("Failure. Orange item opened. Restore snapshot.");
+                return;
+            }
+            require(result == RESULT_OK || result == DISMISSED);
+            stop(result == RESULT_OK ? "Green verified. Orange denied before and after."
+                    : "Picker cancelled. No selection tested.");
             offer("Remove verified pair", () -> {
                 for (Markers marker : Markers.values()) verify(marker);
                 for (Markers marker : Markers.values()) {
@@ -29,7 +62,9 @@ public final class Producer extends Trial {
                 }
                 stop("Both synthetic markers removed. Restore snapshot.");
             });
-        });
+        } catch (Exception e) {
+            stop("Inconclusive. Restore snapshot.");
+        }
     }
 
     private void create(Markers marker) throws Exception {

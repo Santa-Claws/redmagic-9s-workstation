@@ -10,7 +10,32 @@ public final class HostTest {
         if (!value) throw new AssertionError();
     }
 
+    private static void probes() {
+        String owner = "org.redmagicworkstation.media.producer";
+        require(Probe.bound(owner, owner, 10035, 10035, 10036, 5, true));
+        require(!Probe.bound(null, owner, 10035, 10035, 10036, 5, true));
+        require(!Probe.bound(owner, null, 10035, 10035, 10036, 5, true));
+        require(!Probe.bound(owner, owner, 10035, 10037, 10036, 5, true));
+        require(!Probe.bound(owner, owner, 10035, 10035, 10035, 5, true));
+        require(!Probe.bound(owner, owner, 10035, 10035, 10036, 0, true));
+        require(!Probe.bound(owner, owner, 10035, 10035, 10036, 5, false));
+        require(Probe.attempt(false, () -> { throw new AssertionError(); }) == Probe.Result.UNKNOWN);
+        require(Probe.attempt(true, () -> { throw new SecurityException(); }) == Probe.Result.DENIED);
+        require(Probe.attempt(true, () -> null) == Probe.Result.UNKNOWN);
+        require(Probe.attempt(true, () -> { throw new java.io.FileNotFoundException(); })
+                == Probe.Result.UNKNOWN);
+        require(Probe.attempt(true, () -> { throw new IllegalStateException(); })
+                == Probe.Result.UNKNOWN);
+        boolean[] closed = {false};
+        require(Probe.attempt(true, () -> () -> closed[0] = true) == Probe.Result.EXPOSED);
+        require(closed[0]);
+        require(Probe.attempt(true, () -> () -> { throw new SecurityException(); })
+                == Probe.Result.EXPOSED);
+    }
+
     public static void main(String[] args) throws Exception {
+        probes();
+        System.out.println("Control binding and descriptor classifications passed.");
         for (Markers m : Markers.values()) {
             String owner = "org.redmagicworkstation.media.producer";
             require(m.owned(owner, m.file, Markers.FOLDER, "image/png", "0"));

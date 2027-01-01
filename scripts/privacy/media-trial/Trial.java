@@ -1,6 +1,7 @@
 package org.redmagicworkstation.media;
 
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
@@ -11,6 +12,19 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 abstract class Trial extends Activity {
+    static final String PUBLISHER = "org.redmagicworkstation.media.producer";
+    static final String READER = "org.redmagicworkstation.media.consumer";
+    static final String CONTROL = "orangeRow";
+    static final int EXPOSED = 2, DISMISSED = 3;
+
+    int peerUid(String name) throws Exception {
+        PackageManager pm = getPackageManager();
+        int peer = pm.getPackageUid(name, 0);
+        require(peer >= 10000 && peer != Process.myUid()
+                && pm.checkSignatures(getPackageName(), name) == PackageManager.SIGNATURE_MATCH);
+        return peer;
+    }
+
     private Button button;
     private TextView status;
 

@@ -18,19 +18,23 @@ def pin(root, name, expected):
 
 
 def manifest(role, label):
-    queries = ('<queries><package android:name="com.android.providers.media.module"/></queries>'
-               if role == "Consumer" else "")
-    return f"""<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="{BASE}.{role.lower()}">
-    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
-    {queries}
-    <application android:allowBackup="false" android:usesCleartextTraffic="false"
-        android:label="Tiro {label}" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <activity android:name="{BASE}.{role}" android:exported="true">
+    peer = "producer" if role == "Consumer" else "consumer"
+    queries = f'<package android:name="{BASE}.{peer}"/>'
+    if role == "Consumer":
+        queries += '<package android:name="com.android.providers.media.module"/>'
+    launcher = "" if role == "Consumer" else """
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
+            </intent-filter>"""
+    return f"""<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="{BASE}.{role.lower()}">
+    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
+    <queries>{queries}</queries>
+    <application android:allowBackup="false" android:usesCleartextTraffic="false"
+        android:label="Tiro {label}" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name="{BASE}.{role}" android:exported="true">
+            {launcher}
         </activity>
     </application>
 </manifest>
@@ -59,16 +63,28 @@ def build(frozen, stock, output, tmp):
     vm = ["-Djava.io.tmpdir=" + str(tmp), "-XX:-UsePerfData", "-XX:ActiveProcessorCount=2", "-Xmx384m"]
     compiler = [javac, *("-J" + opt for opt in vm), "-proc:none"]
     markers = HERE / "Markers.java"
-    run(*compiler, "--release", "17", "-d", "host", markers, HERE / "HostTest.java")
+    probe = HERE / "Probe.java"
+    run(*compiler, "--release", "17", "-d", "host", markers, probe, HERE / "HostTest.java")
     print(run(java, *vm, "-Djava.awt.headless=true", "-cp", "host", BASE + ".HostTest").decode().strip())
     for role, label in [("Producer", "Markers"), ("Consumer", "Pick")]:
         sources = [markers, HERE / "Trial.java", HERE / (role + ".java")]
+        if role == "Consumer":
+            sources.append(probe)
+        activity = (HERE / (role + ".java")).read_text()
         code = "\n".join(path.read_text() for path in sources)
         if any(s in code for s in ("Log.", "System.out", "System.err", "requestPermissions(",
-                                   "takePersistableUriPermission", "getSharedPreferences(", "openFileOutput(")):
+                                   "takePersistableUriPermission", "grantUriPermission(", "setClipData(", "setData(",
+                                   "getSharedPreferences(", "openFileOutput(")):
             raise ValueError("Review side effects")
-        if role == "Consumer" and any(s in code for s in (".query(", ".update(", ".insert(", ".delete(")):
+        if role == "Consumer" and (
+                any(s in code for s in (".query(", ".update(", ".insert(", ".delete(")) or
+                code.count(".openFileDescriptor(") != 1 or
+                '.openFileDescriptor(control, "r")' not in activity or activity.count("if (!denied()) return;") != 2):
             raise ValueError("Review consumer scope")
+        if role == "Producer" and (code.count(".putExtra(") != 1 or
+                                   ".putExtra(CONTROL, ContentUris.parseId(rows.get(Markers.ORANGE)))" not in code
+                                   or any(s in activity for s in (".addFlags(", ".setFlags(", ".putExtras("))):
+            raise ValueError("Review publisher control handoff")
         run(*compiler, "-source", "8", "-target", "8", "-bootclasspath", f"{sdk}:{core}",
             "-cp", sdk, "-d", role, *sources)
         dex = tmp / (role + ".zip")
@@ -90,6 +106,7 @@ def build(frozen, stock, output, tmp):
         tree = run(aapt, "dump", "xmltree", apk, "--file", "AndroidManifest.xml")
         if (any(word in tree for word in (b"permission", b"sharedUserId", b"E: service",
                                           b"E: provider", b"E: receiver")) or
+                tree.count(b"E: intent-filter ") != int(role == "Producer") or
                 tree.count(b"E: activity ") != 1 or (BASE + "." + role.lower()).encode() not in tree):
             raise ValueError("Unexpected component or permission")
         print(role, "unsigned", sha256(apk.read_bytes()).hexdigest())
