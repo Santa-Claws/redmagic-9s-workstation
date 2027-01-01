@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat.review;
+
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.pm.*;
+import java.io.File;
+import java.nio.file.*;
+import java.util.concurrent.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.*;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(shadows={InstalledTest.PlatformSigningInfo.class, InstalledTest.Incremental.class}, sdk=36, manifest=Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@LooperMode(LooperMode.Mode.PAUSED)
+public class InstalledTest {
+    @Implements(SigningInfo.class)
+    public static class PlatformSigningInfo {}
+
+    // Force Android's read path. The mmap implementation uses ART's DirectByteBuffer.
+    @Implements(android.os.incremental.IncrementalManager.class)
+    public static class Incremental {
+        @Implementation public static boolean isIncrementalFileFd(java.io.FileDescriptor fd) { return true; }
+    }
+
+    static final String NAME = "app.grapheneos.gmscompat.config";
+    static final String APK = "/candidate/" + NAME + "/base.apk";
+    static final String CORE = "com.google.android.gms";
+    static final String STORE = "com.android.vending";
+    static final ReviewSession.Result MATCH = ReviewSession.Result.MATCH;
+
+    static PackageInfo install() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        SigningInfo verified = PackageManager.getVerifiedSigningInfo(APK, 2);
+        assertEquals(2, verified.getSchemeVersion());
+        PackageManager pm = app.getPackageManager();
+        var pkg = pm.getPackageArchiveInfo(APK, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES));
+        assertNotNull(pkg);
+        assertTrue(verified.signersMatchExactly(pkg.signingInfo));
+        pkg.applicationInfo.uid = 11927;
+        pkg.applicationInfo.sourceDir = pkg.applicationInfo.publicSourceDir = APK;
+        pkg.firstInstallTime = 10000;
+        pkg.lastUpdateTime = 11000;
+        pkg.applicationInfo.flags |= ApplicationInfo.FLAG_INSTALLED | ApplicationInfo.FLAG_STOPPED;
+        Shadows.shadowOf(pm).installPackage(pkg);
+        return pkg;
+    }
+
+    static TypedReview.Counts read(String app, String process, ReviewSession.Result status,
+            Runnable whenCaching) throws Exception {
+        File cache = Files.createTempDirectory("holder").toFile();
+        var context = new ContextWrapper(RuntimeEnvironment.getApplication()) {
+            @Override public String getPackageName() { return app; }
+            @Override public File getCacheDir() {
+                whenCaching.run();
+                return cache;
+            }
+        };
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            return worker.submit(() -> TypedReview.read(context, process, () -> status == MATCH, TypedTest.CAPS))
+                    .get(10, TimeUnit.SECONDS);
+        } finally {
+            assertArrayEquals(new String[0], cache.list());
+        }
+    }
+
+    @Test public void readLocal() throws Exception {
+        install();
+        var expected = TypedTest.check(TypedTest.parse());
+        assertEquals(expected, read(CORE, CORE, MATCH, () -> {}));
+        assertEquals(expected, read(STORE, STORE, MATCH, () -> {}));
+    }
+
+    private static void denied(String app, String process, ReviewSession.Result input, Runnable hook) {
+        var e = assertThrows(ExecutionException.class, () -> read(app, process, input, hook));
+        assertEquals(SecurityException.class, e.getCause().getClass());
+    }
+
+    @Test public void noMatchNoFile() throws Exception {
+        install();
+        Runnable early = () -> fail("unauthorized disk access");
+        for (var value : ReviewSession.Result.values()) {
+            if (value != MATCH) denied(CORE, CORE, value, early);
+        }
+        denied(STORE, CORE, MATCH, early);
+        denied(CORE, STORE, MATCH, early);
+        denied(CORE, CORE + ":persistent", MATCH, early);
+        denied("test.fixture", "test.fixture", MATCH, early);
+    }
+
+    @Test public void requireFresh() throws Exception {
+        denied(CORE, CORE, MATCH, () -> fail("no package"));
+        PackageInfo pkg = install();
+        var pm = Shadows.shadowOf(RuntimeEnvironment.getApplication().getPackageManager());
+        boolean[] called = {false};
+        denied(CORE, CORE, MATCH, () -> {
+            assertFalse(called[0]);
+            called[0] = true;
+            pkg.lastUpdateTime += 3;
+            pm.installPackage(pkg);
+        });
+        assertTrue(called[0]);
+        assertEquals(TypedTest.check(TypedTest.parse()), read(CORE, CORE, MATCH, () -> {}));
+    }
+
+    @Test public void refuseUnexpectedCode() throws Exception {
+        var pkg = install();
+        pkg.applicationInfo.flags |= ApplicationInfo.FLAG_HAS_CODE;
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().getPackageManager()).installPackage(pkg);
+        denied(STORE, STORE, MATCH, () -> fail("unexpected code flag"));
+    }
+
+    @Test public void changedContent() throws Exception {
+        byte[] data = Files.readAllBytes(Path.of(APK));
+        Path path = Files.createTempDirectory("modified").resolve("base.apk");
+        data[80] ^= 1;
+        Files.write(path, data);
+        assertThrows(SigningInfoException.class, () -> PackageManager.getVerifiedSigningInfo(path.toString(), 2));
+    }
+}

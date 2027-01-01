@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat.review;
+
+import android.content.ContextWrapper;
+import android.os.Parcel;
+import app.grapheneos.gmscompat.Reference;
+import com.android.internal.gmscompat.GmsCompatConfig;
+import com.android.internal.gmscompat.flags.GmsFlag;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import static org.junit.Assert.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=36, manifest=Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@LooperMode(LooperMode.Mode.PAUSED)
+public class TypedTest {
+    static final String DATA = new String(Base64.getDecoder().decode("REVIEWED_BYTES"), StandardCharsets.UTF_8);
+    static final Caps CAPS = Caps.decode(0x696e7fd320000021L);
+    static final String CORE = "com.google.android.gms";
+
+    private static void flags(Map<String, GmsFlag> a, Map<String, GmsFlag> b) {
+        assertEquals(a.keySet(), b.keySet());
+        a.forEach((key, x) -> {
+            GmsFlag y = b.get(key);
+            assertEquals(x.name, y.name);
+            assertEquals(x.action, y.action);
+            assertEquals(x.type, y.type);
+            assertEquals(x.boolArg, y.boolArg);
+            assertEquals(x.integerArg, y.integerArg);
+            assertEquals(Double.doubleToRawLongBits(x.floatArg), Double.doubleToRawLongBits(y.floatArg));
+            assertEquals(x.stringArg, y.stringArg);
+            assertArrayEquals(x.bytesArg, y.bytesArg);
+            assertEquals(x.permissionCheckMode, y.permissionCheckMode);
+            assertArrayEquals(x.permissions, y.permissions);
+        });
+    }
+
+    private static void compare(GmsCompatConfig a, GmsCompatConfig b) {
+        assertNotNull(a);
+        assertNotNull(b);
+        assertEquals(a.version, b.version);
+        assertEquals(a.maxGmsCoreVersion, b.maxGmsCoreVersion);
+        assertEquals(a.maxPlayStoreVersion, b.maxPlayStoreVersion);
+        assertEquals(a.flags.keySet(), b.flags.keySet());
+        a.flags.forEach((ns, map) -> flags(map, b.flags.get(ns)));
+        flags(a.gservicesFlags, b.gservicesFlags);
+        assertEquals(a.forceDefaultFlagsMap, b.forceDefaultFlagsMap);
+        assertEquals(a.forceComponentEnabledSettingsMap, b.forceComponentEnabledSettingsMap);
+        assertEquals(a.stubs.keySet(), b.stubs.keySet());
+        a.stubs.forEach((type, methods) -> {
+            var actual = b.stubs.get(type);
+            assertEquals(methods.keySet(), actual.keySet());
+            methods.forEach((method, x) -> {
+                var y = actual.get(method);
+                assertEquals(x.type, y.type);
+                assertEquals(x.integerVal, y.integerVal);
+                assertEquals(Double.doubleToRawLongBits(x.doubleVal), Double.doubleToRawLongBits(y.doubleVal));
+                assertEquals(x.stringVal, y.stringVal);
+            });
+        });
+        assertNull(a.spoofSelfPermissionChecks);
+        assertNull(b.spoofSelfPermissionChecks);
+        assertEquals(a.spoofSelfPermissionChecksMap, b.spoofSelfPermissionChecksMap);
+        var x = a.gmsServiceBrokerPermissionBypasses;
+        var y = b.gmsServiceBrokerPermissionBypasses;
+        assertEquals(x.size(), y.size());
+        for (int i = 0; i < x.size(); i++) assertEquals(x.valueAt(i), y.get(x.keyAt(i)));
+    }
+
+    static TypedReview.Counts check(GmsCompatConfig config) throws Exception {
+        var method = TypedReview.class.getDeclaredMethod("compare", GmsCompatConfig.class, Caps.class);
+        method.setAccessible(true);
+        try {
+            return (TypedReview.Counts) method.invoke(null, config, CAPS);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            if (e.getCause() instanceof SecurityException expected) throw expected;
+            throw e;
+        }
+    }
+
+    static GmsCompatConfig parse() {
+        return Objects.requireNonNull(GmsCompatConfigParser.inspect(DATA));
+    }
+
+    @Test public void everyField() throws Exception {
+        GmsCompatConfig actual = parse();
+        compare(Reference.parse(DATA, 1011), actual);
+        compare(Reference.parse(DATA, 1009), actual);
+        assertEquals(new TypedReview.Counts(179, 21, 33, 2, 1, 6, 37, 109, 11, 1), check(actual));
+        assertEquals(245099999L, actual.maxGmsCoreVersion);
+        assertEquals(84459999L, actual.maxPlayStoreVersion);
+        assertEquals(Set.of("android.permission.READ_PHONE_STATE"),
+                actual.gmsServiceBrokerPermissionBypasses.get(25));
+        assertEquals(List.of("android.permission.ACCESS_MEDIA_LOCATION"),
+                actual.spoofSelfPermissionChecksMap.get(CORE));
+    }
+
+    @Test public void isolatedParcel() throws Exception {
+        var p = Parcel.obtain();
+        try {
+            parse().writeToParcel(p, 0);
+            assertFalse(p.hasFileDescriptors());
+            p.setDataPosition(0);
+            compare(Reference.parse(DATA, 1011), GmsCompatConfig.CREATOR.createFromParcel(p));
+            assertEquals(0, p.dataAvail());
+        } finally {
+            p.recycle();
+        }
+    }
+
+    @Test public void rejectChanges() {
+        var v = parse();
+        v.version++;
+        assertThrows(SecurityException.class, () -> check(v));
+        var c = parse();
+        c.forceComponentEnabledSettingsMap.clear();
+        assertThrows(SecurityException.class, () -> check(c));
+        var p = parse();
+        p.flags.valueAt(0).valueAt(0).boolArg ^= true;
+        assertThrows(SecurityException.class, () -> check(p));
+        var g = parse();
+        g.gservicesFlags.valueAt(0).permissions = new String[]{"android.permission.CAMERA"};
+        assertThrows(SecurityException.class, () -> check(g));
+        var other = parse();
+        other.spoofSelfPermissionChecks = new android.util.ArraySet<>();
+        assertThrows(SecurityException.class, () -> check(other));
+        compare(parse(), parse());
+    }
+
+    @Test public void rejectWorkerMisuse() {
+        var context = new ContextWrapper(null) {
+            @Override public String getPackageName() { throw new AssertionError("No main thread access"); }
+        };
+        for (ReviewSession.Result status : ReviewSession.Result.values()) {
+            assertThrows(SecurityException.class, () -> TypedReview.read(context, CORE, () -> status == ReviewSession.Result.MATCH, CAPS));
+        }
+    }
+
+    @Test public void strictGrammar() {
+        for (String text : new String[]{
+                DATA.replace("[[flags]]", "[[unknown]]"),
+                DATA.replace("android.permission.ACCESS_MEDIA_LOCATION", "android.permission.FIXTURE_UNKNOWN"),
+                DATA.replace("\n.+\n", "\n(\n")}) {
+            assertNotEquals(DATA, text);
+            assertNull(GmsCompatConfigParser.inspect(text));
+        }
+    }
+}

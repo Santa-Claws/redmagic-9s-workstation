@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+package app.grapheneos.gmscompat;
+
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.pm.ApplicationInfo;
+import com.android.internal.gmscompat.GmsCompatConfig;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+
+// No package selection, dev variant fallback or process exit in this test.
+final class Const { static final boolean IS_DEV_BUILD = false; }
+final class ConfigUpdateReceiver {
+    static final String CONFIG_HOLDER_PACKAGE_DEV = "unused.dev";
+    static final String CONFIG_HOLDER_PACKAGE = "unused";
+}
+final class App {
+    static long version;
+    static Context ctx() {
+        return new ContextWrapper(null) {
+            @Override public ApplicationInfo getApplicationInfo() {
+                var info = new ApplicationInfo();
+                info.longVersionCode = version;
+                return info;
+            }
+        };
+    }
+}
+
+public final class Reference {
+    public static GmsCompatConfig parse(String text, long version) throws Exception {
+        App.version = version;
+        var type = GmsCompatConfigParser.class;
+        var constructor = type.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        GmsCompatConfigParser parser = constructor.newInstance();
+        Method parse = type.getDeclaredMethod("parse", ArrayList.class, GmsCompatConfig.class);
+        parse.setAccessible(true);
+        var result = new GmsCompatConfig();
+        parse.invoke(parser, GmsCompatConfigParser.parseLines(text), result);
+        var field = type.getDeclaredField("invalid");
+        field.setAccessible(true);
+        if (field.getBoolean(parser)) throw new AssertionError("Unexpected upstream failure");
+        result.version = 179;
+        return result;
+    }
+}

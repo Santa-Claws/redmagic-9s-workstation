@@ -1,0 +1,52 @@
+    @org.junit.Before public void installHolder() throws Exception {
+        InstalledTest.install();
+    }
+
+    @Test public void noRemoteMatchWithoutLocalHolder() throws Exception {
+        var app = RuntimeEnvironment.getApplication();
+        org.robolectric.Shadows.shadowOf(app.getPackageManager()).removePackage(InstalledTest.NAME);
+        Fake f = new Fake(CORE);
+        f.connect();
+        f.expect(REJECTED);
+        assertEquals(List.of(1, 14), f.calls);
+        assertEquals(0, f.copies);
+        assertEquals(2, f.snapshots);
+    }
+
+    @Test public void cancelDuringDiskRead() throws Exception {
+        for (int i = 0; i < 4; i++) {
+            Fake f = new Fake(CORE);
+            CountDownLatch atDisk = new CountDownLatch(1);
+            f.local = () -> {
+                atDisk.countDown();
+                try {
+                    assertTrue(f.resume.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException unexpected) {
+                    throw new AssertionError(unexpected);
+                }
+            };
+            f.connect();
+            assertTrue(atDisk.await(4, TimeUnit.SECONDS));
+            try {
+                switch (i) {
+                    case 0 -> f.session.close();
+                    case 1 -> f.conn.onBindingDied(TARGET);
+                    case 2 -> shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS);
+                    case 3 -> f.alive = false;
+                }
+                if (i < 3) f.expect(i == 0 ? CANCELLED : i == 2 ? TIMED_OUT : REJECTED);
+            } finally {
+                f.resume.countDown();
+            }
+            if (i == 3) f.expect(REJECTED);
+            // A successful independent session on the single worker drains all pending callbacks.
+            Fake next = new Fake(STORE);
+            next.connect();
+            next.expect(MATCH);
+            assertEquals(1, f.result.size());
+            assertEquals(1, f.copies);
+            assertEquals(2, f.snapshots);
+            assertEquals(1, f.unbinds);
+            assertEquals(1, f.removed);
+        }
+    }
