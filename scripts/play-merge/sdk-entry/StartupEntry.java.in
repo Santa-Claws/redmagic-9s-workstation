@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat;
+
+import android.content.Context;
+import android.os.RemoteException;
+
+/** @hide Host compile probe. No discovery, activation, callback construction or retained state. */
+public final class StartupEntry {
+    private StartupEntry() {}
+
+    public static void beforeApplication(Context context, String processName,
+            IGms2Gca endpoint, IGca2Gms callback) {
+        // Type-check the precise synchronous contract. Even a direct call compiles to return.
+        if (false) {
+            try {
+                Caps.decode(endpoint.connect(context.getPackageName(), processName, callback));
+            } catch (RemoteException | SecurityException unavailable) {
+                return;
+            }
+        }
+    }
+}

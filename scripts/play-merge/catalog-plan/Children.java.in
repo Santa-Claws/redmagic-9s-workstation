@@ -1,0 +1,88 @@
+
+    // Only the branches for ordinary, committed, non-preapproved children are exercised.
+    @interface UserActionRequirement {}
+    record IntentSender() {}
+    final IntentSender receiver = new IntentSender();
+    final List<PackageInstallerSession> children = new ArrayList<>();
+    PackageInstallerSession parent;
+    int prompts, resumes;
+    boolean aborted, finished, notified;
+    final PackageInstallerSession mMetrics = this, mHandler = this, mSessionProvider = this;
+    boolean isMultiPackage() { return !children.isEmpty(); }
+    List<PackageInstallerSession> getChildSessionsLocked() { return List.copyOf(children); }
+    IntentSender getRemoteStatusReceiver() { return receiver; }
+    IntentSender getPreapprovalRemoteStatusReceiver() { throw new AssertionError(); }
+    void assertNotChild(String reason) { check(parent == null); }
+    void updateUserActionRequirement(int result) {}
+    void sendPendingUserActionIntent(IntentSender target) {
+        check(parent != null && target == parent.receiver && !mPermissionsManuallyAccepted);
+        prompts++;
+    }
+    static boolean isTargetSdkConditionSatisfied(PackageInstallerSession ignored) {
+        throw new AssertionError();
+    }
+    final PackageInstallerSession mSilentUpdatePolicy = this;
+    String getPackageName() { return mPackageName; }
+    boolean isSilentUpdateAllowed(String a, String b) { throw new AssertionError(); }
+    void track(String a, String b) { throw new AssertionError(); }
+
+    boolean isSealed() { return true; }
+    boolean isCommitted() { return true; }
+    boolean isPreapprovalRequested() { return false; }
+    boolean hasParentSessionId() { return parent != null; }
+    int getParentSessionId() { return 1; }
+    PackageInstallerSession getSession(int id) { check(id == 1); return Objects.requireNonNull(parent); }
+    void onUserResponseReceived() {}
+    static final int MSG_INSTALL = 1, MSG_PRE_APPROVAL_REQUEST = 2, INSTALL_FAILED_ABORTED = -115;
+    RunnableMessage obtainMessage(int what) {
+        check(isMultiPackage() && what == MSG_INSTALL);
+        return () -> resumes++;
+    }
+    interface RunnableMessage { void sendToTarget(); }
+    void destroy(String reason) { aborted = true; }
+    void dispatchSessionFinished(int code, String reason, Object extras) {
+        check(code == INSTALL_FAILED_ABORTED); finished = true;
+    }
+    void maybeFinishChildSessions(int code, String reason) {
+        check(code == INSTALL_FAILED_ABORTED); notified = true;
+    }
+    static void check(boolean ok) { if (!ok) throw new AssertionError(); }
+
+    static void simulate(String[] packages, boolean reverse, boolean update, int reject) {
+        PackageInstallerSession root = new PackageInstallerSession();
+        for (String name : packages) {
+            PackageInstallerSession child = new PackageInstallerSession();
+            child.mPackageName = name;
+            child.parent = root;
+            child.target = update ? 12346 + root.children.size() : -1;
+            child.params.requireUserAction = SessionParams.USER_ACTION_REQUIRED;
+            child.mPackages.put(SOURCE, new AndroidPackage(Set.of(REQUEST)));
+            child.mode = AppOpsManager.MODE_ALLOWED;
+            root.children.add(child);
+        }
+        if (reverse) Collections.reverse(root.children);
+        for (int i = 0; i < 2; i++) {
+            check(root.sendPendingUserActionIntentIfNeeded(false));
+            PackageInstallerSession current = root.children.get(i);
+            check(current.prompts == 1 && root.children.get(1).prompts == i);
+            // Synthetic Android responder, never an installer API.
+            current.setPermissionsResult(i != reject);
+            if (i == reject) {
+                check(root.aborted && root.finished && root.notified && !current.mPermissionsManuallyAccepted);
+                check(root.resumes == i);
+                return;
+            }
+            check(root.resumes == i + 1 && current.mPermissionsManuallyAccepted);
+        }
+        check(!root.sendPendingUserActionIntentIfNeeded(false) && !root.aborted && !root.finished);
+        check(root.children.stream().allMatch(c -> c.prompts == 1));
+    }
+
+    public static void main(String[] args) {
+        check(args.length == 2 && !args[0].equals(args[1]));
+        for (boolean reverse : new boolean[]{false, true})
+            for (boolean update : new boolean[]{false, true})
+                for (int reject : new int[]{0, 1, -1}) simulate(args, reverse, update, reject);
+        System.out.println("12 frozen child prompt and cancellation paths passed. No install.");
+    }
+}
