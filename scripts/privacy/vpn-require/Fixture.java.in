@@ -152,24 +152,28 @@ public final class Fixture {
     static class AlertDialog {
         static final int BUTTON_POSITIVE = 1;
         Consumer<AlertDialog> dismiss;
-        BiConsumer<AlertDialog,Integer> confirm;
+        BiConsumer<AlertDialog,Integer> confirm, cancel;
+        boolean showing;
         boolean guarded;
         static class Builder {
             AlertDialog d = new AlertDialog();
             Builder(Activity a) {}
             Builder setTitle(int title) { return this; }
             Builder setMessage(String message) { return this; }
-            Builder setNegativeButton(int id, Object ignored) { return this; }
+            Builder setNegativeButton(int id, BiConsumer<AlertDialog,Integer> cb) {
+                d.cancel = cb; return this;
+            }
             Builder setPositiveButton(int id, BiConsumer<AlertDialog,Integer> cb) {
                 d.confirm = cb; return this;
             }
             AlertDialog create() { return d; }
         }
         void setOnDismissListener(Consumer<AlertDialog> cb) { dismiss = cb; }
-        void show() {}
+        void show() { showing = true; }
+        boolean isShowing() { return showing; }
         AlertDialog getButton(int button) { check(button == BUTTON_POSITIVE); return this; }
         void setFilterTouchesWhenObscured(boolean guard) { guarded = guard; }
-        void dismiss() { dismiss.accept(this); }
+        void dismiss() { showing = false; dismiss.accept(this); }
         void yes() { confirm.accept(this, BUTTON_POSITIVE); }
     }
     static class Toast {
@@ -268,6 +272,8 @@ public final class Fixture {
                 }
             }
         }
+        stale(t -> t.action.dialog.showing = false);
+        stale(t -> t.action.dialog.cancel.accept(t.action.dialog, 0));
         stale(t -> t.action.dialog.dismiss());
         stale(t -> t.action.stop());
         stale(t -> t.page.resumed = false);

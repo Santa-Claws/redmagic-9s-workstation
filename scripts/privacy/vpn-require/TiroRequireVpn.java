@@ -146,9 +146,12 @@ final class TiroRequireVpn {
                 .setTitle(R.string.tiro_require_title)
                 .setMessage(activity.getString(R.string.tiro_require_message, name,
                         activity.getString(restore)))
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, (d, which) -> {
+                    if (d == dialog) dialog = null;
+                })
                 .setPositiveButton(R.string.tiro_require_title, (d, which) -> {
-                    if (!stopped && d == dialog) {
+                    // Button and dismissal callbacks can already be queued after Cancel.
+                    if (!stopped && dialog != null && d == dialog && dialog.isShowing()) {
                         dialog = null;
                         confirm(target);
                     }

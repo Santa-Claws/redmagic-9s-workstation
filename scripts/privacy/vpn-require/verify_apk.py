@@ -24,7 +24,7 @@ ROW = (
 CLASSES = {b"Lcom/android/settings/datausage/TiroRequireVpn" + end for end in (
     b";", b"-IA;", b"$Target;", b"$Target$$ExternalSyntheticRecord0;",
     b"$Target$$ExternalSyntheticRecord1;", b"$$ExternalSyntheticLambda0;", b"$$ExternalSyntheticLambda1;",
-    b"$$ExternalSyntheticLambda2;")}
+    b"$$ExternalSyntheticLambda2;", b"$$ExternalSyntheticLambda3;")}
 CLASSES.update(b"Lcom/android/settings/datausage/AppDataUsage$$ExternalSyntheticLambda%d;" % n
                for n in (1, 2))
 
