@@ -19,6 +19,41 @@ def check(condition, label):
         raise ValueError(label)
 
 
+def check_picker(tree, tailscale):
+    # These exact source snapshots underpin the text. No network access or Kotlin execution.
+    def source(path, digest):
+        data = path.read_bytes()
+        check(sha256(data).hexdigest() == digest, f"review picker guidance for changed {path.name}")
+        return " ".join(data.decode().split())
+
+    ipn = tailscale / "android/src/main/java/com/tailscale/ipn"
+    view = source(ipn / "ui/view/SplitTunnelAppPickerView.kt",
+                  "995d5bb5b747813a3a0a9b58727260d0e6a21d90b8eafed53d817ab7b17e9a4c")
+    model = source(ipn / "ui/viewModel/SplitTunnelAppPickerViewModel.kt",
+                   "19bde318716f62594a14806e11b6e0cf1be645454013b52bce17fcb34f9bbf9e")
+    app = source(ipn / "App.kt", "06b17ba04758f6bc8a4d80c7882353e29371d294d3e2011d30171ff2ece83588")
+    service = source(ipn / "IPNService.kt", "8a08b78aff0482e346386c9a3628ca037bde6e5447448bca1599648260dcd02a")
+    framework = tree / "frameworks/base"
+    builder = source(framework / "core/java/android/net/VpnService.java",
+                     "7fe08025fdffa034f436e1687fba73e8cbae6be1b270b208f3178ff602661546")
+    vpn = source(framework / "services/core/java/com/android/server/connectivity/Vpn.java",
+                 "4514d2e68cb0e3b02e72ee9ea64a6ffd2c66f245b1e4025f76b7f7448b6c1437")
+    check("if (allowSelected) R.string.count_included_apps else R.string.count_excluded_apps" in view,
+          "picker direction")
+    check(model.index("delay(500)") < model.index("App.get().updateUserSelectedPackages(selectedPackageNames.value)"),
+          "save delay")
+    check("putStringSet(SELECTED_APPS_KEY, setOf())" in app, "mode reset")
+    check("if (allowPackages) { if (packagesList.isEmpty()) { emptyList()" in service
+          and "if (allowPackages) { for (packageName in packagesList)" in service
+          and "allowApp(b, packageName)" in service and "disallowApp(b, packageName)" in service,
+          "VPN membership")
+    check("mConfig.allowedApplications = new ArrayList<String>();" in builder
+          and "if (allowedApplications != null)" in vpn and "else if (disallowedApplications != null)" in vpn
+          and "Add all UIDs for the user. ranges.add(createUidRangeForUser(userId));" in vpn,
+          "VPN default")
+    print("Pinned Tailscale picker and Lineage VPN source checks passed")
+
+
 def run(tree, tmp):
     nubia = runpy.run_path(str(HERE.parents[2] / "modules/nubia-settings/stage.py"))
     link = runpy.run_path(str(HERE / "stage.py"))
@@ -61,6 +96,11 @@ def run(tree, tmp):
         jar.write_bytes(archive.read("classes.jar"))
     names = sorted(n.attrib["name"] for n in ET.parse(out / link["STRINGS"]).iter("string") if n.text)
     check(names == ["tiro_ts_missing", "tiro_ts_summary", "tiro_ts_title"], "resources")
+    summary = ET.parse(out / link["STRINGS"]).findtext("./string[@name='tiro_ts_summary']")
+    title, include, exclude, warning = summary.split(r"\n")
+    check(title == "App split tunneling" and include == "Included apps · Check to use Tailscale."
+          and exclude == "Excluded apps · Check to bypass it." and "empty Included list" in warning
+          and "Wait a second" in warning and "verify routes" in warning, "picker instructions")
     r = tmp / "R.java"
     r.write_text("package com.android.settings; public class R { public static class string {"
                  + "".join(f"public static int {n}={i};" for i, n in enumerate(names, 1)) + "}}")
@@ -79,7 +119,9 @@ def run(tree, tmp):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: python3 test.py ANDROID_SOURCE_ROOT")
+    if len(sys.argv) not in (2, 3):
+        sys.exit("usage: python3 test.py ANDROID_SOURCE_ROOT [TAILSCALE_ANDROID_ROOT]")
+    if len(sys.argv) == 3:
+        check_picker(Path(sys.argv[1]), Path(sys.argv[2]))
     with tempfile.TemporaryDirectory() as tmp:
         run(Path(sys.argv[1]).resolve(strict=True), Path(tmp))

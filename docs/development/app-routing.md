@@ -31,7 +31,7 @@ In App info → Wi-Fi & mobile data, inspect network access, cellular, Wi-Fi, VP
 
 | Desired mode | VPN client | LineageOS app controls | Expected behavior |
 |---|---|---|---|
-| Direct | Exclude the app or leave it outside an inclusion list | Network, cellular and Wi-Fi on. Leave VPN switch at default | Ordinary internet and DNS outside the client. LAN can remain reachable |
+| Direct | Exclude the app or leave it outside a [nonempty inclusion list](tailscale-settings.md#using-the-shortcut) | Network, cellular and Wi-Fi on. Leave VPN switch at default | Ordinary internet and DNS outside the client. LAN can remain reachable |
 | VPN, fallback allowed | Include app and configure routes | Network, cellular, Wi-Fi and VPN on | Client handles configured routes. Direct traffic possible when disconnected or outside those routes |
 | VPN, kill switch | Include app and select full internet routing | Network and VPN on, Wi-Fi and cellular off for this app | Lineage requests UID lockdown. Verify all failure cases before using |
 | Blocked | Either | Master network access off | Intended to deny network access for the UID. Check local, VPN, Ethernet and delegated requests separately |

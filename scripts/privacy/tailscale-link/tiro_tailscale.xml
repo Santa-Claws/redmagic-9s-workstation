@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="tiro_ts_title">Open Tailscale settings</string>
-    <string name="tiro_ts_summary">Choose App split tunneling. Check whether you’re including or excluding apps.</string>
+    <string name="tiro_ts_summary">App split tunneling\nIncluded apps · Check to use Tailscale.\nExcluded apps · Check to bypass it.\nAn empty Included list can include all apps. Wait a second before leaving, then verify routes.</string>
     <string name="tiro_ts_missing">Tailscale settings are unavailable.</string>
 </resources>

@@ -5,8 +5,15 @@
 ## Using the shortcut
 
 1. Open Settings → Apps → the app → Wi-Fi & mobile data → **Open Tailscale settings**.
-2. In Tailscale, choose **App split tunneling** and check which mode is active. An entry in an inclusion list means the app uses Tailscale. An entry in an exclusion list means the app bypasses it. Changing modes can affect other apps.
-3. Review [Lineage network access and VPN controls](app-routing.md) separately. Back out without changing anything if the goal is just to inspect the configuration.
+2. Choose **App split tunneling**. Read the [list heading](https://github.com/tailscale/tailscale-android/blob/a160125fdda6341ee68e7f37eda820282f31a538/android/src/main/java/com/tailscale/ipn/ui/view/SplitTunnelAppPickerView.kt#L127-L185). [Switching modes](https://github.com/tailscale/tailscale-android/blob/a160125fdda6341ee68e7f37eda820282f31a538/android/src/main/java/com/tailscale/ipn/App.kt#L783-L808) clears the selection and restarts the VPN.
+3. Use the table below. After your last tap, wait a second before leaving and reopen to verify. The [picker](https://github.com/tailscale/tailscale-android/blob/a160125fdda6341ee68e7f37eda820282f31a538/android/src/main/java/com/tailscale/ipn/ui/viewModel/SplitTunnelAppPickerViewModel.kt#L66-L89) delays saving for 500 ms.
+
+| Current mode | Use Tailscale routes | Bypass Tailscale |
+| --- | --- | --- |
+| Included apps | Check the app | Uncheck it and keep at least one other app included |
+| Excluded apps | Uncheck the app | Check the app |
+
+**An empty Included list can send every app through Tailscale for matching routes.** The [client](https://github.com/tailscale/tailscale-android/blob/a160125fdda6341ee68e7f37eda820282f31a538/android/src/main/java/com/tailscale/ipn/IPNService.kt#L204-L276) makes no allow-list calls in that case. The [Android builder](https://github.com/LineageOS/android_frameworks_base/blob/9267ac4a5fd7a2480466c486f956b5c1698b147d/core/java/android/net/VpnService.java#L791-L823) and [Lineage VPN service](https://github.com/LineageOS/android_frameworks_base/blob/9267ac4a5fd7a2480466c486f956b5c1698b147d/services/core/java/com/android/server/connectivity/Vpn.java#L1967-L1999) default to all user UIDs. Managed lists and built-in exclusions can also affect membership. Check [Lineage access rules and actual routing](app-routing.md) separately. A VPN requirement may block an excluded app.
 
 Opening the link does not expose the chosen app to Tailscale in an intent extra or URI. It does not read membership or change DNS, access policy, routing or an exit node. Tailscale displays its own settings. Select the app there. The existing Android VPN shortcut remains available independently.
 
@@ -29,6 +36,8 @@ t=scripts/privacy/tailscale-link
 python3 -IB "$t/test.py" "$ANDROID"
 python3 -IB "$t/stage.py" "$work/Settings" "$work/tailscale"
 ```
+
+For an optional offline check, pass the Tailscale Android source root at `a160125fdda6341ee68e7f37eda820282f31a538` as a second argument to `test.py`. This verifies source hashes and checks the picker, save delay, mode reset and Android UID selection branches as text. It does not run Kotlin or observe traffic.
 
 Inspect both overlay directories. Merge their files onto a disposable copy of the Nubia Settings staging tree. They change distinct files. Build Settings using the target's Android 16 dependencies with the source and resource lists regenerated. A cached build graph that predates the new files may omit them. Compare the aligned result to the previously verified signed routing APK using the target's host tools.
 
