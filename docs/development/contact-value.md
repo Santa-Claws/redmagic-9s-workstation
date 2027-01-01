@@ -26,3 +26,5 @@ python3 -IB scripts/privacy/contact-value/test.py "$FROZEN"
 ```
 
 The test pins 11 source and resource files and runs five extracted TextView method bodies. It substitutes the Intent type name and resource constant. Fifteen cases cover synthetic phone and email strings, both selection directions, partial or absent selection, password protection, unavailable activity context, provisioning, configuration and missing editor. Host substitutes capture the outgoing intent and model short strings, menu conditions and chooser calls. Contacts binding and ClipData migration are source checks. No Android components run. No provider records, real selections, system chooser behavior, target suggestions or delivered extras are inspected.
+
+For a number or email on a read-only contact, see the [clipboard sharing checks](contact-boundary.md) and what else may see the copied value.

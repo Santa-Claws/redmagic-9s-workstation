@@ -1,0 +1,98 @@
+package trial;
+
+import android.content.*;
+import android.net.Uri;
+import android.os.Parcel;
+import android.telecom.PhoneAccount;
+import android.text.SpannableString;
+import android.text.style.URLSpan;
+import android.util.Slog;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+public class BoundaryTest {
+    static final boolean DEBUG = false;
+    static final String TAG = "trial";
+    static final int READ = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+    static final String NUMBER = "+1 202 555 0100,123#";
+    record GrantUri(Uri uri) {}
+    record Phone(String getNumber) {}
+    static class ContactsUtils { @SCHEME@ }
+
+    @FILTER@
+    ClipData copy(String label, CharSequence text) { @COPY@ return clipData; }
+    Intent sms(Phone phone) { return @SMS@ }
+    Uri tel(String number) { @TEL@ }
+    Intent call(Uri uri) { @CALL@ }
+
+    // Owner only, omit the optional cross-user preparation.
+    @SHARE@
+        return chooserIntent;
+    }
+
+    Intent roundTrip(Intent chooser) {
+        assertEquals(Intent.ACTION_CHOOSER, chooser.getAction());
+        assertEquals(READ, chooser.getFlags() & READ);
+        Parcel p = Parcel.obtain();
+        try {
+            chooser.writeToParcel(p, 0);
+            p.setDataPosition(0);
+            return Intent.CREATOR.createFromParcel(p).getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
+        } finally {
+            p.recycle();
+        }
+    }
+
+    @Test public void onlyTextAfterMigration() {
+        for (String value : new String[]{NUMBER, "synthetic@example.invalid", "content://example.invalid/7"}) {
+            SpannableString text = new SpannableString(value);
+            text.setSpan(new URLSpan("https://example.invalid/private"), 0, 1, 0);
+            Intent chooser = getShareIntent(copy("label", text), null);
+            assertTrue(chooser.migrateExtraStreamToClipData(null));
+            assertNull(chooser.getClipData());
+            Intent inner = roundTrip(chooser);
+            assertEquals(Intent.ACTION_SEND, inner.getAction());
+            assertEquals("text/plain", inner.getType());
+            assertNull(inner.getData());
+            assertEquals(1, inner.getExtras().size());
+            assertEquals(value, inner.getExtras().get(Intent.EXTRA_TEXT));
+            ClipData clip = inner.getClipData();
+            assertNull(clip.getDescription().getLabel());
+            assertEquals(1, clip.getItemCount());
+            ClipData.Item item = clip.getItemAt(0);
+            assertEquals(value, item.getText());
+            assertNull(item.getUri());
+            assertNull(item.getIntent());
+            assertNull(item.getHtmlText());
+        }
+    }
+
+    @Test public void streamControl() {
+        Uri uri = Uri.parse("content://example.invalid/7");
+        Intent inner = roundTrip(getShareIntent(ClipData.newRawUri("label", uri), null));
+        assertEquals(uri, inner.getClipData().getItemAt(0).getUri());
+        assertEquals(uri, inner.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class));
+        assertTrue(isContentUriWithAccessModeFlags(new GrantUri(uri), inner.getFlags(), "grant"));
+        assertFalse(isContentUriWithAccessModeFlags(new GrantUri(uri), 0, "grant"));
+    }
+
+    @Test public void linksDiscloseNumberWithoutRowGrant() {
+        Intent phone = call(tel(NUMBER));
+        Intent message = sms(new Phone(NUMBER));
+        assertEquals(Intent.ACTION_CALL, phone.getAction());
+        assertEquals("tel", phone.getScheme());
+        assertEquals(Intent.ACTION_SENDTO, message.getAction());
+        assertEquals("smsto", message.getScheme());
+        for (Intent intent : new Intent[]{phone, message}) {
+            assertEquals(NUMBER, intent.getData().getSchemeSpecificPart());
+            assertNull(intent.getClipData());
+            assertFalse(isContentUriWithAccessModeFlags(new GrantUri(intent.getData()),
+                    READ | Intent.FLAG_GRANT_WRITE_URI_PERMISSION, "grant"));
+        }
+    }
+}
