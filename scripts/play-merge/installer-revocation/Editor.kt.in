@@ -1,0 +1,42 @@
+package com.android.server.permission.access
+
+import android.app.AppOpsManager
+import android.os.UserHandle
+import android.util.Slog
+import com.android.server.permission.access.immutable.*
+import kotlin.contracts.*
+
+internal const val LOG_TAG = "Fixture"
+internal open class Base {
+    open fun GetStateScope.onStateMutated() {}
+    open fun MutateStateScope.onPackageRemoved(packageName:String, appId:Int) {}
+    open fun MutateStateScope.onAppIdRemoved(appId:Int) {}
+}
+internal class PackageAppOpPolicy : Base() {
+    /* pkg:34-37 */
+    /* pkg:42-125 */
+    /* pkg:140-162 */
+}
+internal class AppIdAppOpPolicy : Base() {
+    /* uid:35-38 */
+    /* uid:43-134 */
+    /* uid:149-171 */
+}
+internal class AccessPolicy {
+    val uid = AppIdAppOpPolicy()
+    val pkg = PackageAppOpPolicy()
+    fun forEachSchemePolicy(action: (Base) -> Unit) = listOf(uid, pkg).forEach(action)
+    /* policy:103-105 */
+}
+internal class Persistence {
+    var beforePublish: (AccessState) -> Unit = {}
+    fun write(state: AccessState) = beforePublish(state)
+}
+internal class AccessCheckingService {
+    val policy = AccessPolicy()
+    val persistence = Persistence()
+    val stateLock = Any()
+    /* access:51-51 */
+    init { state = MutableAccessState() }
+    /* access:302-319 */
+}
