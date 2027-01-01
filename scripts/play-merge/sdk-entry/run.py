@@ -16,13 +16,14 @@ from probe import CP
 ACTIVITY = "frameworks/base/core/java/android/app/ActivityThread.java"
 PIN = "394e70067e4b4b675f7d38f924137837cf01daf062422217084b495e0efbec7a"
 PKG = "com/android/internal/gmscompat/"
+CLIENT = "android/app/StartupClient.class"
 HOOK = PKG + "StartupEntry.class"
 # Reuse the two preceding comment lines to preserve every line number.
 SITE = """            // If the app is being launched for full backup or restore, bring it up in
             // a restricted environment with the base application class.
             app = data.info.makeApplicationInner(data.restrictedBackupMode, null);"""
-CALL = """            if (false) com.android.internal.gmscompat.StartupEntry.beforeApplication(
-                    appContext, data.processName, null, null);
+CALL = """            if (false) StartupClient.beforeApplication(
+                    data, appContext);
             app = data.info.makeApplicationInner(data.restrictedBackupMode, null);"""
 
 
@@ -57,22 +58,42 @@ def compare(frozen, stock, root):
     template = require(HERE / "StartupEntry.java.in",
                        "19b7ee1e67bc8b343185bdd1c0b3bdfcb251d5116e997b9b45b2ff6994d33ca3")
     bridge = startup.write(root / "StartupEntry.java", template.read_text())
+    gate = require(HERE / "StartupClient.java.in",
+                   "5dcd48e546e26b0b7b92821e90000df8526f9745936789254ac29c3c76f49d33")
+    client = startup.write(root / "StartupClient.java", gate.read_text())
     run([*cc, "-d", "reference", source], **opts)
-    run([*cc, "-d", "candidate", patched, bridge, root / "inputs/Caps.java",
+    run([*cc, "-d", "candidate", patched, client, bridge, root / "inputs/Caps.java",
          *sorted((root / "gen").rglob("*.java"))], **opts)
     current = files(root / "candidate")
     additions = set(files(root / "platform-classes")) | {HOOK}
     check(len(additions) == 23 and all(n.startswith(PKG) for n in additions), "unexpected contracts")
+    additions.add(CLIENT)
     with ZipFile(jars[0]) as jar:
         check(additions.isdisjoint(jar.namelist()), "stock class collision")
     check(set(current) == set(expected) | additions, "unexpected generated classes")
     check(files(root / "reference") == expected == {n: current[n] for n in expected},
           "ActivityThread class bytes differ")
-    check(all(PKG.encode() not in current[n] for n in expected), "hook referenced")
-    dump = run([javap, "-p", "-c", root / "candidate" / HOOK], **opts, stdout=-1, text=True).stdout
-    check(dump.count("Code:") == 2 and " void beforeApplication(" in dump
-          and dump.rsplit("Code:", 1)[1].strip().split() == ["0:", "return", "}"], "bridge callable")
-    print("PASS 34 ActivityThread classes identical to stock javac shard. Entry body is return only.")
+    check(all(PKG.encode() not in current[n] and CLIENT[:-6].encode() not in current[n]
+              for n in expected), "hook referenced")
+    for cls in (HOOK, CLIENT):
+        dump = run([javap, "-p", "-c", root / "candidate" / cls], **opts, stdout=-1, text=True).stdout
+        check(dump.split(" void beforeApplication(")[-1].split("Code:")[-1].strip().split()
+              == ["0:", "return", "}"] and dump.count(" void beforeApplication(") == 1,
+              "startup body callable")
+    check(all(name not in current[CLIENT] for name in (
+        b"getPackageInfo", b"getPackagesForUid", b"myUid", b"myProcessName", PKG.encode())),
+        "active package or process lookup")
+    print("PASS 34 ActivityThread classes identical to stock javac shard. Both entries return only.")
+
+    # Test classpath only. ApplicationInfo's constructor reads a native uptime clock.
+    clock = startup.write(root / "SystemClock.java",
+                          "package android.os; public final class SystemClock {"
+                          "public static long uptimeMillis() {return 1;} }")
+    tests = startup.write(root / "Checks.java", (HERE / "Checks.java.in").read_text())
+    path = os.pathsep.join(map(str, [root / "candidate", jars[0]]))
+    run([jdk / "javac", "-J-Xmx256m", "-proc:none", "-sourcepath", "", "-cp", path,
+         "-d", "tests", tests, clock], **opts)
+    run([java, "-Xmx256m", "-cp", "tests" + os.pathsep + path, "android.app.Checks"], **opts)
 
     # Ensure javac checks the contract inside the discarded branch.
     broken = startup.write(root / "negative/StartupEntry.java",
@@ -98,7 +119,7 @@ def compare(frozen, stock, root):
     print(f"PASS isolated ActivityThread D8 output identical ({len(ref)} bytes).")
     joined = dex("candidate", current)
     check(all(("L" + n[:-6] + ";").encode() in joined for n in additions), "missing DEX descriptor")
-    print("PASS D8 accepted the 57-class slice including contracts and bridge.")
+    print("PASS D8 accepted the 58-class slice including contracts and bridge.")
 
 
 def main():

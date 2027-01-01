@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: Apache-2.0
+package android.app;
+
+import android.app.ActivityThread.AppBindData;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.os.Process;
+import android.os.RemoteException;
+import android.os.UserHandle;
+
+import com.android.internal.gmscompat.StartupEntry;
+
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+
+/** @hide Host-only preflight for the single-APK SDK trial. No client key is enrolled. */
+final class StartupClient {
+    private StartupClient() {}
+
+    private static final String NAME = "org.redmagicworkstation.startupclient";
+    private static final int REQUIRED = ApplicationInfo.FLAG_INSTALLED | ApplicationInfo.FLAG_HAS_CODE;
+    private static final int EXCLUDED = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+            | ApplicationInfo.FLAG_PERSISTENT | ApplicationInfo.FLAG_DEBUGGABLE
+            | ApplicationInfo.FLAG_SUSPENDED | ApplicationInfo.FLAG_TEST_ONLY;
+    private static final int PRIVATE = ApplicationInfo.PRIVATE_FLAG_PRIVILEGED
+            | ApplicationInfo.PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY | ApplicationInfo.PRIVATE_FLAG_HIDDEN
+            | ApplicationInfo.PRIVATE_FLAG_INSTANT | ApplicationInfo.PRIVATE_FLAG_STATIC_SHARED_LIBRARY;
+
+    private static boolean ordinary(ApplicationInfo app, int uid) {
+        return app != null && app.uid == uid && app.enabled && NAME.equals(app.packageName)
+                && NAME.equals(app.processName) && app.longVersionCode == 1
+                && app.sourceDir != null && !app.sourceDir.isEmpty()
+                && app.splitSourceDirs == null && app.splitNames == null
+                && (app.flags & (REQUIRED | EXCLUDED)) == REQUIRED && (app.privateFlags & PRIVATE) == 0;
+    }
+
+    // The Owner's raw application UID interval excludes user offsets, sandbox and isolated IDs.
+    static boolean local(AppBindData data, ApplicationInfo loaded, String contextName, int user,
+            String process, int uid, boolean initial) {
+        return initial && user == UserHandle.USER_SYSTEM && uid >= Process.FIRST_APPLICATION_UID
+                && uid <= Process.LAST_APPLICATION_UID && NAME.equals(process) && NAME.equals(contextName)
+                && data != null && NAME.equals(data.processName)
+                && !data.isSdkInSandbox && data.sdkSandboxClientAppPackage == null
+                && !data.restrictedBackupMode && !data.persistent && data.instrumentationName == null
+                && data.debugMode == ApplicationThreadConstants.DEBUG_OFF
+                && ordinary(data.appInfo, uid) && ordinary(loaded, uid)
+                && data.appInfo.sourceDir.equals(loaded.sourceDir);
+    }
+
+    static boolean installed(ApplicationInfo bound, PackageInfo pkg, String[] peers, byte[][] approved) {
+        if (approved == null || approved.length != 2 || pkg == null || bound == null
+                || peers == null || peers.length != 1 || !NAME.equals(peers[0])
+                || pkg.sharedUserId != null || !NAME.equals(pkg.packageName) || pkg.splitNames != null
+                || pkg.getLongVersionCode() != 1 || !ordinary(pkg.applicationInfo, bound.uid)
+                || !pkg.applicationInfo.sourceDir.equals(bound.sourceDir) || pkg.signingInfo == null) {
+            return false;
+        }
+        Signature[] current = pkg.signingInfo.getApkContentsSigners();
+        Signature[] history = pkg.signingInfo.getSigningCertificateHistory();
+        if (current == null || current.length != 1 || history == null || history.length != 2) return false;
+        try {
+            return matches(current[0], approved[1]) && matches(history[0], approved[0])
+                    && matches(history[1], approved[1]) && !MessageDigest.isEqual(approved[0], approved[1]);
+        } catch (NoSuchAlgorithmException unavailable) {
+            return false;
+        }
+    }
+
+    private static boolean matches(Signature signer, byte[] pin) throws NoSuchAlgorithmException {
+        if (signer == null || pin == null || pin.length != 32) return false;
+        byte[] bytes = signer.toByteArray();
+        return bytes.length != 0 && MessageDigest.isEqual(pin, MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
+    static void beforeApplication(AppBindData data, ContextImpl context) {
+        if (false) {
+            try {
+                ActivityThread thread = ActivityThread.currentActivityThread();
+                if (thread == null || thread.mSystemThread || data == null || thread.mBoundApplication != data
+                        || data.info == null || context == null || context.mPackageInfo != data.info) return;
+                int uid = Process.myUid();
+                if (!local(data, context.getApplicationInfo(), context.getPackageName(),
+                        context.getUserId(), Process.myProcessName(), uid,
+                        thread.mInitialApplication == null)) return;
+                var pm = ActivityThread.getPackageManager();
+                var pkg = pm.getPackageInfo(NAME, PackageManager.GET_SIGNING_CERTIFICATES,
+                        UserHandle.USER_SYSTEM);
+                if (!installed(data.appInfo, pkg, pm.getPackagesForUid(uid), null)) return;
+                StartupEntry.beforeApplication(context, data.processName, null, null);
+            } catch (RemoteException | RuntimeException unavailable) {
+                return;
+            }
+        }
+    }
+}

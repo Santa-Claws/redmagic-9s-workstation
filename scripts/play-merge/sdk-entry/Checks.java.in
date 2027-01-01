@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: Apache-2.0
+package android.app;
+
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
+
+import java.security.MessageDigest;
+import java.util.List;
+import java.util.function.Consumer;
+
+/** Local checks with synthetic metadata and opaque, non-certificate signer bytes. */
+final class Checks {
+    private static final String NAME = "org.redmagicworkstation.startupclient";
+    private static final Signature GOOD = new Signature(new byte[]{1, 2, 3});
+    private static final Signature OTHER = new Signature(new byte[]{2, 3});
+    private static final Signature OLD = new Signature(new byte[]{1});
+    private static int rejected;
+
+    private final ActivityThread.AppBindData data = new ActivityThread.AppBindData();
+    private ApplicationInfo loaded = app();
+    private PackageInfo pkg = new PackageInfo();
+    private String[] peers = {NAME};
+    private String process = NAME, contextName = NAME;
+    private int user, uid = 10123;
+    private boolean initial = true;
+    private byte[][] pin;
+
+    private static ApplicationInfo app() {
+        ApplicationInfo a = new ApplicationInfo();
+        a.packageName = a.processName = NAME;
+        a.uid = 10123;
+        a.flags = ApplicationInfo.FLAG_INSTALLED | ApplicationInfo.FLAG_HAS_CODE;
+        a.enabled = true;
+        a.longVersionCode = 1;
+        a.sourceDir = "/fixture/base.apk";
+        return a;
+    }
+
+    private Checks() throws Exception {
+        data.appInfo = app();
+        data.processName = NAME;
+        pkg.applicationInfo = app();
+        pkg.setLongVersionCode(1);
+        pkg.packageName = NAME;
+        pkg.signingInfo = new SigningInfo(3, List.of(GOOD), null, List.of(OLD, GOOD));
+        var sha = MessageDigest.getInstance("SHA-256");
+        pin = new byte[][]{sha.digest(OLD.toByteArray()), sha.digest(GOOD.toByteArray())};
+    }
+
+    private boolean local() {
+        return StartupClient.local(data, loaded, contextName, user, process, uid, initial);
+    }
+
+    private boolean installed() {
+        return StartupClient.installed(data.appInfo, pkg, peers, pin);
+    }
+
+    private static void reject(boolean atPackageCheck, Consumer<Checks> edit) throws Exception {
+        Checks c = new Checks();
+        edit.accept(c);
+        if (c.local() != atPackageCheck || (atPackageCheck && c.installed())) {
+            throw new AssertionError("unexpected result at case " + rejected);
+        }
+        rejected++;
+    }
+
+    public static void main(String[] args) throws Exception {
+        StartupClient.beforeApplication(null, null);
+        Checks valid = new Checks();
+        if (!valid.local() || !valid.installed()) throw new AssertionError("synthetic match");
+        for (int id : new int[]{-1, 0, 1000, 9999, 20000, 99000, 110123}) {
+            reject(false, c -> c.uid = c.loaded.uid = c.data.appInfo.uid = c.pkg.applicationInfo.uid = id);
+        }
+        reject(false, c -> c.initial = false);
+        reject(false, c -> c.user = 10);
+        reject(false, c -> c.uid++);
+        reject(false, c -> c.contextName = NAME + ".wrong");
+        reject(false, c -> c.process += ":other");
+        reject(false, c -> c.data.processName = null);
+        reject(false, c -> c.data.restrictedBackupMode = true);
+        reject(false, c -> c.data.persistent = true);
+        reject(false, c -> c.data.debugMode = 1);
+        reject(false, c -> c.data.instrumentationName = new android.content.ComponentName(NAME, "Test"));
+        reject(false, c -> c.data.isSdkInSandbox = true);
+        reject(false, c -> c.data.sdkSandboxClientAppPackage = NAME);
+        reject(false, c -> c.data.appInfo = null);
+        reject(false, c -> c.data.appInfo.packageName += ".wrong");
+        reject(false, c -> c.loaded = null);
+        reject(false, c -> c.loaded.uid++);
+        reject(false, c -> c.loaded.processName += ":other");
+        reject(false, c -> c.loaded.sourceDir += ".old");
+        reject(false, c -> c.loaded.enabled = false);
+        reject(false, c -> c.loaded.splitSourceDirs = new String[]{"split"});
+        reject(false, c -> c.loaded.longVersionCode++);
+        reject(false, c -> c.loaded.flags &= ~ApplicationInfo.FLAG_HAS_CODE);
+        reject(false, c -> c.loaded.flags &= ~ApplicationInfo.FLAG_INSTALLED);
+        for (int flag : new int[]{ApplicationInfo.FLAG_SYSTEM, ApplicationInfo.FLAG_UPDATED_SYSTEM_APP,
+                ApplicationInfo.FLAG_PERSISTENT, ApplicationInfo.FLAG_DEBUGGABLE,
+                ApplicationInfo.FLAG_SUSPENDED, ApplicationInfo.FLAG_TEST_ONLY}) {
+            reject(false, c -> c.loaded.flags |= flag);
+        }
+        for (int flag : new int[]{ApplicationInfo.PRIVATE_FLAG_PRIVILEGED,
+                ApplicationInfo.PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY, ApplicationInfo.PRIVATE_FLAG_HIDDEN,
+                ApplicationInfo.PRIVATE_FLAG_INSTANT, ApplicationInfo.PRIVATE_FLAG_STATIC_SHARED_LIBRARY}) {
+            reject(false, c -> c.data.appInfo.privateFlags |= flag);
+        }
+        reject(true, c -> c.pkg = null);
+        reject(true, c -> c.pkg.applicationInfo = null);
+        reject(true, c -> c.pkg.applicationInfo.uid++);
+        reject(true, c -> c.pkg.applicationInfo.sourceDir += ".old");
+        reject(true, c -> c.pkg.setLongVersionCode((1L << 32) + 1));
+        reject(true, c -> c.pkg.packageName += ".wrong");
+        reject(true, c -> c.pkg.splitNames = new String[]{"extra"});
+        reject(true, c -> c.pkg.sharedUserId = NAME);
+        reject(true, c -> c.peers = null);
+        reject(true, c -> c.peers = new String[]{NAME, "another"});
+        reject(true, c -> c.peers[0] += ".wrong");
+        reject(true, c -> c.pin = null);
+        reject(true, c -> c.pin[1] = new byte[31]);
+        reject(true, c -> c.pin[0][0]++);
+        reject(true, c -> c.pin[1][0]++);
+        reject(true, c -> c.pin = new byte[0][]);
+        reject(true, c -> c.pkg.signingInfo = null);
+        reject(true, c -> c.pkg.signingInfo = new SigningInfo(3, List.of(GOOD), null, null));
+        reject(true, c -> c.pkg.signingInfo = new SigningInfo(3, List.of(GOOD), null, List.of(OTHER, GOOD)));
+        reject(true, c -> c.pkg.signingInfo = new SigningInfo(3, List.of(OTHER), null, List.of(OLD, GOOD)));
+        reject(true, c -> c.pkg.signingInfo = new SigningInfo(3, List.of(OTHER), null, null));
+        reject(true, c -> c.pkg.signingInfo = new SigningInfo(3, List.of(GOOD, OTHER), null, null));
+        reject(true, c -> c.pkg.signingInfo = new SigningInfo(3, List.of(OTHER), null, List.of(GOOD, OTHER)));
+        System.out.println("PASS one synthetic match and " + rejected + " preflight refusals.");
+    }
+}
