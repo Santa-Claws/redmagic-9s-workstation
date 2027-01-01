@@ -1,6 +1,6 @@
 # Per-app routing in Owner
 
-[Route Check v3](route-coverage.md) saw a VPN with specific routes for both IP families and no default or split pair on two RedMagic trials. A VPN indicator by itself cannot confirm full-tunnel routing.
+[Route Check v4](route-prefix-check.md) measured **partial coverage for both IPv4 and IPv6** on two RedMagic visits. The default network was an unblocked VPN. A VPN indicator alone cannot confirm full-tunnel routing or reveal which packets can leave outside the tunnel.
 
 **Decision** — Use the VPN client's split tunneling for route selection and existing LineageOS controls for access restrictions. Keep unconfigured apps on their current settings. Start with Instagram as the sole candidate for a custom rule. No extra VPN firewall, root daemon or framework patch is planned. All combinations below require device testing.
 

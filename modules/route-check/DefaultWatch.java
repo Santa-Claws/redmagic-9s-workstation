@@ -19,6 +19,7 @@ final class DefaultWatch extends ConnectivityManager.NetworkCallback {
     private TextView label;
     private Network current;
     private String transport, access, ipv4, ipv6, routes4, routes6;
+    private PrefixCheck.Scope scope4, scope6;
     private boolean registered;
 
     DefaultWatch(ConnectivityManager cm, TextView label) {
@@ -47,7 +48,8 @@ final class DefaultWatch extends ConnectivityManager.NetworkCallback {
 
     private void reset(Network network) {
         current = network;
-        transport = access = ipv4 = ipv6 = routes4 = routes6 = "unknown";
+        clearRoutes();
+        transport = access = "unknown";
         update();
     }
 
@@ -58,9 +60,20 @@ final class DefaultWatch extends ConnectivityManager.NetworkCallback {
             return;
         }
         String details = Build.VERSION.SDK_INT >= 33
-                ? "\nIPv4  ·  " + routes4 + "\nIPv6  ·  " + routes6
+                ? "\nIPv4  ·  " + describe(scope4) + "\n" + routes4
+                        + "\nIPv6  ·  " + describe(scope6) + "\n" + routes6
                 : "\nDefault routes  ·  IPv4 " + ipv4 + "  ·  IPv6 " + ipv6;
         label.setText("This app  ·  " + transport + "  ·  " + access + details);
+    }
+
+    static String describe(PrefixCheck.Scope scope) {
+        switch (scope) {
+            case ALL: return "All addresses covered";
+            case PARTIAL: return "Some addresses covered";
+            case NONE: return "No addresses covered";
+            case AMBIGUOUS: return "Conflicting routes";
+            default: return "Coverage unknown";
+        }
     }
 
     static String kind(NetworkCapabilities caps) {
@@ -93,6 +106,25 @@ final class DefaultWatch extends ConnectivityManager.NetworkCallback {
 
     @Override public void onLinkPropertiesChanged(Network network, LinkProperties links) {
         if (!network.equals(current)) return;
+        if (label == null) return;
+        try {
+            summarize(links);
+        } catch (RuntimeException unavailable) {
+            clearRoutes();
+        }
+        update();
+    }
+
+    private void clearRoutes() {
+        scope4 = scope6 = PrefixCheck.Scope.UNKNOWN;
+        ipv4 = ipv6 = routes4 = routes6 = "unknown";
+    }
+
+    private void summarize(LinkProperties links) {
+        if (links == null || links.getRoutes().size() > PrefixCheck.MAX_ROUTES) {
+            clearRoutes();
+            return;
+        }
         Coverage v4 = new Coverage(32), v6 = new Coverage(128);
         ipv4 = ipv6 = "no";
         for (RouteInfo route : links.getRoutes()) {
@@ -110,7 +142,12 @@ final class DefaultWatch extends ConnectivityManager.NetworkCallback {
         }
         routes4 = Build.VERSION.SDK_INT >= 33 ? v4.summary() : "unsupported";
         routes6 = Build.VERSION.SDK_INT >= 33 ? v6.summary() : "unsupported";
-        update();
+        scope4 = Advertised.read(label.getContext(), links, 32).conservative();
+        scope6 = Advertised.read(label.getContext(), links, 128).conservative();
+    }
+
+    String coverage() {
+        return registered ? "v4=" + scope4 + " v6=" + scope6 : "unavailable";
     }
 
     String prefixes() {

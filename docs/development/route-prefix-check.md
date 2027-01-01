@@ -2,7 +2,7 @@
 
 [Route Check v3](route-coverage.md) and the Settings network row inventory route shapes. Four disjoint /2 unicast prefixes can cover every address while a unicast /0 with a more specific throw can leave a hole. The earlier RedMagic measurement recorded only categories, so we cannot reconstruct either family's coverage from it.
 
-The [offline checker](../../scripts/privacy/route-prefix-check/) computes the union of **longest-match unicast regions** separately over all 32-bit and 128-bit values, including reserved addresses. The [SDK adapter](../../scripts/privacy/route-prefix-check/Advertised.java) is compile-tested only. Neither app uses this code yet.
+The [offline checker](../../scripts/privacy/route-prefix-check/) computes the union of **longest-match unicast regions** separately over all 32-bit and 128-bit values, including reserved addresses. [Route Check v4](../../modules/route-check/) uses the [SDK adapter](../../scripts/privacy/route-prefix-check/Advertised.java) for its own default network. The existing Settings row still uses shape information.
 
 | `result.conservative()` | Meaning for one family |
 | --- | --- |
@@ -22,7 +22,7 @@ Source locations are relative to the frozen LineageOS 23.2 `packages/modules/Con
 * `staticlibs/framework/com/android/net/module/util/NetUtils.java` lines 55–78 select the first longest matching route of the same family and return it only for unicast. `firstWins()` models that helper. Use `conservative()` for presentation because input order cannot establish how traffic flows.
 * `LinkProperties.java` lines 750–761 and 790–793 distinguish one link from its stacked links. `framework/src/android/net/connectivity/ConnectivityCompatChanges.java` lines 34–42 enable excluded routes by default for target SDK 33 and later. The adapter requires OS and target 33+ and assumes the normal compatibility configuration. A filtered list can conceal exclusions.
 
-For a future trial, pass the observing app's own context and current VPN link to `Advertised.read(context, link, 32)` and again for 128. Pair capabilities and link properties from the same network, clear on loss or replacement and discard stale results. Keep the exact /0 indicator separate. Avoid retaining raw routes. A Settings observation cannot establish Instagram's view.
+To repeat the calculation, pass the observing app's own context and current VPN link to `Advertised.read(context, link, 32)` and again for 128. Pair capabilities and link properties from the same network, clear on loss or replacement and discard stale results. Keep the exact /0 indicator separate. Avoid retaining raw routes. A Settings observation cannot establish Instagram's view.
 
 A throw may send lookup to another table. An unreachable winner and an unmatched address also have different meanings. No category establishes a working gateway, actual packet path, Tailscale exit-node selection, UID policy, LAN isolation or leak protection.
 
@@ -35,3 +35,9 @@ ANDROID_JAR=/path/to/sdk/36/public/android.jar bash scripts/privacy/route-prefix
 ```
 
 JDK 21 passed 2,038 checks and the public API 36 adapter compilation. The tests include host-length exclusions and re-inclusions, shadowing, duplicate prefixes and conflicting ties. For 2,000 seeded tables limited to /0 through /8, a separate linear scan checks all 256 first-byte regions per table. No network, Android runtime, signing or device is involved.
+
+## RedMagic 9S Pro, Route Check v4
+
+The disposable app launched twice in Owner on LineageOS 23.2. Both foreground visits reported a VPN, unblocked, with no /0 in either family. The two independent active-network samples also identified a VPN. Both times the callback showed specific unicast routes and **PARTIAL** for IPv4 and IPv6. Each return to Home left all three reports inactive. The on-device APK matched the host digest. The app and transfer directory were removed after the second visit.
+
+This confirms that the default link advertised to this UID left gaps in both families during this test. The observations do not say whether packets outside those routes would go directly, fail, or use a different route. The test sent no app probes and changed no VPN, DNS, app policy or root settings. No prefixes, network IDs or endpoint addresses were recorded.
