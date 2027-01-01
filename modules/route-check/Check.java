@@ -10,7 +10,7 @@ import java.io.IOException;
 import java.util.concurrent.*;
 
 public final class Check extends Activity {
-    private final ExecutorService workers = Executors.newFixedThreadPool(4);
+    private final ExecutorService workers = Executors.newFixedThreadPool(5);
     private volatile boolean closed;
 
     interface Probe { void run() throws IOException; }
@@ -64,6 +64,8 @@ public final class Check extends Activity {
         box.addView(start);
         TextView network = row(box, ""), v4 = row(box, ""), v6 = row(box, "");
         TextView dns = row(box, ""), loop = row(box, "");
+        InetAddress target = Peer.parse(getIntent().getStringExtra("peer"));
+        TextView tail = target == null ? null : row(box, "Tailnet TCP port 22 on " + target.getHostAddress());
         start.setOnClickListener(v -> {
             start.setEnabled(false);
             ConnectivityManager cm = getSystemService(ConnectivityManager.class);
@@ -74,6 +76,7 @@ public final class Check extends Activity {
             test(v4, "IPv4", () -> connect(InetAddress.getByName("1.1.1.1"), 443));
             test(v6, "IPv6", () -> connect(InetAddress.getByName("2606:4700:4700::1111"), 443));
             test(dns, "DNS", () -> InetAddress.getAllByName("example.com"));
+            if (target != null) test(tail, "Tailnet", () -> connect(target, 22));
             test(loop, "Loopback", Check::local);
         });
         setContentView(box);

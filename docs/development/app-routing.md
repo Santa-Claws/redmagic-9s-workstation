@@ -55,3 +55,22 @@ A separate [Route Check](../../modules/route-check) run changed only the disposa
 | Initial policy restored | Wi-Fi | OK | ConnectException | OK | OK |
 
 Settings showed “VPN required by policy” in the third case. This establishes the observed no-tunnel behavior for these probes only. IPv6 lacked a positive control. DNS may be cached. No connected VPN, transition, physical LAN, guest UID or cellular path was tested. Treat especially the loopback failure as a reason to test Linux integration separately before applying restrictions to a terminal.
+
+### Connected Tailscale trial
+
+LineageOS 23.2 Owner on Wi-Fi, Tailscale 1.106.7, [app exclusions](https://tailscale.com/docs/features/client/android-app-split-tunneling), no exit node selected for the test. The tunnel route list covered the laptop and had no matching route for the public IPv4 probe. The laptop test connected to its tailnet address on TCP 22 without login. Each row used a new app process.
+
+| Client | App policy | Default reported | Laptop | Public IPv4 | Name lookup | Loopback |
+| --- | --- | --- | --- | --- | --- | --- |
+| Included | Default | VPN | OK | OK | OK | OK |
+| Included | VPN required | VPN | OK | Failed | Failed | OK |
+| Included | VPN data off | VPN | Failed | Failed | Failed | Failed |
+| Included | Default restored | VPN | OK | OK | OK | OK |
+| Excluded | Default | Wi-Fi | Timeout | OK | OK | OK |
+| Excluded | VPN required | None | Failed | Failed | Failed | Failed |
+| Included again | VPN required | VPN | OK | Failed | Failed | OK |
+| Included again | Default restored | VPN | OK | OK | OK | OK |
+
+For Direct, leave Lineage access enabled and use the client exclusion. Disabling VPN data alone blocked even loopback here. For tailnet-only connectivity, the VPN-required combination worked for this laptop address while public IPv4 failed. For an internet-facing app such as Instagram, first verify a trusted exit node and consider its effect on every included app. Seeing VPN as the default cannot establish internet egress through a peer.
+
+This trial covers fresh sockets only. It leaves open connected-session leaks during VPN loss, DNS path, IPv6, physical LAN, cellular and other UIDs. Tiro Arch Terminal's [launcher](../../modules/arch-terminal/launcher.go) creates a private network namespace. Its Android-side downloads and [Tiro Desktop](../../modules/desktop-host/README.md) need separate tests.
