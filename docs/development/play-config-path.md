@@ -36,3 +36,5 @@ On 2027-01-01, the unchanged 1009 parser accepted 170 through its embedded entry
 Before considering any exception, test a separately authorized updater on a disposable build. Pin the ROM, actual companion, holder, Google signers and every split hash together. Reject expired or rolled-back metadata and tuple drift. Preserve Store-origin restrictions and reject version spoofing, arbitrary archives and downgrades.
 
 The [Android 16 holder check](../../scripts/play-merge/sdk-holder/) verified the archived publisher and configuration twice on the device. The phone never installed the holder or activated a rule.
+
+An [SDK-only diagnostic port of the parser](../../scripts/play-merge/sdk-holder-parser/) subsequently read the same pinned input on Android 16. Two trials each passed six malformed controls, using a host-reviewed name list for hidden API checks. The unchanged embedded entry still expects 170 and no rule is active.

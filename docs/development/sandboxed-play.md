@@ -6,7 +6,7 @@ The [smaller companion](play-sdk-core.md) passes Android 16 host linkage checks 
 
 Android gives apps separate UIDs and private data by default. In Owner, apps can cooperate through Play APIs, exported components, shared content and user grants. Play can observe requests made to it. Restricting one UID does not constrain every service it can contact. Root and an unlocked bootloader further limit comparisons with a supported GrapheneOS phone.
 
-Two Android 16 [provider trials](play-sdk-provider.md) verified synthetic Binder transport and rejected malformed calls. The companion remains inactive.
+Android 16 [provider trials](play-sdk-provider.md) verified synthetic Binder transport and rejected malformed calls. The [restricted protocol tests](play-sdk-core.md) denied a forwarded handle to both an ordinary app and an isolated process. The [offline parser](../../scripts/play-merge/sdk-holder-parser/) accepted authenticated config 179 and rejected six malformed controls on the phone. All test packages were removed. The companion remains inactive.
 
 ## Everyday defaults
 
