@@ -13,7 +13,11 @@ The built-in Glimpse option in `packages/apps/Glimpse/app/src/main/java/org/line
 1. Open **Tiro Pixel Share** in Owner and tap **Pick a photo**. Only the system MediaProvider picker is accepted. Back cancels. Choose one local, still JPEG or PNG. A cloud URI, another user, multiple items, unexpected clip, write grant or missing read grant stops the flow.
 2. Review the reduced copy. The preview is decoded from the outgoing PNG. Check visible faces, text, landmarks and reflections. Back before **Share this PNG** cancels without publishing.
 3. Tap **Share this PNG** to offer a temporary copy to the Android Sharesheet. Choose only a trusted target. The chooser itself can read the copy before you select a target. If the intended destination is missing or rejects the file, cancel. There is no fallback to the original.
-4. **Stop sharing** invalidates the token and requests read-grant revocation. Back after offering a copy or cancelling the chooser does not immediately invalidate it. The provider checks elapsed time on each new read and declines at two minutes. A later share replaces the token. Android may delay timed cleanup during sleep. Prior reads, buffered bytes, redirected grants and copies outside this app cannot be reliably recalled.
+4. To end access early, return to Pixel Share and tap **Stop sharing** or use Android Back there. Cancelling the chooser alone leaves the copy available. Closing or recreating the sender, including on rotation, invalidates the token and requests revocation. A subsequent share replaces the old token.
+
+Decoding and then reviewing each have a two-minute timeout. A new two-minute limit starts when the copy is published. The app checks elapsed time on resume and button presses, and the provider checks it on each read callback. Android can delay cleanup during sleep. Previously copied or buffered bytes cannot be reliably recalled.
+
+The live phone resolved this request to Lineage's system PhotoPickerActivity without opening the gallery. Local-only and JPEG/PNG picker hints are advisory. The sender checks returned URIs, grants and the type and dimensions reported by ImageDecoder.
 
 ## Boundaries
 
@@ -32,7 +36,7 @@ python3 -IB scripts/privacy/pixel-share/test.py "$FROZEN" "$STOCK_OUT" "$HOST_DE
 
 Add `KEEP_UNSIGNED` only to retain the test APK as `pixel-share-unsigned.apk` in scratch. An existing destination is refused. The builder never signs, installs or downloads anything.
 
-Two public SDK 36 builds produced identical unsigned APK SHA-256 `6ebee6b743e469c5c0042544b7bcbac39255a58cc8247125fedd9e4368ea222a`. D8, TraceReferences and compiled manifest checks passed. Twelve API 36 Robolectric tests passed. They cover picker launch and cancellation, unsolicited delivery, local selection and grant checks, Android chooser Parcel contents, alpha handling, independent PNG parsing and ImageIO decoding, removal of an embedded synthetic comment, bounds, provider metadata, write refusal, proxy callback reads, token replacement and expiry. The comment test supplies the encoder a bitmap decoded by the host's simulated BitmapFactory. Native ImageDecoder orientation, colors and memory use remain untested.
+Two public SDK 36 builds produced identical unsigned APK SHA-256 `bbaf50f2c5c4cfb96296c686ffa3d6f04127a1cca3484ed956a7b9625b5576e7`. D8, TraceReferences and compiled manifest checks passed. All 21 API 36 Robolectric tests passed. They cover picker requests and cancellation, unsolicited delivery, local selection and grants, chooser Parcel contents, alpha, independent PNG parsing and ImageIO decoding, bounds, provider metadata, write refusal, proxy callback reads, token replacement, Stop, Back, activity recreation, late decode completion and separate review and share deadlines. Host fixtures dropped a synthetic PNG comment and produced identical output from equivalent JPEGs with and without a test EXIF field. Native JPEG orientation, colors and peak memory use remain untested.
 
 ## Android 16 device result
 

@@ -134,6 +134,44 @@ public class PixelTest {
         assertArrayEquals(plain, Pixels.encode(preview));
     }
 
+    @Test public void opaqueJpegExifDoesNotTravel() throws Exception {
+        ImageIO.setUseCache(false);
+        var source = new java.awt.image.BufferedImage(8, 4, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < source.getHeight(); y++)
+            for (int x = 0; x < source.getWidth(); x++) source.setRGB(x, y, 0xff008800);
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(source, "jpeg", body));
+        byte[] plain = body.toByteArray();
+        // APP1 Exif with a big-endian TIFF IFD0 ImageDescription and no orientation change.
+        byte[] label = "synthetic-location\0".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        var tagged = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(tagged);
+        out.write(plain, 0, 2);
+        out.writeShort(0xffe1);
+        out.writeShort(2 + 6 + 26 + label.length);
+        out.writeBytes("Exif\0\0MM");
+        out.writeShort(42);
+        out.writeInt(8);
+        out.writeShort(1);
+        out.writeShort(0x010e);
+        out.writeShort(2);
+        out.writeInt(label.length);
+        out.writeInt(26);
+        out.writeInt(0);
+        out.write(label);
+        out.write(plain, 2, plain.length - 2);
+
+        Bitmap original = Pixels.decode(new ByteArrayInputStream(plain));
+        Bitmap annotated = Pixels.decode(new ByteArrayInputStream(tagged.toByteArray()));
+        byte[] png = Pixels.encode(annotated);
+        assertArrayEquals(Pixels.encode(original), png);
+        var result = ImageIO.read(new ByteArrayInputStream(png));
+        assertEquals(8, result.getWidth());
+        assertEquals(4, result.getHeight());
+        assertFalse(result.getColorModel().hasAlpha());
+        assertTrue(((result.getRGB(0, 0) >>> 8) & 255) > 120);
+    }
+
     @Test public void sizeBounds() {
         assertThrows(IOException.class, () -> Pixels.decode(new ByteArrayInputStream(new byte[0])));
         assertThrows(IOException.class, () -> Pixels.decode(new ByteArrayInputStream(new byte[Pixels.LIMIT+1])));
@@ -231,7 +269,142 @@ public class PixelTest {
             assertEquals(MediaStore.ACTION_PICK_IMAGES, launched.getAction());
             assertEquals(pkg, launched.getComponent().getPackageName());
             assertEquals("image/*", launched.getType());
+            assertTrue(launched.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY, false));
+            assertArrayEquals(new String[]{"image/jpeg", "image/png"},
+                    launched.getStringArrayExtra(Intent.EXTRA_MIME_TYPES));
             page.onActivityResult(1, android.app.Activity.RESULT_CANCELED, null);
+            assertTrue(page.isFinishing());
+            assertNull(Shadows.shadowOf(page).getNextStartedActivity());
+        }
+    }
+
+    private static Button button(ShareActivity page) {
+        ViewGroup layout = (ViewGroup) page.<ViewGroup>findViewById(android.R.id.content).getChildAt(0);
+        return (Button) layout.getChildAt(2);
+    }
+
+    private static void preview(ShareActivity page) throws IOException {
+        Bitmap view = Bitmap.createBitmap(3, 2, Bitmap.Config.ARGB_8888);
+        page.review(view, Pixels.encode(view));
+        assertEquals("Share this PNG", button(page).getText().toString());
+    }
+
+    private static Uri offer(ShareActivity page) throws IOException {
+        preview(page);
+        assertTrue(button(page).performClick());
+        Intent chooser = Shadows.shadowOf(page).getNextStartedActivity();
+        assertNotNull(chooser);
+        assertEquals(Intent.ACTION_CHOOSER, chooser.getAction());
+        Uri offered = chooser.getClipData().getItemAt(0).getUri();
+        assertTrue(CopyProvider.size(offered) > 0);
+        assertEquals("Stop sharing", button(page).getText().toString());
+        return offered;
+    }
+
+    @Test public void explicitStopAndLateWorker() throws Exception {
+        try (var controller = Robolectric.buildActivity(ShareActivity.class).setup()) {
+            ShareActivity page = controller.get();
+            controller.windowFocusChanged(true);
+            Uri offered = offer(page);
+            assertTrue(button(page).performClick());
+            assertTrue(page.isFinishing());
+            assertEquals(-1, CopyProvider.size(offered));
+            Bitmap late = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+            page.review(late, Pixels.encode(late));
+            assertTrue(late.isRecycled());
+            assertNull(Shadows.shadowOf(page).getNextStartedActivity());
+        }
+    }
+
+    @Test public void backStopsAccess() throws Exception {
+        // Config.NONE has no manifest. Mirror the linked app flag checked by test.py.
+        ctx.getApplicationInfo().setEnableOnBackInvokedCallback(true);
+        try (var controller = Robolectric.buildActivity(ShareActivity.class).setup()) {
+            ShareActivity page = controller.get();
+            controller.windowFocusChanged(true);
+            Uri offered = offer(page);
+            // Only the host uses the concrete dispatcher to simulate an Android Back event.
+            var dispatcher = page.getWindow().getDecorView().getViewRootImpl().getOnBackInvokedDispatcher();
+            assertNotNull(dispatcher.getTopCallback());
+            dispatcher.getTopCallback().onBackInvoked();
+            assertTrue(page.isFinishing());
+            assertEquals(-1, CopyProvider.size(offered));
+        }
+    }
+
+    @Test public void chooserCanReadUntilDestroyed() throws Exception {
+        try (var controller = Robolectric.buildActivity(ShareActivity.class).setup()) {
+            ShareActivity page = controller.get();
+            controller.windowFocusChanged(true);
+            Uri offered = offer(page);
+            controller.pause().stop();
+            assertTrue(CopyProvider.size(offered) > 0);
+            controller.destroy();
+            assertEquals(-1, CopyProvider.size(offered));
+        }
+    }
+
+    @Test public void recreationDoesNotReshare() throws Exception {
+        try (var controller = Robolectric.buildActivity(ShareActivity.class).setup()) {
+            ShareActivity page = controller.get();
+            controller.windowFocusChanged(true);
+            Uri offered = offer(page);
+            controller.recreate();
+            assertNotSame(page, controller.get());
+            assertEquals(-1, CopyProvider.size(offered));
+            assertTrue(controller.get().isFinishing());
+            assertNull(Shadows.shadowOf(controller.get()).getNextStartedActivity());
+        }
+    }
+
+    @Test public void publicationGetsItsOwnDeadline() throws Exception {
+        try (var controller = Robolectric.buildActivity(ShareActivity.class).setup()) {
+            ShareActivity page = controller.get();
+            controller.windowFocusChanged(true);
+            preview(page);
+            var main = Shadows.shadowOf(Looper.getMainLooper());
+            main.idleFor(60000, TimeUnit.MILLISECONDS);
+            assertTrue(button(page).performClick());
+            Intent chooser = Shadows.shadowOf(page).getNextStartedActivity();
+            Uri offered = chooser.getClipData().getItemAt(0).getUri();
+            main.idleFor(61000, TimeUnit.MILLISECONDS);
+            assertFalse(page.isFinishing());
+            assertTrue(CopyProvider.size(offered) > 0);
+            main.idleFor(59000, TimeUnit.MILLISECONDS);
+            assertTrue(page.isFinishing());
+            assertEquals(-1, CopyProvider.size(offered));
+        }
+    }
+
+    @Test public void oldScreenCannotStopNewOffer() throws Exception {
+        try (var controller = Robolectric.buildActivity(ShareActivity.class).setup()) {
+            ShareActivity page = controller.get();
+            controller.windowFocusChanged(true);
+            Uri old = offer(page);
+            copy = CopyProvider.publish(ctx, new byte[]{1});
+            page.finish();
+            assertEquals(-1, CopyProvider.size(old));
+            assertEquals(1, CopyProvider.size(copy));
+        }
+    }
+
+    @Test public void reviewCannotBeSharedAfterSleep() throws Exception {
+        try (var controller = Robolectric.buildActivity(ShareActivity.class).setup()) {
+            ShareActivity page = controller.get();
+            controller.windowFocusChanged(true);
+            preview(page);
+            ShadowSystemClock.advanceBy(CopyProvider.TTL, TimeUnit.MILLISECONDS);
+            button(page).performClick();
+            assertTrue(page.isFinishing());
+            assertNull(Shadows.shadowOf(page).getNextStartedActivity());
+        }
+    }
+
+    @Test public void reviewTimerClosesEvenWithoutAction() throws Exception {
+        try (var controller = Robolectric.buildActivity(ShareActivity.class).setup()) {
+            ShareActivity page = controller.get();
+            preview(page);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(CopyProvider.TTL, TimeUnit.MILLISECONDS);
             assertTrue(page.isFinishing());
             assertNull(Shadows.shadowOf(page).getNextStartedActivity());
         }

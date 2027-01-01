@@ -56,6 +56,7 @@ def build(frozen, stock, tmp):
                                                       "E: receiver", "E: activity-alias"))
                  and tree.count("E: activity ") == tree.count("E: provider ") == 1
                  and tree.count("E: intent-filter ") == 1 and ":testOnly(0x01010272)=true" in tree
+                 and ":enableOnBackInvokedCallback(0x0101066c)=true" in tree
                  and ":allowBackup(0x01010280)=false" in tree and '".ShareActivity"' in tree,
                  "unexpected permission or component")
     provider = tree.split("E: provider ")[1].split("E: activity ")[0]

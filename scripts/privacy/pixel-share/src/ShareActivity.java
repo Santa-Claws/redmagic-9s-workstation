@@ -6,11 +6,15 @@ import android.content.pm.*;
 import android.graphics.*;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Process;
+import android.os.SystemClock;
 import android.os.UserHandle;
 import android.provider.MediaStore;
 import android.view.WindowManager;
 import android.widget.*;
+import android.window.OnBackInvokedDispatcher;
 import java.io.InputStream;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -20,16 +24,61 @@ public final class ShareActivity extends Activity {
     private static final int WRITE = Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     private static final AtomicBoolean decoding = new AtomicBoolean();
 
+    private final Handler timer = new Handler(Looper.getMainLooper());
     private boolean waiting;
+    private Uri offered;
+    private long deadline;
     private ImageView preview;
     private Button next;
     private TextView status;
+
+    // Limit the review as well as publication. The provider independently checks
+    // elapsed time at each read, even when this UI timer is delayed by sleep.
+    private void arm() {
+        timer.removeCallbacksAndMessages(null);
+        deadline = SystemClock.elapsedRealtime() + CopyProvider.TTL;
+        timer.postDelayed(this::finish, CopyProvider.TTL);
+    }
+
+    private boolean ended() {
+        if (isFinishing() || isDestroyed()) return true;
+        if ((deadline != 0 && SystemClock.elapsedRealtime() >= deadline)
+                || (offered != null && CopyProvider.size(offered) < 0)) {
+            finish();
+            return true;
+        }
+        return false;
+    }
+
+    private void release() {
+        timer.removeCallbacksAndMessages(null);
+        if (offered != null) CopyProvider.stop(getApplicationContext(), offered);
+        offered = null;
+        waiting = false;
+        if (next != null) next.setOnClickListener(null);
+        if (preview != null) preview.setImageDrawable(null);
+    }
+
+    @Override public void finish() {
+        release();
+        super.finish();
+    }
+
+    @Override protected void onDestroy() {
+        release(); // includes configuration changes without finish()
+        super.onDestroy();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        ended();
+    }
 
     private void offer(String text, String action, Runnable run) {
         status.setText(text);
         next.setText(action);
         next.setOnClickListener(v -> {
-            if (isFinishing() || isDestroyed() || !hasWindowFocus() || !v.isEnabled()) return;
+            if (ended() || !hasWindowFocus() || !v.isEnabled()) return;
             v.setEnabled(false);
             try { run.run(); } catch (RuntimeException failed) { failed(); }
         });
@@ -37,7 +86,8 @@ public final class ShareActivity extends Activity {
     }
 
     private void failed() {
-        preview.setImageDrawable(null);
+        release();
+        arm();
         offer("Stopped. No original will be sent.", "Close", this::finish);
     }
 
@@ -47,6 +97,9 @@ public final class ShareActivity extends Activity {
             finish();
             return;
         }
+        // System Back can otherwise send a launcher root into the background.
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::finish);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -71,7 +124,10 @@ public final class ShareActivity extends Activity {
     }
 
     private void pick() {
-        Intent intent = new Intent(MediaStore.ACTION_PICK_IMAGES).setPackage(SYSTEM).setType("image/*");
+        // Picker filters are advisory. The URI and decoded image are verified separately.
+        Intent intent = new Intent(MediaStore.ACTION_PICK_IMAGES).setPackage(SYSTEM).setType("image/*")
+                .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg", "image/png"});
         ResolveInfo match = getPackageManager().resolveActivity(intent,
                 PackageManager.MATCH_SYSTEM_ONLY | PackageManager.MATCH_DEFAULT_ONLY);
         if (match == null || !SYSTEM.equals(match.activityInfo.packageName)) {
@@ -109,13 +165,23 @@ public final class ShareActivity extends Activity {
             Uri uri = selected(data);
             int pid = Process.myPid(), uid = Process.myUid();
             if (uri == null || checkUriPermission(uri, pid, uid, READ) != PackageManager.PERMISSION_GRANTED
-                    || checkUriPermission(uri, pid, uid, WRITE) != PackageManager.PERMISSION_DENIED
-                    || !decoding.compareAndSet(false, true)) {
+                    || checkUriPermission(uri, pid, uid, WRITE) != PackageManager.PERMISSION_DENIED) {
                 failed();
                 return;
             }
+            arm();
             status.setText("Preparing a copy…");
-            new Thread(() -> prepare(uri)).start();
+            Thread worker = new Thread(() -> prepare(uri));
+            if (!decoding.compareAndSet(false, true)) {
+                failed();
+                return;
+            }
+            try {
+                worker.start();
+            } catch (RuntimeException error) {
+                decoding.set(false);
+                throw error;
+            }
         } catch (RuntimeException e) {
             failed();
         }
@@ -131,17 +197,24 @@ public final class ShareActivity extends Activity {
             try { png = Pixels.encode(source); } finally { source.recycle(); }
             Bitmap view = BitmapFactory.decodeByteArray(png, 0, png.length);
             if (view == null) throw new IllegalStateException();
-            runOnUiThread(() -> {
-                if (isDestroyed() || isFinishing()) return;
-                preview.setImageBitmap(view);
-                offer("Review this copy. Visible details remain. The system sharesheet and recipient "
-                        + "can keep copies. Back cancels.", "Share this PNG", () -> share(png));
-            });
+            runOnUiThread(() -> review(view, png));
         } catch (Exception e) {
-            runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) failed(); });
+            runOnUiThread(() -> { if (!ended()) failed(); });
         } finally {
             decoding.set(false);
         }
+    }
+
+    void review(Bitmap view, byte[] png) {
+        if (ended()) {
+            view.recycle(); // never handed to a View
+            return;
+        }
+        arm();
+        preview.setImageBitmap(view);
+        offer("Review this " + view.getWidth() + " × " + view.getHeight()
+                + " copy. Visible details remain. The sharesheet and recipient can keep copies. "
+                + "Back cancels. Review expires in two minutes.", "Share this PNG", () -> share(png));
     }
 
     static Intent outgoing(Uri copy) {
@@ -152,19 +225,11 @@ public final class ShareActivity extends Activity {
     }
 
     private void share(byte[] png) {
-        Context app = getApplicationContext();
-        Uri copy = CopyProvider.publish(app, png);
-        try {
-            startActivity(outgoing(copy));
-        } catch (RuntimeException error) {
-            CopyProvider.stop(app, copy);
-            throw error;
-        }
+        offered = CopyProvider.publish(getApplicationContext(), png);
+        arm();
         preview.setImageDrawable(null);
-        offer("Copy offered for up to two minutes. Stop prevents new reads here. It cannot recall "
-                + "data already received.", "Stop sharing", () -> {
-                    CopyProvider.stop(app, copy);
-                    finish();
-                });
+        offer("Access lasts up to two minutes. Return here and tap Stop or Back to end it "
+                + "sooner. Saved copies remain.", "Stop sharing", this::finish);
+        startActivity(outgoing(offered));
     }
 }
