@@ -1,6 +1,6 @@
 # Owner network controls for Arch and Hyprland
 
-**Source review and host checks only.** No guest, Android process, VPN or packet was tested. For ordinary Linux tools that need Tailscale, start with the Android package running the tool. Keep the native Arch chroot offline. There is no evidence here of an active escape from a selected network policy.
+**Source review, host tests and a read-only Owner snapshot.** No guest or traffic was started for the snapshot. For ordinary Linux tools that need Tailscale, start with the Android package running the tool. Keep the native Arch chroot offline. There is no evidence here of an active escape from a selected network policy.
 
 ## Choose the right package
 
@@ -26,6 +26,24 @@ The following source locations refer to the pinned Android 16 checkout.
 The [existing Tailscale review](app-routing.md) describes Android app inclusion and exclusion. A tailnet route does not establish public internet egress through an exit node. An Android helper, VPN transport or proxy makes connections under its own effective identity. Keep the mirror check explicit and limited to its existing fixed inputs. Avoid generic forwarding, shared grants or adding a network group to the native launcher.
 
 **Low-impact improvement.** Add a read-only label to the terminal's existing check box explaining that the download uses Tiro Arch Terminal's Android network and the shell stays offline. In desktop help, identify Tiro Desktop as the common selector for both PRoot profiles. No root grant, networking service or routing change is necessary. Before offering a verified status, separately measure app-side and guest socket ownership, DNS, IPv4, IPv6, tailnet reachability and tunnel loss with controlled test endpoints.
+
+## Inspect the installed apps
+
+Use an authorized USB transport with the intended RedMagic selected in `ANDROID_SERIAL`. The check requires LineageOS 23.2, Owner in front, SELinux enforcing and one connected VPN owned by Tailscale. Run the following from the repository root.
+
+```sh
+adb shell -T sh -s < scripts/privacy/arch-network/snapshot.sh
+```
+
+The [script](../../scripts/privacy/arch-network/snapshot.sh) reads package ownership, Connectivity's current VPN UID ranges, Lineage policy masks and process state. It reduces those records on the phone. Only fixed labels, range membership, masks and counts are returned. Each package must have its own ordinary Owner UID. Identities, membership and policy must agree before and after sampling. Unavailable or ambiguous samples exit unsuccessfully. Output formatting is specific to this build. The snapshot cannot authorize changes or verify enforcement.
+
+* `included` means a VPN UID interval contains this app. `outside` means none does. Neither status verifies a particular connection. An advertised VPN can cover only some destinations.
+* In this branch the reject bits are `0x8000` for Wi-Fi, `0x10000` for cellular, `0x20000` for VPN and `0x40000` for all. A zero mask says nothing about runtime permissions, current routes or Android's other blocking rules.
+* `live` counts visible non-zombie processes, including sleeping ones. `exited` counts zombies. `proot` and `hyprland` use exact process names. Renamed processes, threads and programs that changed identity can be missed.
+
+Two snapshots passed on Android 16. They distinguished a per-app cellular restriction from VPN membership, zero policy and a missing package. Tiro Desktop, Tiro Arch Terminal and Trierarch matched the locally verified, signed packages. At idle Desktop had two live processes and nine exited PRoot children, with no visible active Hyprland. A separate process-parent check identified those children. No process, policy or network setting was changed.
+
+`python3 -IB scripts/privacy/arch-network/test_snapshot.py` checks the shell parser against synthetic dumps, including a single UID, disjoint ranges, an empty range set, malformed sections, stale package ownership and changed values.
 
 ## Offline regression check
 
