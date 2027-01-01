@@ -50,6 +50,22 @@ def check_delta(v):
     archive = ({v["DEFINITION"]}, {v["DEFINITION"]}, {"classes.dex"})
     v["compare_tables"](before, (names, trees), True)
     v["compare_archives"](archive, archive, True)
+    retained = names | v["RETAINED"]
+    v["compare_tables"](before, (retained, trees), True, retained=True)
+    v["compare_tables"]((names, trees), (retained, trees), retained=True, previous_routes=True)
+    for old, new, rows in [
+        (names, retained - {min(v["RETAINED"])}, trees),
+        (names, retained | {"string/new"}, trees),
+        (names | v["RETAINED"], retained, trees),
+        (names, retained, [*trees[:3], "other"]),
+        (v["BASE"], retained, trees),
+        (names, names, trees),
+    ]:
+        try:
+            v["compare_tables"]((old, trees), (new, rows), retained=True, previous_routes=True)
+        except ValueError:
+            continue
+        raise ValueError("unexpected saved policy delta accepted")
     for method, old, changed in [
         ("compare_tables", before, (names | {"string/other"}, trees)),
         ("compare_tables", before, (names - v["ROUTES"], trees)),

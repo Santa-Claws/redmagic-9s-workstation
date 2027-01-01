@@ -10,7 +10,22 @@ final class TiroNetworkPolicy {
     static int describe(boolean hasInternetPermission, boolean restrictAll,
             boolean restrictCellular, boolean restrictVpn, boolean restrictWifi) {
         if (!hasInternetPermission) return R.string.tiro_net_no_permission;
-        if (restrictAll) return R.string.tiro_net_blocked;
+        // Lineage masks the three switches while blocked, but retains each UID policy bit.
+        if (restrictAll) {
+            if (restrictWifi && restrictCellular) {
+                return restrictVpn ? R.string.tiro_net_blocked_transports_off
+                        : R.string.tiro_net_blocked_require_vpn;
+            }
+            if (restrictWifi) {
+                return restrictVpn ? R.string.tiro_net_blocked_mobile
+                        : R.string.tiro_net_blocked_mobile_vpn;
+            }
+            if (restrictCellular) {
+                return restrictVpn ? R.string.tiro_net_blocked_wifi
+                        : R.string.tiro_net_blocked_wifi_vpn;
+            }
+            return restrictVpn ? R.string.tiro_net_blocked_wifi_mobile : R.string.tiro_net_blocked;
+        }
         if (restrictWifi && restrictCellular) {
             return restrictVpn ? R.string.tiro_net_transports_off : R.string.tiro_net_require_vpn;
         }

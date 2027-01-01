@@ -16,6 +16,9 @@ BASE = {"string/tiro_default_" + k for k in
            ("title", "unknown", "unavailable", "vpn", "non_vpn", "blocked")}
 ROUTES = {"string/tiro_default_vpn_" + k for k in ("ipv4", "ipv6", "both", "neither")}
 STRINGS = BASE | ROUTES
+RETAINED = {"string/tiro_net_blocked_" + k for k in (
+    "wifi_mobile", "wifi_vpn", "mobile_vpn", "wifi", "mobile", "require_vpn", "transports_off"
+)}
 A, S, KEY = (LINK[k] for k in ("ANDROID", "SETTINGS", "KEY"))
 ROW = (
     '            E: Preference\n'
@@ -28,7 +31,7 @@ ROW = (
 )
 
 
-def compare_tables(old, new, previous_default=False):
+def compare_tables(old, new, previous_default=False, *, retained=False, previous_routes=False):
     before, trees = old
     after, (manifest, app, usage, nubia) = new
     names = [item.attrib["name"] for item in ET.parse(HERE / "tiro_default_network.xml").getroot()]
@@ -39,6 +42,13 @@ def compare_tables(old, new, previous_default=False):
     check(keys.count("tiro_default_network") == keys.count("tiro_vpn_settings") == 1
           and keys.index("tiro_vpn_settings") == keys.index("tiro_default_network") + 1,
           "unexpected default network row order")
+    if retained:
+        check(after >= RETAINED and before.isdisjoint(RETAINED), "unexpected retained policy delta")
+        after = after - RETAINED
+        if previous_routes:
+            check(STRINGS <= before and not previous_default and before == after and trees == new[1],
+                  "expected only seven retained policy strings and unchanged layouts")
+            return
     if previous_default:
         check(BASE <= before and before.isdisjoint(ROUTES) and after == before | ROUTES,
               "unexpected route string delta")
@@ -68,15 +78,24 @@ def main():
     parser.add_argument("--tools", type=Path, required=True)
     parser.add_argument("--previous-default", action="store_true",
                         help="baseline already contains the original default network row")
+    parser.add_argument("--retained", action="store_true",
+                        help="candidate adds all seven saved network policy summaries")
+    parser.add_argument("--previous-routes", action="store_true",
+                        help="baseline already includes default network route summaries")
     args = parser.parse_args()
+    if args.previous_routes and (not args.retained or args.previous_default):
+        parser.error("--previous-routes requires --retained and excludes --previous-default")
     files = (args.previous, args.candidate)
     for apk in files:
         subprocess.run([args.tools / "zipalign", "-c", "-p", "4", apk], check=True, timeout=60)
         print("APK SHA-256", sha256(apk.read_bytes()).hexdigest(), flush=True)
-    compare_archives(*(OWNER["archive"](apk) for apk in files), previous_default=args.previous_default)
+    compare_archives(*(OWNER["archive"](apk) for apk in files), previous_default=args.previous_default or args.previous_routes)
     compare_tables(*(OWNER["dump"](args.tools / "aapt2", apk) for apk in files),
-                   previous_default=args.previous_default)
-    delta = "4 string names, unchanged rows" if args.previous_default else "28 string names, 5 rows"
+                   previous_default=args.previous_default, retained=args.retained,
+                   previous_routes=args.previous_routes)
+    names = (0 if args.previous_routes else 4 if args.previous_default else 28) + (7 if args.retained else 0)
+    rows = "unchanged rows" if args.previous_routes or args.previous_default else "5 rows"
+    delta = f"{names} string names, {rows}"
     print("PASS manifest, ZIP, alignment, VPN and Nubia checks,", delta)
     print("Verify signatures separately. Runtime behavior requires a device.")
 

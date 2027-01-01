@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
-    <string name="tiro_net_no_permission">This app lacks the Internet permission.</string>
-    <string name="tiro_net_blocked">Network access is switched off.</string>
+    <string name="tiro_net_no_permission">Internet permission unavailable for this app.</string>
+    <!-- These describe only the saved switches. Actual routing depends on the VPN client. -->
+    <string name="tiro_net_blocked">Network access is off. Turning it on allows Wi-Fi, mobile data and VPN. The app could connect directly.</string>
+    <string name="tiro_net_blocked_wifi_mobile">Network access is off. Turning it on allows Wi-Fi and mobile data. VPN data stays off. The app could connect directly.</string>
+    <string name="tiro_net_blocked_wifi_vpn">Network access is off. Turning it on allows Wi-Fi and VPN. Mobile data stays off. The app could connect directly.</string>
+    <string name="tiro_net_blocked_mobile_vpn">Network access is off. Turning it on allows mobile data and VPN. Wi-Fi stays off. The app could connect directly.</string>
+    <string name="tiro_net_blocked_wifi">Network access is off. Turning it on allows Wi-Fi. Mobile data and VPN stay off. The app could connect directly.</string>
+    <string name="tiro_net_blocked_mobile">Network access is off. Turning it on allows mobile data. Wi-Fi and VPN stay off. The app could connect directly.</string>
+    <string name="tiro_net_blocked_require_vpn">Network access is off. Turning it on requires a VPN by policy. Internet access and isolation from local devices or VPN peers are unverified.</string>
+    <string name="tiro_net_blocked_transports_off">Network access is off. Turning it on leaves Wi-Fi, mobile data and VPN off. Ethernet may allow direct traffic.</string>
     <string name="tiro_net_transports_off">Wi-Fi, mobile data and VPN are off. Turn off network access to block other connections too.</string>
-    <string name="tiro_net_require_vpn">VPN required by policy. Check internet routing and local access in your VPN app.</string>
+    <string name="tiro_net_require_vpn">VPN required by policy. Internet access and isolation from local devices or VPN peers are unverified.</string>
     <string name="tiro_net_no_vpn">VPN data is off. For direct routing, exclude this app in your VPN client.</string>
     <string name="tiro_net_custom">Some networks are restricted. To require a VPN, turn off both Wi-Fi and mobile data here and leave VPN data on.</string>
     <string name="tiro_net_default">Wi-Fi, mobile data and VPN are enabled here. To require a VPN, turn off Wi-Fi and mobile data here and leave VPN data on.</string>

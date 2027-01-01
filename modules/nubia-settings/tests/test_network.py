@@ -21,7 +21,28 @@ def check_policy():
     # Bits, low to high, represent Wi-Fi, VPN and cellular rejection.
     modes = ['default', 'custom', 'no_vpn', 'no_vpn',
              'custom', 'require_vpn', 'no_vpn', 'transports_off']
-    expected = ['no_permission'] * 16 + modes + ['blocked'] * 8
+    retained = ['blocked', 'blocked_mobile_vpn', 'blocked_wifi_mobile', 'blocked_mobile',
+                'blocked_wifi_vpn', 'blocked_require_vpn', 'blocked_wifi', 'blocked_transports_off']
+    expected = ['no_permission'] * 16 + modes + retained
+    strings = {node.attrib['name']: node.text for node in values.iter('string')}
+    assert strings['tiro_net_shared'].count('%1$s') == 1
+    assert 'Turning it on' not in strings['tiro_net_no_permission']
+    for mask, mode in enumerate(retained):
+        summary = strings['tiro_net_' + mode]
+        assert summary.startswith('Network access is off. Turning it on ')
+        if mask == 5:
+            for key in ('tiro_net_require_vpn', 'tiro_net_blocked_require_vpn'):
+                assert 'VPN' in strings[key] and 'by policy' in strings[key]
+                assert 'local devices or VPN peers are unverified' in strings[key]
+        elif mask == 7:
+            assert 'leaves Wi-Fi, mobile data and VPN off' in summary
+            assert 'Ethernet may allow direct traffic' in summary
+        else:
+            assert 'The app could connect directly' in summary
+            enabled, disabled = summary.removeprefix('Network access is off. ').split('. ', 1)
+            for bit, name in enumerate(('Wi-Fi', 'VPN', 'mobile data')):
+                assert (name in enabled) == (mask & (1 << bit) == 0)
+                assert (name.lower() in disabled.lower()) == (mask & (1 << bit) != 0)
     with tempfile.TemporaryDirectory() as d:
         out = Path(d)
         constants = ''.join(f'public static final int {key} = {value};\n'
@@ -73,6 +94,18 @@ def check_integration(original, staged):
     update = new[start:len(new) - len(old[start:])]
     assert update.count('TiroNetworkPolicy.describe(') == 1
     assert 'mPackages.size() > 1' in update
+    assert 'getString(R.string.tiro_net_shared, mContext.getString(summary))' in update
+    assert ('TiroNetworkPolicy.describe(hasInternetPermission, restrictAll, '
+            'restrictCellular, restrictVpn, restrictWifi)') in ' '.join(update.split())
+    # The explanation relies on the saved bits, never on the disabled switches.
+    assert ('getAppRestrictAll(), getAppRestrictCellular(), getAppRestrictVpn(), '
+            'getAppRestrictWifi(), hasInternetPermission()') in ' '.join(old.split())
+    for transport in ('Cellular', 'Vpn', 'Wifi'):
+        assert f'mRestrict{transport}.setChecked(!restrictAll && !restrict{transport});' in old
+    assert 'setAppRestriction(POLICY_REJECT_ALL, restrict);' in old
+    assert 'services.mPolicyManager.removeUidPolicy(uid, policy);' in old
+    assert (staged/'res/values/tiro_network.xml').read_bytes() == (
+        MODULE/'res/values/tiro_network.xml').read_bytes()
     assert 'UserHandle.myUserId()' in update
     assert 'PolicyManager' not in update and 'setAppRestrict' not in update
     assert (staged/DATA/'TiroNetworkPolicy.java').read_bytes() == (

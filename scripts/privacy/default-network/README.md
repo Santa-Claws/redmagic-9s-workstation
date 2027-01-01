@@ -34,6 +34,16 @@ python3 -IB "$p/verify_apk.py" "$PREVIOUS_DEFAULT_APK" "$CANDIDATE" --tools "$TO
 
 For the original routing-only baseline use `"$ROUTING_APK"` and omit `--previous-default`. This expects 28 additional resource names and five rows.
 
-Both supported inputs, four source drift refusals, pinned SDK compilation and 89 simulated callback and eligibility checks passed. Host tests execute five digest-pinned Android route methods using synthetic route data. The APK comparison test uses synthetic inventories and includes four negative cases. Verify the rebuilt APK and its signature separately and keep the previous signed APK for rollback. Inventory checks cannot establish authenticity, arbitrary method equivalence or runtime behavior.
+Both supported inputs, four source drift refusals, pinned SDK compilation and 89 simulated callback and eligibility checks passed. Host tests execute five digest-pinned Android route methods using synthetic route data. The APK comparison test uses synthetic inventories with four route and six retained-policy negative cases. Verify the rebuilt APK and its signature separately and keep the previous signed APK for rollback. Inventory checks cannot establish authenticity, arbitrary method equivalence or runtime behavior.
+
+For candidates with the [retained network policy summaries](../../../modules/nubia-settings/README.md), add `--retained` to the relevant command above. If the baseline includes all four route summaries already, use the following instead.
+
+```sh
+python3 -IB "$p/verify_apk.py" "$PREVIOUS_ROUTES_APK" "$CANDIDATE" --tools "$TOOLS" --previous-routes --retained
+```
+
+This last comparison expects seven new resource names and unchanged preference rows. It compares normalized layouts and inventory, and permits changes to the wording of existing strings. On the phone, a saved switch describes what will be allowed after unblocking. It cannot predict the path of a live socket.
+
+The aligned, unsigned comparison build passed all three comparisons on the frozen source. The installed routing baseline gained 35 string names and five rows. The default-network baseline gained 11 string names and the four-route baseline gained seven, both with unchanged rows. These results cover the archive and compiled resources. They give no assurance about signing, installation or traffic on hardware.
 
 On an approved test installation, compare against the [routing trial](../../../docs/development/app-routing.md) across VPN and non-VPN states. Include repeated Back navigation and network changes with the page paused. Confirm no retained callback, unchanged app policies and unchanged Nubia and VPN controls. Omit this four-file overlay to build the previous variant.
