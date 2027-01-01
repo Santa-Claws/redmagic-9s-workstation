@@ -1,0 +1,19 @@
+    // Overrides live on an independent object. No registered listener or process lifecycle here.
+    static class Eligibility {
+        final java.util.concurrent.ConcurrentHashMap<String, Boolean> mEvaluatedOverrides =
+                new java.util.concurrent.ConcurrentHashMap<>();
+        record ApplicationInfo(String packageName, int targetSdkVersion) {}
+        record AndroidBuildClassifier(int platformTargetSdk) {}
+        interface Listener { void onCompatChange(String name); }
+        Listener mListener;
+        boolean getLoggingOnly() { return false; }
+        boolean getDisabled() { return true; }
+        boolean defaultValue() { return false; }
+        int getEnableSinceTargetSdk() { return -1; }
+        boolean enabled(String name) {
+            return isEnabled(new ApplicationInfo(name, 36), new AndroidBuildClassifier(36));
+        }
+        /*OVERRIDES*/
+    }
+    final Eligibility eligibility = new Eligibility();
+    final Set<String> optedIn = eligibility.mEvaluatedOverrides.keySet(true);

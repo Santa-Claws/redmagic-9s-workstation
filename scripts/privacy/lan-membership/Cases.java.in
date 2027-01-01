@@ -1,0 +1,152 @@
+    static final boolean candidate = /*CANDIDATE*/;
+
+    void checkPair(int uid, boolean app, boolean sdk, String label) {
+        int child = sProcessShim.toSdkSandboxUid(uid);
+        check(map.entries.containsKey(new U32(uid)) == app &&
+                map.entries.containsKey(new U32(child)) == sdk, label);
+        check(map.entries.equals(map.mCache)
+                && mBpfNetMaps.isUidBlockedFromUsingLocalNetwork(uid) == app
+                && mBpfNetMaps.isUidBlockedFromUsingLocalNetwork(child) == sdk,
+                "cache and backing map agree: " + label);
+    }
+
+    void active(int uid, String name) {
+        owner(uid, name, true);
+        setLocalNetworkPermissions(uid, name);
+    }
+
+    void capacity(int remaining) {
+        // First consume all but 0, 1 or 2 entries with unrelated eligible UIDs.
+        for (int n = 0; n < (LIMIT - remaining) / 2; ++n) active(12000 + n, "f" + n);
+        if (remaining == 1) {
+            mPermissionManager.state = 0;
+            active(13500, "exempt");
+            checkPair(13500, false, true, "exempt app still consumes one key");
+            mPermissionManager.state = -1;
+        }
+        check(map.entries.size() == LIMIT - remaining, "initial load");
+        active(APP, "a");
+        checkPair(APP, remaining >= 1, remaining >= 2, "space for " + remaining);
+        check(mBpfNetMaps.errors == 2 - remaining, "one logged error per refused insert");
+        checkPair(12000, true, true, "no eviction");
+        int before = mBpfNetMaps.errors;
+        setLocalNetworkPermissions(12000, null);
+        check(mBpfNetMaps.errors == before, "existing keys can be refreshed");
+        // Free one app key, with no new callback for the missing SDK.
+        if (remaining == 1) {
+            mPermissionManager.state = 0;
+            setLocalNetworkPermissions(12000, null);
+            checkPair(APP, true, false, "new space does not trigger reconciliation");
+            mPermissionManager.state = -1;
+            setLocalNetworkPermissions(APP, null);
+            checkPair(APP, true, true, "explicit later refresh repairs missing SDK");
+        }
+    }
+
+    void addFailure(int failed) {
+        map.failAdd = new U32(failed);
+        active(APP, "a");
+        checkPair(APP, failed != APP, failed != SDK, "individual add failed");
+        check(mBpfNetMaps.errors == 1, "add failure swallowed after log");
+        map.failAdd = null;
+        setLocalNetworkPermissions(APP, null);
+        checkPair(APP, true, true, "refresh after transient add failure");
+    }
+
+    void nearbyTransition(boolean grant) {
+        active(OTHER, "other");
+        mPermissionManager.state = grant ? -1 : PermissionManager.PERMISSION_GRANTED;
+        active(APP, "a");
+        checkPair(APP, grant, true, "before Nearby change");
+        mPermissionManager.state = grant ? PermissionManager.PERMISSION_GRANTED : -1;
+        if (grant) map.failDelete = new U32(APP);
+        else map.failAdd = new U32(APP);
+        setLocalNetworkPermissions(APP, null);
+        check(shouldEnforceLocalNetRestrictions(APP) && mBpfNetMaps.errors == 1,
+                "eligible after failed Nearby transition");
+        checkPair(APP, grant, true, "previous app state retained after write failure");
+        map.failDelete = map.failAdd = null;
+        drain();
+        checkPair(APP, grant, true, "clearing fault does not retry the change");
+        setLocalNetworkPermissions(APP, null);
+        checkPair(APP, !grant, true, "explicit refresh applies new preflight result");
+        checkPair(OTHER, true, true, "same appId in another user unaffected");
+    }
+
+    void sharedOwners() {
+        members.put(APP, new String[]{"a", "b"});
+        for (String name : members.get(APP)) {
+            packages.put(name, new PackageInfo(name, new ApplicationInfo(APP), "shared"));
+        }
+    }
+
+    void mixedMembership(boolean previouslyBlocked) {
+        if (previouslyBlocked) active(APP, "a");
+        else owner(APP, "a", true);
+        sharedOwners();
+        map.pauseDelete = new U32(APP);
+        map.writer = () -> { throw new AssertionError("unexpected deletion"); };
+        check(!shouldEnforceLocalNetRestrictions(APP), "one owner disabled");
+        setLocalNetworkPermissions(APP, "b");
+        setLocalNetworkPermissions(APP, null);
+        check(map.pauseDelete != null, "mixed owners cannot retire an existing pair");
+        checkPair(APP, previouslyBlocked, previouslyBlocked, "same membership, prior state retained");
+        eligibility.addPackageOverrideInternal("b", true);
+        check(shouldEnforceLocalNetRestrictions(APP), "both owners now eligible");
+        checkPair(APP, previouslyBlocked, previouslyBlocked, "no implicit callback in fixture");
+        setLocalNetworkPermissions(APP, null);
+        checkPair(APP, true, true, "refresh with both owners eligible");
+    }
+
+    void permissionRace(boolean shared) {
+        active(APP, "a");
+        if (shared) {
+            sharedOwners();
+            optedIn.add("b");
+        }
+        mPermissionManager.state = 0;
+        map.pauseDelete = new U32(APP);
+        map.writer = () -> mPermissionManager.state = -1;
+        setLocalNetworkPermissions(APP, null);
+        check(mPermissionManager.state == -1 && shouldEnforceLocalNetRestrictions(APP),
+                "eligibility held but preflight grant expired");
+        checkPair(APP, false, true, "stale grant, shared=" + shared);
+        setLocalNetworkPermissions(APP, null);
+        checkPair(APP, true, true, "later callback after revoke");
+    }
+
+    void lateUserEvent() {
+        active(APP, "same");
+        active(OTHER, "same");
+        UserHandle user = new UserHandle(1);
+        removedUser(user, OTHER);
+        drain();
+        checkPair(OTHER, false, false, "user 1 indexed removal");
+        // A delayed response still sees an eligible UID. No new user was added.
+        setLocalNetworkPermissions(OTHER, null);
+        check(!mUsers.contains(user), "removed user remains untracked");
+        checkPair(OTHER, true, true, "permission event after retirement recreates orphan");
+        checkPair(APP, true, true, "identical Owner appId unaffected");
+    }
+
+    /*RETIRE*/
+
+    static int total;
+    static void run(java.util.function.Consumer<Replay> scenario) {
+        Replay replay = new Replay();
+        scenario.accept(replay);
+        total += replay.count;
+    }
+    public static void main(String[] args) {
+        for (int keys : List.of(0, 1, 2)) run(r -> r.capacity(keys));
+        for (int key : PAIR) run(r -> r.addFailure(key));
+        for (boolean grant : List.of(false, true)) run(r -> r.nearbyTransition(grant));
+        for (boolean blocked : List.of(false, true)) run(r -> r.mixedMembership(blocked));
+        for (boolean shared : List.of(false, true)) run(r -> r.permissionRace(shared));
+        run(Replay::lateUserEvent);
+        /*CALLS*/
+        System.out.println("PASS " + total + (candidate ? " candidate" : " stock")
+                + " assertions, including expected failures of enforcement");
+    }
+
+}

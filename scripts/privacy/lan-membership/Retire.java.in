@@ -1,0 +1,47 @@
+    void inactiveRace(int key) {
+        active(APP, "a");
+        eligibility.removePackageOverrideInternal("a");
+        map.pauseDelete = new U32(key);
+        map.writer = () -> eligibility.addPackageOverrideInternal("a", true);
+        setLocalNetworkPermissions(APP, "a");
+        check(map.pauseDelete == null && shouldEnforceLocalNetRestrictions(APP),
+                "owner opted back in before deleting " + key);
+        checkPair(APP, false, false, "inactive retirement raced external opt-in");
+        setLocalNetworkPermissions(APP, null);
+        checkPair(APP, true, true, "explicit permission refresh restores pair");
+    }
+
+    enum Retirement { UID, INDEXED_USER, UNINDEXED_USER }
+
+    void failedRetirement(int failed, Retirement event) {
+        boolean byUser = event != Retirement.UID;
+        int uid = byUser ? OTHER : APP;
+        active(uid, "removed");
+        int key = uid + (failed - APP);
+        map.failDelete = new U32(key);
+        if (event == Retirement.INDEXED_USER) {
+            removedUser(new UserHandle(1), uid, uid + 10000);
+        } else if (event == Retirement.UNINDEXED_USER) {
+            removedUser(new UserHandle(1));
+            checkPair(uid, true, true, "unindexed pair retained until deferred user check");
+        } else {
+            members.clear();
+            packages.clear();
+            optedIn.clear();
+            localUidRemoved(uid, false, false);
+        }
+        drain();
+        check(map.entries.size() == 1 && mBpfNetMaps.errors == 1,
+                "one blocked key survives failed deletion");
+        check(!mLocalPairs.contains(uid) && !mLocalPending.containsKey(uid),
+                "retirement lost tracking before delete completed");
+        map.failDelete = null;
+        if (byUser) removedUser(new UserHandle(1));
+        else localUidRemoved(uid, false, false);
+        drain();
+        checkPair(uid, failed == APP, failed == SDK, "duplicate event cannot repair orphan");
+        for (int n = 0; n < LIMIT / 2 - 1; ++n) active(12000 + n, "f" + n);
+        active(13500, "unrelated");
+        checkPair(13500, true, false, "one orphan consumes another pair's last slot");
+        check(map.entries.size() == LIMIT && mBpfNetMaps.errors == 2, "deny map full");
+    }

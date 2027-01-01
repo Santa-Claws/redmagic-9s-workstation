@@ -1,0 +1,49 @@
+    static final int LIMIT = /*LIMIT*/;
+    static class ErrnoException extends Exception {}
+    record U32(int uid) {}
+    record Bool(boolean val) {}
+
+    // Only the syscall boundary is simulated. A write fails before mutating its key.
+    static class Kernel<K,V> {
+        final Map<K,V> entries = new HashMap<>();
+        K failAdd, failDelete, pauseDelete;
+        Runnable writer;
+        void updateEntry(K key, V value) throws ErrnoException {
+            if (key.equals(failAdd) || (entries.size() == LIMIT && !entries.containsKey(key))) {
+                throw new ErrnoException();
+            }
+            entries.put(key, value);
+        }
+        boolean deleteEntry(K key) throws ErrnoException {
+            if (key.equals(pauseDelete)) {
+                pauseDelete = null;
+                // Independent eligibility change after the monitor's last check. No callback yet.
+                var change = new java.util.concurrent.FutureTask<Void>(writer, null);
+                Thread worker = new Thread(change);
+                worker.setDaemon(true);
+                worker.start();
+                try { change.get(3, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (Exception ex) { throw new AssertionError(ex); }
+            }
+            if (key.equals(failDelete)) throw new ErrnoException();
+            return entries.remove(key) != null;
+        }
+    }
+    static class SingleWriter<K,V> extends Kernel<K,V> {
+        final Map<K,V> mCache = new HashMap<>();
+        /*WRITER*/
+    }
+    static class BpfNetMaps {
+        final SingleWriter<U32,Bool> sLocalNetBlockedUidMap = new SingleWriter<>();
+        static boolean isAtLeast25Q2() { return supported; }
+        static void throwIfPre25Q2(String reason) {
+            if (!supported) throw new AssertionError(reason);
+        }
+        int errors;
+        final BpfNetMaps Log = this;
+        static final String TAG = "fixture";
+        void e(String tag, String message) { ++errors; }
+        /*BPF*/
+    }
+    final BpfNetMaps mBpfNetMaps = new BpfNetMaps();
+    final SingleWriter<U32,Bool> map = mBpfNetMaps.sLocalNetBlockedUidMap;
