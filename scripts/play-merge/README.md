@@ -4,6 +4,8 @@ Host integration tests for the frozen tiro LineageOS 23.2 tree. Follow the [upst
 
 For the Android 16 and SDK 1011 integration results, see [framework and server replay](../../docs/development/play-services-bundle.md) and [API visibility](../../docs/development/play-services-bundle-api.md). Both run with Play disabled.
 
+The [VirtIO inventory](../../docs/development/play-virtio.md) checks which source projects and how much disk space a separate Android 16 test system would need.
+
 Start with the [Owner readiness table](../../docs/development/play-owner-blockers.md). Follow [the disabled platform layer](../../docs/development/play-services-platform.md), [Soong discovery](../../docs/development/play-services-rediscovery.md), [first resume](../../docs/development/play-services-first-resume.md), [disposable client results](../../docs/development/play-services-foreground-trial.md) and [host state retirement](../../docs/development/play-services-initial-state.md) for the current startup experiments. Building these fixtures leaves Google Play disabled.
 
 ## Run from the workstation repository

@@ -1,0 +1,104 @@
+{
+  "android_device_virt_virtio_x86_64": {
+    "path": "device/virt/virtio_x86_64",
+    "commit": "9de894dfb1bca01566bc15f11823fe57112276c6",
+    "tree": "98dd519072ea6b649d2dcb3628e2b327d3952b90",
+    "dependencies": [
+      "android_device_virt_virtio-common"
+    ],
+    "sha256": "1f0d913070e969fe7a4c0da6a95573d725549f85da32a05c45361016e589495e"
+  },
+  "android_device_virt_virtio-common": {
+    "path": "device/virt/virtio-common",
+    "commit": "f17927b21dd5eceaf85c8dd3f3e7f8e1a7d3d074",
+    "tree": "a37c50e16f715e2b46dfdd010af2e31696c1eeb7",
+    "dependencies": [
+      "android_device_virt_virt-common"
+    ],
+    "sha256": "712e85bef3416688cdb50537b5473d9ab958290a7cb26edf0078acf23efa5316"
+  },
+  "android_device_virt_virt-common": {
+    "path": "device/virt/virt-common",
+    "commit": "00c9589ac97793bc7a023c6db88e704c191c8f24",
+    "tree": "df92b152e3e5dc239fd1cf7aaae5c696a1ad25ab",
+    "dependencies": [
+      "android_device_mainline_common",
+      "android_external_mesa",
+      "android_kernel_mainline_configs",
+      "android_kernel_virt_virtio",
+      "android_prebuilts_bootmgr"
+    ],
+    "sha256": "b8ec31c3426e53e864958941a0137d298ccd471147ad1c7ebc985008df1fd26d"
+  },
+  "android_device_mainline_common": {
+    "path": "device/mainline/common",
+    "commit": "5c5fd330f4cc0d7214eca65032b03c252b008f82",
+    "tree": "f5c72e30a39f2b53ef0134086e9fef803ae0dbef",
+    "dependencies": [
+      "android_external_drm_hwcomposer-upstream",
+      "android_external_minigbm-upstream",
+      "android_external_linux-firmware-mainline",
+      "android_external_mesa",
+      "android_hardware_mainline_common"
+    ],
+    "sha256": "4b7e0e08ac2ef3689af843ac46f9842c3c7607c94090fd50973e0d25cfaf541c"
+  },
+  "android_external_mesa": {
+    "path": "external/mesa",
+    "commit": "5a6bb76986d2d111599baf18e1dcd20b5ffd02c4",
+    "tree": "936e2c2712490b05b288a4853355ad809cd094c5",
+    "dependencies": [
+      "android_prebuilts_mesa-build-dep"
+    ],
+    "sha256": "1e6faf5173a4b0b777ce246d545fd9aa5ed5f62476222e026a74593783b1bcf8"
+  },
+  "android_kernel_mainline_configs": {
+    "path": "kernel/mainline/configs",
+    "commit": "1bf0c59fb857f4eadd02346f1dafedc4dbcdfafd",
+    "tree": "e44f8dd5b52540440854cf9e3a87e5533e544a36"
+  },
+  "android_kernel_virt_virtio": {
+    "path": "kernel/virt/virtio",
+    "commit": "4f6bf47200d9cf735e65cad80823295d2141982c",
+    "tree": "0278f8303a002e3b671a165256a70562f807e2d7"
+  },
+  "android_prebuilts_bootmgr": {
+    "path": "prebuilts/bootmgr",
+    "commit": "811ba971e891b1f3e7412dfcaac633af5517892f",
+    "tree": "cc50f7914e8bdf4be77d24b9e63bdff25785d1b4"
+  },
+  "android_external_drm_hwcomposer-upstream": {
+    "path": "external/drm_hwcomposer-upstream",
+    "commit": "8976786556df09c42b4ad41dd93969c6792f324d",
+    "tree": "c99a4c1ee97d7fc5c0226f0b3450e20597774c6e",
+    "dependencies": [
+      "android_external_libdisplay-info-upstream"
+    ],
+    "sha256": "56de0110b4a96681f84a6a3ab8bd456d7019a76a83dfbc4becf1001d851b4edf"
+  },
+  "android_external_minigbm-upstream": {
+    "path": "external/minigbm-upstream",
+    "commit": "51b97430ef97474b386bc958d67e5171a86d0d76",
+    "tree": "80b5cd84fd5243817794d861739ce27b805d5764"
+  },
+  "android_external_linux-firmware-mainline": {
+    "path": "external/linux-firmware-mainline",
+    "commit": "ef88d24dfc10e30826789b82fca417d6f913ee2a",
+    "tree": "86068ecbab594fc1f610f7a5f94378af345f50ad"
+  },
+  "android_hardware_mainline_common": {
+    "path": "hardware/mainline/common",
+    "commit": "6939f596fe349e0531de191eb344c90a03662d26",
+    "tree": "01bc01cc42555a7d0d0acb8723af89855dd50f1e"
+  },
+  "android_prebuilts_mesa-build-dep": {
+    "path": "prebuilts/mesa-build-dep",
+    "commit": "1121f16432d25f08db3844588f12e1e2eaf8f42d",
+    "tree": "aea13324d0287b8ff9204a0d5d38a90d6ee0586b"
+  },
+  "android_external_libdisplay-info-upstream": {
+    "path": "external/libdisplay-info-upstream",
+    "commit": "d24cede4ffdeb8a130d5923a04a315aa02a1de79",
+    "tree": "049f7d936de1ae7d47379cd78515efb2fe4d36ef"
+  }
+}
