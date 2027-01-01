@@ -106,11 +106,15 @@ class LinkProperties {
     // LINK_METHODS
 }
 class ConnectivityManager {
+    static final int BLOCKED_REASON_LOCKDOWN_VPN = 1 << 4;
     static class NetworkCallback {
         public void onAvailable(Network network) {}
         public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {}
         public void onLinkPropertiesChanged(Network network, LinkProperties links) {}
         public void onBlockedStatusChanged(Network network, boolean blocked) {}
+        public void onBlockedStatusChanged(Network network, int reasons) {
+            onBlockedStatusChanged(network, reasons != 0);
+        }
         public void onLost(Network network) {}
     }
     NetworkCallback last;
@@ -215,7 +219,7 @@ public class Fixture {
             t.onLinkPropertiesChanged(first, new LinkProperties(default6));
             result(p.text == R.string.tiro_default_vpn_ipv6);
             t.onLinkPropertiesChanged(first, new LinkProperties(high4, high4, low6, low6));
-            result(p.routes("specific routes", "specific routes"));
+            result(p.routes("specific routes · partial coverage", "specific routes · partial coverage"));
             t.onLinkPropertiesChanged(first, new LinkProperties(high4, low4, low6, high6));
             result(p.routes("both /1 halves", "both /1 halves"));
             t.onLinkPropertiesChanged(first, new LinkProperties(low4, default4, high4,
@@ -225,12 +229,96 @@ public class Fixture {
             t.onLinkPropertiesChanged(first, new LinkProperties(low4, new RouteInfo(v6, 32, 123)));
             result(p.text == R.string.tiro_default_vpn);
             t.onLinkPropertiesChanged(first, partial);
-            result(p.routes("specific routes, throw listed", "specific routes, unreachable listed"));
+            result(p.routes("specific routes, throw listed · partial coverage",
+                    "specific routes, unreachable listed · partial coverage"));
             final String routes = p.detail;
             final String directHint = "\nVPN data is off but Android still selects a VPN. "
-                    + "For direct access, check app exclusions in the VPN client.";
+                    + "Check app exclusions in the VPN client. A VPN requirement can block excluded apps.";
             final String limitedHint = "\nThis app requires a VPN. Internet access may be limited. "
                     + "Check VPN routes or the exit node.";
+            t.updatePolicy(true, false, true, false, true);
+            t.onLinkPropertiesChanged(first, new LinkProperties(default4, default6,
+                    new RouteInfo(v4, 32, RouteInfo.RTN_THROW),
+                    new RouteInfo(v6, 128, RouteInfo.RTN_UNREACHABLE)));
+            result(p.detail.contains("default /0, throw listed · partial coverage")
+                    && p.detail.contains("default /0, unreachable listed · partial coverage")
+                    && p.detail.endsWith(limitedHint));
+            var quarters = new RouteInfo[8];
+            for (int i = 0; i < 4; i++) {
+                for (int k = 0; k < 2; k++) {
+                    byte[] net = new byte[k == 0 ? 4 : 16];
+                    net[0] = (byte) (i << 6);
+                    quarters[i * 2 + k] = new RouteInfo(InetAddress.getByAddress(net),
+                            2, RouteInfo.RTN_UNICAST);
+                }
+            }
+            t.onLinkPropertiesChanged(first, new LinkProperties(quarters));
+            result(p.routes("specific routes · covers all addresses",
+                    "specific routes · covers all addresses"));
+            var hole = new RouteInfo(v4, 1, RouteInfo.RTN_THROW);
+            t.onLinkPropertiesChanged(first, new LinkProperties(default4, hole, quarters[0], quarters[2]));
+            result(p.routes("default /0, throw listed · covers all addresses", "no forwarding route shown"));
+            t.onLinkPropertiesChanged(first, new LinkProperties(default4, hole, low4));
+            result(p.detail.contains("default /0, throw listed · conflicting routes")
+                    && p.detail.endsWith(limitedHint));
+            t.onLinkPropertiesChanged(first, new LinkProperties(default4, low4, hole));
+            result(p.detail.contains("conflicting routes") && p.detail.endsWith(limitedHint));
+            t.onLinkPropertiesChanged(first, new LinkProperties(default4, low4, hole, quarters[0], quarters[2]));
+            result(p.routes("default /0, throw listed · covers all addresses", "no forwarding route shown"));
+            t.onLinkPropertiesChanged(first, new LinkProperties(default4, hole,
+                    new RouteInfo(high4.getDestination().getAddress(), 1, RouteInfo.RTN_THROW)));
+            result(p.detail.contains("default /0, throw listed · no addresses covered")
+                    && p.detail.endsWith(limitedHint));
+            var many = new RouteInfo[512];
+            java.util.Arrays.fill(many, default4);
+            t.onLinkPropertiesChanged(first, new LinkProperties(many));
+            result(p.text == R.string.tiro_default_vpn_ipv4);
+            t.onLinkPropertiesChanged(first, new LinkProperties(java.util.Arrays.copyOf(many, 513)));
+            result(p.text == R.string.tiro_default_vpn);
+            var deep = new RouteInfo[65];
+            java.util.Arrays.fill(deep, new RouteInfo(v6, 128, RouteInfo.RTN_UNICAST));
+            t.onLinkPropertiesChanged(first, new LinkProperties(java.util.Arrays.copyOf(deep, 64)));
+            result(p.detail.endsWith(limitedHint));
+            deep[64] = new RouteInfo(v4, 1, RouteInfo.RTN_UNICAST);
+            t.onLinkPropertiesChanged(first, new LinkProperties(deep));
+            result(p.text == R.string.tiro_default_vpn);
+            t.onLinkPropertiesChanged(first, new LinkProperties(new RouteInfo[PrefixCheck.MAX_ROUTES + 1]));
+            result(p.text == R.string.tiro_default_vpn);
+            t.onLinkPropertiesChanged(first, new LinkProperties(new RouteInfo(v4, 33, RouteInfo.RTN_UNICAST)));
+            result(p.text == R.string.tiro_default_vpn);
+            t.onLinkPropertiesChanged(first, new LinkProperties(default4, null));
+            result(p.text == R.string.tiro_default_vpn);
+            t.onLinkPropertiesChanged(first, both);
+            t.onLinkPropertiesChanged(first, null);
+            result(p.text == R.string.tiro_default_vpn);
+            t.onLinkPropertiesChanged(first, partial);
+            t.onLinkPropertiesChanged(new Network(7), both);
+            result((routes + limitedHint).equals(p.detail));
+            int lockdown = ConnectivityManager.BLOCKED_REASON_LOCKDOWN_VPN;
+            t.onBlockedStatusChanged(first, 1);
+            result(p.text == R.string.tiro_default_blocked);
+            t.onBlockedStatusChanged(first, lockdown);
+            result(p.text == R.string.tiro_coverage_lockdown);
+            t.onBlockedStatusChanged(first, lockdown | 1);
+            t.onBlockedStatusChanged(new Network(8), 0);
+            result(p.text == R.string.tiro_coverage_lockdown);
+            t.onCapabilitiesChanged(first, direct);
+            result(p.text == R.string.tiro_coverage_lockdown);
+            t.onBlockedStatusChanged(first, 0);
+            result(p.text == R.string.tiro_default_non_vpn);
+            t.onBlockedStatusChanged(first, lockdown);
+            t.onLost(first);
+            t.onBlockedStatusChanged(first, lockdown);
+            result(p.text == R.string.tiro_default_unknown);
+            t.onAvailable(first);
+            t.onCapabilitiesChanged(first, vpn);
+            t.onLinkPropertiesChanged(first, partial);
+            result((routes + limitedHint).equals(p.detail));
+            t.onBlockedStatusChanged(first, lockdown);
+            t.onBlockedStatusChanged(first, true);
+            result(p.text == R.string.tiro_default_blocked);
+            t.onBlockedStatusChanged(first, false);
+            result((routes + limitedHint).equals(p.detail));
             for (int mask = 0; mask < 32; mask++) {
                 t.updatePolicy((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0,
                         (mask & 8) != 0, (mask & 16) != 0);
@@ -273,7 +361,8 @@ public class Fixture {
             t.onLinkPropertiesChanged(first, partial);
             result(p.text == R.string.tiro_default_blocked);
             t.onBlockedStatusChanged(first, false);
-            result(p.routes("specific routes, throw listed", "specific routes, unreachable listed"));
+            result(p.routes("specific routes, throw listed · partial coverage",
+                    "specific routes, unreachable listed · partial coverage"));
             t.onBlockedStatusChanged(first, true);
             result(p.text == R.string.tiro_default_blocked);
             t.updatePolicy(true, false, true, false, true);

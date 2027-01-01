@@ -62,6 +62,12 @@ def stage(source, output):
         if (source / name).exists() or (source / name).is_symlink():
             raise FileExistsError(name)
         content[name] = (HERE / name.name).read_text()
+    # Reuse the Route Check implementation without creating a second source file
+    # in the frozen build graph. Both classes have package visibility.
+    checker = (HERE.parent / "route-prefix-check/PrefixCheck.java").read_bytes()
+    if sha256(checker).hexdigest() != "41ff2ecb811c90cda4419e382c55976b73fd9fb1cf885db4bf215b5d6fdb8e7e":
+        raise ValueError("review changed prefix evaluator")
+    content[HELPER] += checker.decode().removeprefix("package org.redmagicworkstation.routecheck;\n")
     for name, anchor, before, after in [
         (XML, '        <com.android.settingslib.RestrictedPreference\n'
               '            android:key="tiro_vpn_settings"', ROW, ""),

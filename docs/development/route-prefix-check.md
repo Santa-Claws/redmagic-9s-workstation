@@ -1,8 +1,8 @@
 # What the advertised VPN prefixes cover
 
-[Route Check v3](route-coverage.md) and the Settings network row inventory route shapes. Four disjoint /2 unicast prefixes can cover every address while a unicast /0 with a more specific throw can leave a hole. The earlier RedMagic measurement recorded only categories, so we cannot reconstruct either family's coverage from it.
+[Route Check v3](route-coverage.md) and the earlier Settings network row inventory route shapes. Four disjoint /2 unicast prefixes can cover every address while a unicast /0 with a more specific throw can leave a hole. The earlier RedMagic measurement recorded only categories, so we cannot reconstruct either family's coverage from it.
 
-The [offline checker](../../scripts/privacy/route-prefix-check/) computes the union of **longest-match unicast regions** separately over all 32-bit and 128-bit values, including reserved addresses. [Route Check v4](../../modules/route-check/) uses the [SDK adapter](../../scripts/privacy/route-prefix-check/Advertised.java) for its own default network. The existing Settings row still uses shape information.
+The [offline checker](../../scripts/privacy/route-prefix-check/) computes the union of **longest-match unicast regions** separately over all 32-bit and 128-bit values, including reserved addresses. [Route Check v4](../../modules/route-check/) uses the [SDK adapter](../../scripts/privacy/route-prefix-check/Advertised.java) for its own default network. The [unsigned Settings candidate](../../scripts/privacy/default-network/) applies the same evaluator to the app UID shown in Settings. Only Route Check v4 has been tested live.
 
 | `result.conservative()` | Meaning for one family |
 | --- | --- |

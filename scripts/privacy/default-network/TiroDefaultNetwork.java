@@ -29,9 +29,12 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
     private int label = R.string.tiro_default_unknown;
     private static final int DEFAULT = 1, LOW = 2, HIGH = 4, SPECIFIC = 8;
     private static final int THROW = 16, UNREACHABLE = 32;
+    private static final int FULL = 64, PARTIAL = 128, CONFLICT = 256;
     private static final int UNKNOWN = -1;
     private int ipv4 = UNKNOWN, ipv6 = UNKNOWN;
-    private boolean blocked;
+    // This callback runs on the main thread. Bound total allocations across both families.
+    private static final int MAX_ROUTE_COUNT = 512, MAX_PREFIX_BITS = 8192;
+    private int blockedLabel;
     private boolean vpnDataOff, vpnRequired;
 
     private TiroDefaultNetwork(ConnectivityManager manager, Preference row) {
@@ -101,7 +104,7 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
     public void onAvailable(Network network) {
         if (row == null) return;
         current = network;
-        blocked = false;
+        blockedLabel = 0;
         label = R.string.tiro_default_unknown;
         ipv4 = ipv6 = UNKNOWN;
         render();
@@ -124,41 +127,86 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
         if (row == null || !network.equals(current) || label == R.string.tiro_default_non_vpn) {
             return;
         }
-        // Keep only aggregate categories. A unicast /0 is the only platform default.
+        // Discard the old snapshot even if a replacement cannot be interpreted.
+        ipv4 = ipv6 = UNKNOWN;
+        try {
+            summarize(links);
+        } catch (RuntimeException | LinkageError unavailable) {
+            ipv4 = ipv6 = UNKNOWN;
+        }
+        render();
+    }
+
+    private void summarize(LinkProperties links) {
+        final var routes = links.getRoutes();
+        if (routes.size() > MAX_ROUTE_COUNT) return;
+        int budget = MAX_PREFIX_BITS;
+        // Both tries are local to this bounded callback. Keep only categories.
+        final PrefixCheck v4 = new PrefixCheck(32), v6 = new PrefixCheck(128);
         int four = links.hasIpv4DefaultRoute() ? DEFAULT : 0;
         int six = links.hasIpv6DefaultRoute() ? DEFAULT : 0;
-        for (RouteInfo route : links.getRoutes()) {
+        for (RouteInfo route : routes) {
             final var dest = route.getDestination();
             final var address = dest.getAddress();
-            final int flag;
+            final byte[] bytes = address.getAddress();
+            final int prefix = dest.getPrefixLength();
+            if (prefix < 0 || prefix > budget) return;
+            budget -= prefix;
+            final int flag, type;
             switch (route.getType()) {
                 case RouteInfo.RTN_THROW:
                     flag = THROW;
+                    type = PrefixCheck.THROW;
                     break;
                 case RouteInfo.RTN_UNREACHABLE:
                     flag = UNREACHABLE;
+                    type = PrefixCheck.UNREACHABLE;
                     break;
                 case RouteInfo.RTN_UNICAST:
-                    if (dest.getPrefixLength() == 0) continue;
-                    // Two routes in the same half never make a complementary pair.
-                    flag = dest.getPrefixLength() == 1
-                            ? (address.getAddress()[0] < 0 ? HIGH : LOW) : SPECIFIC;
+                    type = PrefixCheck.FORWARD;
+                    if (prefix == 0) flag = 0;
+                    else if (prefix == 1) flag = bytes[0] < 0 ? HIGH : LOW;
+                    else flag = SPECIFIC;
                     break;
                 default:
-                    flag = UNKNOWN;
+                    return;
             }
-            if (address instanceof Inet4Address) four |= flag;
-            else if (address instanceof Inet6Address) six |= flag;
+            if (address instanceof Inet4Address) {
+                v4.add(type, bytes, prefix);
+                four |= flag;
+            } else if (address instanceof Inet6Address) {
+                v6.add(type, bytes, prefix);
+                six |= flag;
+            } else return;
         }
-        ipv4 = four;
-        ipv6 = six;
-        render();
+        ipv4 = covered(four, v4.result().conservative());
+        ipv6 = covered(six, v6.result().conservative());
+    }
+
+    private static int covered(int flags, PrefixCheck.Scope scope) {
+        if (scope == PrefixCheck.Scope.ALL) return flags | FULL;
+        if (scope == PrefixCheck.Scope.PARTIAL) return flags | PARTIAL;
+        if (scope == PrefixCheck.Scope.AMBIGUOUS) return flags | CONFLICT;
+        if (scope == PrefixCheck.Scope.NONE) return flags;
+        return UNKNOWN;
     }
 
     @Override
     public void onBlockedStatusChanged(Network network, boolean isBlocked) {
         if (row == null || !network.equals(current)) return;
-        blocked = isBlocked;
+        blockedLabel = isBlocked ? R.string.tiro_default_blocked : 0;
+        render();
+    }
+
+    @Override
+    public void onBlockedStatusChanged(Network network, int reasons) {
+        if (row == null || !network.equals(current)) return;
+        // The module callback overrides the boolean fallback on Android 16.
+        if ((reasons & ConnectivityManager.BLOCKED_REASON_LOCKDOWN_VPN) != 0) {
+            blockedLabel = R.string.tiro_coverage_lockdown;
+        } else {
+            blockedLabel = reasons != 0 ? R.string.tiro_default_blocked : 0;
+        }
         render();
     }
 
@@ -166,7 +214,7 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
     public void onLost(Network network) {
         if (row == null || !network.equals(current)) return;
         current = null;
-        blocked = false;
+        blockedLabel = 0;
         label = R.string.tiro_default_unknown;
         ipv4 = ipv6 = UNKNOWN;
         render();
@@ -178,13 +226,22 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
         else if ((flags & (LOW | HIGH)) == (LOW | HIGH)) kind = R.string.tiro_prefix_split;
         else if ((flags & (LOW | HIGH | SPECIFIC)) != 0) kind = R.string.tiro_prefix_specific;
         else kind = R.string.tiro_prefix_none;
-        final String value = context.getString(kind);
-        switch (flags & (THROW | UNREACHABLE)) {
-            case THROW: return context.getString(R.string.tiro_prefix_throw, value);
-            case UNREACHABLE: return context.getString(R.string.tiro_prefix_unreachable, value);
-            case THROW | UNREACHABLE: return context.getString(R.string.tiro_prefix_both, value);
-            default: return value;
+        String value = context.getString(kind);
+        final int exclusions = flags & (THROW | UNREACHABLE);
+        if (exclusions == THROW) value = context.getString(R.string.tiro_prefix_throw, value);
+        else if (exclusions == UNREACHABLE) {
+            value = context.getString(R.string.tiro_prefix_unreachable, value);
+        } else if (exclusions != 0) value = context.getString(R.string.tiro_prefix_both, value);
+        if ((flags & CONFLICT) != 0) return context.getString(R.string.tiro_coverage_conflict, value);
+        if ((flags & PARTIAL) != 0) return context.getString(R.string.tiro_coverage_partial, value);
+        if ((flags & FULL) != 0) {
+            if (kind == R.string.tiro_prefix_specific || exclusions != 0) {
+                return context.getString(R.string.tiro_coverage_all, value);
+            }
+        } else if (kind != R.string.tiro_prefix_none) {
+            return context.getString(R.string.tiro_coverage_none, value);
         }
+        return value;
     }
 
     // Use the same policy snapshot as the switches. Neither implies actual packet delivery.
@@ -198,22 +255,18 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
         render();
     }
 
-    private static boolean hasWideRoute(int flags) {
-        return (flags & DEFAULT) != 0 || (flags & (LOW | HIGH)) == (LOW | HIGH);
-    }
-
     private void render() {
-        if (blocked || label != R.string.tiro_default_vpn || ipv4 == UNKNOWN || ipv6 == UNKNOWN) {
-            row.setSummary(blocked ? R.string.tiro_default_blocked : label);
+        if (blockedLabel != 0 || label != R.string.tiro_default_vpn || ipv4 == UNKNOWN || ipv6 == UNKNOWN) {
+            row.setSummary(blockedLabel != 0 ? blockedLabel : label);
             return;
         }
-        final boolean limited = vpnRequired && !hasWideRoute(ipv4) && !hasWideRoute(ipv6);
-        if (!vpnDataOff && !limited && ((ipv4 | ipv6) & ~DEFAULT) == 0) {
-            if (ipv4 == DEFAULT) {
-                row.setSummary(ipv6 == DEFAULT ? R.string.tiro_default_vpn_both
+        final boolean limited = vpnRequired && ((ipv4 | ipv6) & FULL) == 0;
+        if (!vpnDataOff && !limited && ((ipv4 | ipv6) & ~(DEFAULT | FULL)) == 0) {
+            if ((ipv4 & DEFAULT) != 0) {
+                row.setSummary((ipv6 & DEFAULT) != 0 ? R.string.tiro_default_vpn_both
                         : R.string.tiro_default_vpn_ipv4);
             } else {
-                row.setSummary(ipv6 == DEFAULT ? R.string.tiro_default_vpn_ipv6
+                row.setSummary((ipv6 & DEFAULT) != 0 ? R.string.tiro_default_vpn_ipv6
                         : R.string.tiro_default_vpn_neither);
             }
         } else {

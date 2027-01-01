@@ -12,14 +12,16 @@ The [optional Settings row](../../scripts/privacy/default-network/) shows **Curr
 
 When Android identifies a VPN, the row reports unicast default routes for IPv4, IPv6, both or neither. It leaves the coverage unknown until Android supplies link properties. **Blocked** takes precedence. A default route can still have destination exceptions, and a VPN without a default route can carry specific destinations. The row reads no packet contents and sends no traffic.
 
-The latest host overlay adds two hints to the same row when Android reports a VPN and its routes are available.
+The host overlay now uses the [same coverage evaluation as Route Check](route-prefix-check.md). A more specific exclusion can leave a gap in a /0. Several forwarding routes can cover a whole family. Conflicting winners are labeled separately. The row can add two policy hints when Android reports a VPN and supplies its routes.
 
 * **VPN data off with Wi-Fi or mobile data allowed.** Android can still select a VPN. If you want Direct, check the VPN client’s app exclusions.
-* **VPN required with no /0 or complementary /1 pair in either IP family.** Internet access may be limited. Check the VPN’s routes and exit node. Specific routes can still reach some or even all destinations.
+* **VPN required with no confirmed full coverage in either family.** Internet access may be limited. Check the VPN’s routes and exit node. A host route to one destination can still work.
 
 Hints use the same saved policy snapshot as the switches, refreshed on resume and switch updates. Reopen the page after external policy changes. Master block, all transports disabled, missing Internet permission and uncertain network reports suppress both hints. A saved policy does not prove enforcement.
 
-The helper passed 181 host checks with simulated callbacks, including all 32 policy combinations on a VPN with specific routes. Live hint verification remains pending. Compare inclusion, exclusion, loss and reconnection with an independent app’s default network report. Confirm the callback is released when the page closes. Viewing the row changes no policy.
+When Android reports a VPN requirement as a cause of blocking the current default, the row suggests checking the VPN connection and app inclusion. Other positive block reports remain generic. An app excluded from a VPN may still be blocked by a VPN requirement. The row never infers a reason from a missing network.
+
+The helper passed 231 host checks with simulated callbacks, including all 32 policy combinations on a VPN with specific routes. The unsigned build passed six APK comparisons. Live hint and block reason verification remains pending. Compare inclusion, exclusion, loss and reconnection with an independent app’s default network report. Confirm the callback is released when the page closes. Viewing the row changes no policy.
 
 On the RedMagic running LineageOS 23.2, [Route Check v2](../../modules/route-check/) reported VPN and unblocked on two foreground visits. The independent active-network samples agreed. Android’s VPN ranges included the test UID, and the UID had a zero policy mask. The reported VPN had **neither an IPv4 nor an IPv6 unicast default route**. This fits split routing. It does not establish where any individual packet went. The callback became inactive at Home. No active probes ran, no settings were changed, and the test app was removed.
 

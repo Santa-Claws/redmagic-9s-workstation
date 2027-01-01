@@ -61,6 +61,39 @@ def check_delta(v):
     hints = prefix | v["HINTS"]
     v["compare_tables"]((prefix, trees), (hints, trees), previous_prefixes=True, hints=True)
     v["compare_tables"]((retained, trees), (hints, trees), previous_retained=True, prefixes=True, hints=True)
+    covered = hints | v["COVERAGE"]
+    v["compare_tables"]((hints, trees), (covered, trees), previous_hints=True, coverage=True)
+    v["compare_tables"]((prefix, trees), (covered, trees), previous_prefixes=True, hints=True, coverage=True)
+    v["compare_tables"](before, (covered, trees), True, retained=True, prefixes=True,
+                        hints=True, coverage=True)
+    for old, new, rows, enabled in [
+        (hints, covered - {min(v["COVERAGE"])}, trees, True),
+        (hints, covered | {"string/unrelated"}, trees, True),
+        (hints, covered, ["changed", *trees[1:]], True),
+        (hints, covered, trees, False),
+        (prefix, covered, trees, True),
+        (covered, covered, trees, True),
+    ]:
+        try:
+            v["compare_tables"]((old, trees), (new, rows), previous_hints=True, coverage=enabled)
+        except ValueError:
+            continue
+        raise ValueError("unexpected coverage delta accepted")
+    refs, classes = archive[0] | v["CHECKER_REFS"], archive[1] | v["CHECKER"]
+    payload = archive[2]
+    v["compare_archives"](archive, (refs, classes, payload), True, coverage=True)
+    for candidate in [
+        (refs - {min(v["CHECKER_REFS"])}, classes, payload),
+        (refs, classes - {min(v["CHECKER"])}, payload),
+        (refs | {b"extra"}, classes, payload),
+        (refs, classes | {b"extra"}, payload),
+        (refs, classes, payload | {"other"}),
+    ]:
+        try:
+            v["compare_archives"](archive, candidate, True, coverage=True)
+        except ValueError:
+            continue
+        raise ValueError("unexpected checker APK accepted")
     for old, new, rows, enabled in [
         (prefix, hints - {min(v["HINTS"])}, trees, True),
         (prefix, hints | {"string/new"}, trees, True),
@@ -120,6 +153,11 @@ def run(tree, tmp):
     check("registerDefaultNetworkCallbackForUid(int uid," in cm.read_text()
           and "if (asUid != Process.INVALID_UID) {\n            enforceSettingsPermission();"
           in cs.read_text(), "UID callback permission")
+    check("public static final int BLOCKED_REASON_LOCKDOWN_VPN = 1 << 4;" in cm.read_text()
+          and "callback.onBlockedStatusChanged(network, message.arg1);" in cm.read_text()
+          and "? reasons | BLOCKED_REASON_LOCKDOWN_VPN" in cs.read_text()
+          and "isUidBlockedByVpn(nri.mAsUid, oldBlockedUidRanges)" in cs.read_text(),
+          "target UID lockdown callback")
     manifest = (tree / "packages/apps/Settings/AndroidManifest.xml").read_text()
     for perm in ("ACCESS_NETWORK_STATE", "NETWORK_SETTINGS"):
         check(f'android:name="android.permission.{perm}"' in manifest, "manifest " + perm)
@@ -172,9 +210,9 @@ def run(tree, tmp):
     names = sorted(n.attrib["name"] for n in ET.parse(out / own["STRINGS"]).iter("string") if n.text)
     verifier = runpy.run_path(str(HERE / "verify_apk.py"))
     check_delta(verifier)
-    check(len(set(names)) == len(names) == 20 and
+    check(len(set(names)) == len(names) == 25 and
           {"string/" + key for key in names} == verifier["STRINGS"] | verifier["PREFIXES"]
-          | verifier["HINTS"], "string table")
+          | verifier["HINTS"] | verifier["COVERAGE"], "string table")
     r = tmp / "R.java"
     r.write_text("package com.android.settings; public class R { public static class string {"
                  + "".join(f"public static final int {n}={i};" for i, n in enumerate(names, 1)) + "}}")
