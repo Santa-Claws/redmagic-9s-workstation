@@ -18,6 +18,7 @@ ROUTES = {"string/tiro_default_vpn_" + k for k in ("ipv4", "ipv6", "both", "neit
 STRINGS = BASE | ROUTES
 PREFIXES = {"string/tiro_prefix_" + k for k in
             ("default", "split", "specific", "none", "throw", "unreachable", "both", "summary")}
+HINTS = {"string/tiro_hint_direct", "string/tiro_hint_limited"}
 RETAINED = {"string/tiro_net_blocked_" + k for k in (
     "wifi_mobile", "wifi_vpn", "mobile_vpn", "wifi", "mobile", "require_vpn", "transports_off"
 )}
@@ -34,17 +35,29 @@ ROW = (
 
 
 def compare_tables(old, new, previous_default=False, *, retained=False, previous_routes=False,
-                   prefixes=False, previous_retained=False):
+                   prefixes=False, previous_retained=False, hints=False, previous_prefixes=False):
     before, trees = old
     after, (manifest, app, usage, nubia) = new
     names = [item.attrib["name"] for item in ET.parse(HERE / "tiro_default_network.xml").getroot()]
-    check(len(names) == len(STRINGS | PREFIXES) and {"string/" + key for key in names} == STRINGS | PREFIXES
+    expected = STRINGS | PREFIXES | HINTS
+    check(len(names) == len(expected) and {"string/" + key for key in names} == expected
           and STRINGS <= after, "default network names")
     check(usage.count(ROW) == 1, "unexpected default network preference attributes")
     keys = re.findall(re.escape(KEY) + r'"([^"]+)"', usage)
     check(keys.count("tiro_default_network") == keys.count("tiro_vpn_settings") == 1
           and keys.index("tiro_vpn_settings") == keys.index("tiro_default_network") + 1,
           "unexpected default network row order")
+    check(before.isdisjoint(HINTS), "unexpected policy hint baseline")
+    if hints:
+        check(HINTS <= after and (prefixes or previous_prefixes), "missing hints or prefixes")
+        after = after - HINTS
+    else:
+        check(after.isdisjoint(HINTS), "use --hints for routing hints")
+    if previous_prefixes:
+        check(hints and not (previous_default or previous_routes or previous_retained or retained or prefixes)
+              and STRINGS | RETAINED | PREFIXES <= before and before == after and trees == new[1],
+              "expected only two policy hints and unchanged layouts")
+        return
     check(before.isdisjoint(PREFIXES), "unexpected prefix baseline")
     if prefixes:
         check(PREFIXES <= after, "missing prefix names")
@@ -99,7 +112,13 @@ def main():
     parser.add_argument("--prefixes", action="store_true", help="candidate adds VPN prefix categories")
     parser.add_argument("--previous-retained", action="store_true",
                         help="baseline already contains retained policy and route summaries")
+    parser.add_argument("--hints", action="store_true", help="candidate adds two policy hints")
+    parser.add_argument("--previous-prefixes", action="store_true",
+                        help="baseline includes saved policy and VPN prefix summaries")
     args = parser.parse_args()
+    if args.previous_prefixes and (not args.hints or args.prefixes or args.retained
+                                   or args.previous_retained or args.previous_routes or args.previous_default):
+        parser.error("--previous-prefixes requires --hints alone")
     if args.previous_retained and (not args.prefixes or args.previous_default
                                    or args.previous_routes or args.retained):
         parser.error("--previous-retained requires --prefixes alone")
@@ -109,13 +128,17 @@ def main():
     for apk in files:
         subprocess.run([args.tools / "zipalign", "-c", "-p", "4", apk], check=True, timeout=60)
         print("APK SHA-256", sha256(apk.read_bytes()).hexdigest(), flush=True)
-    existing = args.previous_default or args.previous_routes or args.previous_retained
+    existing = (args.previous_default or args.previous_routes or args.previous_retained
+                or args.previous_prefixes)
     compare_archives(*(OWNER["archive"](apk) for apk in files), previous_default=existing)
     compare_tables(*(OWNER["dump"](args.tools / "aapt2", apk) for apk in files),
                    previous_default=args.previous_default, retained=args.retained,
                    previous_routes=args.previous_routes, prefixes=args.prefixes,
-                   previous_retained=args.previous_retained)
-    names = (0 if args.previous_routes or args.previous_retained else 4 if args.previous_default else 28) + (7 if args.retained else 0)
+                   previous_retained=args.previous_retained, hints=args.hints,
+                   previous_prefixes=args.previous_prefixes)
+    names = 4 if args.previous_default else 0 if existing else 28
+    names += len(RETAINED) if args.retained else 0
+    names += len(HINTS) if args.hints else 0
     names += len(PREFIXES) if args.prefixes else 0
     rows = "unchanged rows" if existing else "5 rows"
     delta = f"{names} string names, {rows}"

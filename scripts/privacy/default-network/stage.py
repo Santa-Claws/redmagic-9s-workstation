@@ -32,6 +32,11 @@ START = """
             mTiroDefaultNetwork = TiroDefaultNetwork.start(mContext,
                     findPreference("tiro_default_network"), mAppItem.key, mPackageName);
         }"""
+UPDATE = """
+            if (mTiroDefaultNetwork != null) {
+                mTiroDefaultNetwork.updatePolicy(hasInternetPermission, restrictAll,
+                        restrictCellular, restrictVpn, restrictWifi);
+            }"""
 STOP = """        if (mTiroDefaultNetwork != null) {
             mTiroDefaultNetwork.stop();
             mTiroDefaultNetwork = null;
@@ -61,8 +66,9 @@ def stage(source, output):
         (XML, '        <com.android.settingslib.RestrictedPreference\n'
               '            android:key="tiro_vpn_settings"', ROW, ""),
         (USAGE, "    private AppItem mAppItem;", FIELD, ""),
-        (USAGE, "            mDataSaverBackend.addListener(this);\n        }\n        updatePrefs();",
+        (USAGE, "            mDataSaverBackend.addListener(this);\n        }",
          "", START),
+        (USAGE, "            mRestrictAll.setChecked(!restrictAll);", "", UPDATE),
         (USAGE, "        super.onPause();", STOP, ""),
     ]:
         if content[name].count(anchor) != 1:

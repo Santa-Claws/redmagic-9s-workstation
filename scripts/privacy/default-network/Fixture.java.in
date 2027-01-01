@@ -226,6 +226,40 @@ public class Fixture {
             result(p.text == R.string.tiro_default_vpn);
             t.onLinkPropertiesChanged(first, partial);
             result(p.routes("specific routes, throw listed", "specific routes, unreachable listed"));
+            final String routes = p.detail;
+            final String directHint = "\nVPN data is off but Android still selects a VPN. "
+                    + "For direct access, check app exclusions in the VPN client.";
+            final String limitedHint = "\nThis app requires a VPN. Internet access may be limited. "
+                    + "Check VPN routes or the exit node.";
+            for (int mask = 0; mask < 32; mask++) {
+                t.updatePolicy((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0,
+                        (mask & 8) != 0, (mask & 16) != 0);
+                final String hint = switch (mask) {
+                    case 9, 13, 25 -> directHint;
+                    case 21 -> limitedHint;
+                    default -> "";
+                };
+                result((routes + hint).equals(p.detail));
+            }
+            t.updatePolicy(true, false, true, false, true);
+            t.onLinkPropertiesChanged(first, new LinkProperties(low6, low6));
+            result(p.detail.endsWith(limitedHint));
+            t.onLinkPropertiesChanged(first, new LinkProperties(low6, high6));
+            result(p.routes("no forwarding route shown", "both /1 halves"));
+            t.onLinkPropertiesChanged(first, new LinkProperties(low4, high4));
+            result(p.routes("both /1 halves", "no forwarding route shown"));
+            t.onLinkPropertiesChanged(first, new LinkProperties());
+            result(p.detail.endsWith(limitedHint));
+            t.onLinkPropertiesChanged(first, both);
+            result(p.text == R.string.tiro_default_vpn_both);
+            t.updatePolicy(true, false, false, true, false);
+            result(p.detail.endsWith(directHint));
+            t.onBlockedStatusChanged(first, true);
+            t.updatePolicy(true, false, true, false, true);
+            t.onLinkPropertiesChanged(first, partial);
+            result(p.text == R.string.tiro_default_blocked);
+            t.onBlockedStatusChanged(first, false);
+            result((routes + limitedHint).equals(p.detail));
             t.onLinkPropertiesChanged(first, new LinkProperties(default6, default6,
                     new RouteInfo(v4, 0, RouteInfo.RTN_UNREACHABLE)));
             result(p.routes("no forwarding route shown, unreachable listed", "default /0"));
@@ -234,6 +268,7 @@ public class Fixture {
             result(p.routes("default /0", "no forwarding route shown, throw listed"));
             t.onLinkPropertiesChanged(new Network(1), both);
             result(p.text == R.string.tiro_default_vpn_both);
+            t.updatePolicy(true, false, false, false, false);
             t.onBlockedStatusChanged(first, true);
             t.onLinkPropertiesChanged(first, partial);
             result(p.text == R.string.tiro_default_blocked);
@@ -241,6 +276,7 @@ public class Fixture {
             result(p.routes("specific routes, throw listed", "specific routes, unreachable listed"));
             t.onBlockedStatusChanged(first, true);
             result(p.text == R.string.tiro_default_blocked);
+            t.updatePolicy(true, false, true, false, true);
             t.onCapabilitiesChanged(first, direct);
             result(p.text == R.string.tiro_default_blocked);
             t.onBlockedStatusChanged(first, false);
@@ -272,10 +308,12 @@ public class Fixture {
             t.onLost(first);
             result(p.text == R.string.tiro_default_non_vpn);
             t.onLost(next);
+            t.updatePolicy(true, false, false, true, false);
             t.onLinkPropertiesChanged(next, both);
             t.onCapabilitiesChanged(next, vpn);
             result(p.text == R.string.tiro_default_unknown);
             t.onAvailable(next);
+            t.updatePolicy(true, false, false, false, false);
             t.onLinkPropertiesChanged(next, both);
             result(p.text == R.string.tiro_default_unknown);
             t.onCapabilitiesChanged(next, vpn);
@@ -291,7 +329,8 @@ public class Fixture {
             t.onBlockedStatusChanged(first, true);
             t.onLinkPropertiesChanged(first, both);
             t.onLost(first);
-            result(!p.visible && p.text == null);
+            t.updatePolicy(true, false, true, false, true);
+            result(!p.visible && p.text == null && p.detail == null);
         }
         System.out.println(cases + " default network eligibility, route, handoff and cleanup cases passed");
     }

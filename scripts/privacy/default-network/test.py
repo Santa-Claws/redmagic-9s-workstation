@@ -58,6 +58,22 @@ def check_delta(v):
     v["compare_tables"]((retained, trees), (prefix, trees), previous_retained=True, prefixes=True)
     v["compare_tables"]((names, trees), (prefix, trees), previous_routes=True, retained=True, prefixes=True)
     v["compare_tables"](before, (prefix, trees), True, retained=True, prefixes=True)
+    hints = prefix | v["HINTS"]
+    v["compare_tables"]((prefix, trees), (hints, trees), previous_prefixes=True, hints=True)
+    v["compare_tables"]((retained, trees), (hints, trees), previous_retained=True, prefixes=True, hints=True)
+    for old, new, rows, enabled in [
+        (prefix, hints - {min(v["HINTS"])}, trees, True),
+        (prefix, hints | {"string/new"}, trees, True),
+        (prefix, hints, ["changed", *trees[1:]], True),
+        (prefix, hints, trees, False),
+        (retained, retained | v["HINTS"], trees, True),
+        (hints, hints, trees, True),
+    ]:
+        try:
+            v["compare_tables"]((old, trees), (new, rows), previous_prefixes=True, hints=enabled)
+        except ValueError:
+            continue
+        raise ValueError("unexpected hints delta accepted")
     for old, new, rows, options in [
         (names, prefix, trees, {}),
         (retained, prefix - {min(v["PREFIXES"])}, trees, {}),
@@ -130,9 +146,11 @@ def run(tree, tmp):
               == row.get(s+"isPreferenceVisible") == row.get(s+"searchable") == "false", "unsafe row")
         code = (out / usage).read_text()
         check(code.index("public void onResume()") < code.index(own["START"])
+              < code.index("        updatePrefs();", code.index("public void onResume()"))
               < code.index("public void onPause()") < code.index(own["STOP"])
               < code.index("super.onPause();"), "lifecycle")
-        for name in ("START", "STOP", "FIELD"):
+        check("mRestrictAll.setChecked(!restrictAll);" + own["UPDATE"] in code, "policy refresh")
+        for name in ("START", "STOP", "FIELD", "UPDATE"):
             check(code.count(own[name]) == 1, name)
             code = code.replace(own[name], "")
         check(code == (source / usage).read_text(), "unrelated changes")
@@ -154,8 +172,9 @@ def run(tree, tmp):
     names = sorted(n.attrib["name"] for n in ET.parse(out / own["STRINGS"]).iter("string") if n.text)
     verifier = runpy.run_path(str(HERE / "verify_apk.py"))
     check_delta(verifier)
-    check(len(set(names)) == len(names) == 18 and
-          {"string/" + key for key in names} == verifier["STRINGS"] | verifier["PREFIXES"], "string table")
+    check(len(set(names)) == len(names) == 20 and
+          {"string/" + key for key in names} == verifier["STRINGS"] | verifier["PREFIXES"]
+          | verifier["HINTS"], "string table")
     r = tmp / "R.java"
     r.write_text("package com.android.settings; public class R { public static class string {"
                  + "".join(f"public static final int {n}={i};" for i, n in enumerate(names, 1)) + "}}")

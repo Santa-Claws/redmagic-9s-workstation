@@ -18,4 +18,6 @@
     <string name="tiro_prefix_throw">%1$s, throw listed</string>
     <string name="tiro_prefix_unreachable">%1$s, unreachable listed</string>
     <string name="tiro_prefix_both">%1$s, throw and unreachable listed</string>
+    <string name="tiro_hint_direct">%1$s\nVPN data is off but Android still selects a VPN. For direct access, check app exclusions in the VPN client.</string>
+    <string name="tiro_hint_limited">%1$s\nThis app requires a VPN. Internet access may be limited. Check VPN routes or the exit node.</string>
 </resources>

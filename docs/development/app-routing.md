@@ -12,9 +12,14 @@ The [optional Settings row](../../scripts/privacy/default-network/) shows **Curr
 
 When Android identifies a VPN, the row reports unicast default routes for IPv4, IPv6, both or neither. It leaves the coverage unknown until Android supplies link properties. **Blocked** takes precedence. A default route can still have destination exceptions, and a VPN without a default route can carry specific destinations. The row reads no packet contents and sends no traffic.
 
-On the host, all 89 callback and eligibility checks passed. The rebuilt unsigned Settings APK passed comparisons against both the original routing build and the earlier default network build, adding four string names to the latter. The new row still needs an on-device test. The following result is from a separate app.
+The latest host overlay adds two hints to the same row when Android reports a VPN and its routes are available.
 
-The combined build passed host checks. The live row still needs testing. Compare it to an independent synthetic app’s own default network report on inclusion, exclusion, loss and reconnection. Confirm the callback is released when the page closes. No VPN settings are changed by viewing the row.
+* **VPN data off with Wi-Fi or mobile data allowed.** Android can still select a VPN. If you want Direct, check the VPN client’s app exclusions.
+* **VPN required with no /0 or complementary /1 pair in either IP family.** Internet access may be limited. Check the VPN’s routes and exit node. Specific routes can still reach some or even all destinations.
+
+Hints use the same saved policy snapshot as the switches, refreshed on resume and switch updates. Reopen the page after external policy changes. Master block, all transports disabled, missing Internet permission and uncertain network reports suppress both hints. A saved policy does not prove enforcement.
+
+The helper passed 181 host checks with simulated callbacks, including all 32 policy combinations on a VPN with specific routes. Live hint verification remains pending. Compare inclusion, exclusion, loss and reconnection with an independent app’s default network report. Confirm the callback is released when the page closes. Viewing the row changes no policy.
 
 On the RedMagic running LineageOS 23.2, [Route Check v2](../../modules/route-check/) reported VPN and unblocked on two foreground visits. The independent active-network samples agreed. Android’s VPN ranges included the test UID, and the UID had a zero policy mask. The reported VPN had **neither an IPv4 nor an IPv6 unicast default route**. This fits split routing. It does not establish where any individual packet went. The callback became inactive at Home. No active probes ran, no settings were changed, and the test app was removed.
 
@@ -29,7 +34,7 @@ In App info → Wi-Fi & mobile data, inspect network access, cellular, Wi-Fi, VP
 | VPN, kill switch | Include app and select full internet routing | Network and VPN on, Wi-Fi and cellular off for this app | Lineage requests UID lockdown. Verify all failure cases before using |
 | Blocked | Either | Master network access off | Intended to deny network access for the UID. Check local, VPN, Ethernet and delegated requests separately |
 
-Keep previous settings for restoration. When applying strict rules, close the target and block it first, configure the client, then verify the resulting switch combination before use. Treat unknown or mixed states as Custom. Toggling the VPN permission alone cannot select a direct route. Avoid changing device-wide lockdown to implement a single-app preference. Existing global lockdown can prevent excluded apps reaching the internet.
+Keep previous settings for restoration. The master block disables the transport switches in [AppDataUsage](https://github.com/LineageOS/android_packages_apps_Settings/blob/252409ee930c9f002fe63f7abc339cb61897e63a/src/com/android/settings/datausage/AppDataUsage.java#L336-L358). Enabling access before editing individual switches can expose direct traffic. If even a brief direct connection is unacceptable, leave access blocked. Test the intended VPN configuration with a disposable app first. Treat unknown or mixed states as Custom. Toggling the VPN permission alone cannot select a direct route. Avoid changing device-wide lockdown to implement a single-app preference. Existing global lockdown can prevent excluded apps reaching the internet.
 
 ### Why try the built-in kill switch first
 
@@ -93,4 +98,4 @@ LineageOS 23.2 Owner on Wi-Fi, Tailscale 1.106.7, [app exclusions](https://tails
 
 For Direct, leave Lineage access enabled and use the client exclusion. Disabling VPN data alone blocked even loopback here. For tailnet-only connectivity, the VPN-required combination worked for this laptop address while public IPv4 failed. For an internet-facing app such as Instagram, first verify a trusted exit node and consider its effect on every included app. Seeing VPN as the default cannot establish internet egress through a peer.
 
-This trial covers fresh sockets only. A separate [established TCP test](app-routing-session.md) is ready for a controlled trial. It leaves open connected-session leaks during VPN loss, DNS path, IPv6, physical LAN, cellular and other UIDs. Tiro Arch Terminal's [launcher](../../modules/arch-terminal/launcher.go) creates a private network namespace. Its Android-side downloads and [Tiro Desktop](../../modules/desktop-host/README.md) need separate tests.
+This trial covers fresh sockets only. A separate [established TCP test](app-routing-session.md) is ready for a controlled trial. It leaves open connected-session leaks during VPN loss, DNS path, IPv6, physical LAN, cellular and other UIDs. Tiro Arch Terminal's [launcher](../../modules/arch-terminal/launcher.go) creates a private network namespace. Its Android-side downloads need a separate test. For [Linux routing](arch-network.md), expect both Tiro Desktop PRoot profiles to share the desktop UID and Termux guests to use the Termux UID. Each launcher needs its own checks. The native Arch shell stays offline.

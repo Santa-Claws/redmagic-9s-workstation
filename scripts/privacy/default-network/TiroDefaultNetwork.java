@@ -32,6 +32,7 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
     private static final int UNKNOWN = -1;
     private int ipv4 = UNKNOWN, ipv6 = UNKNOWN;
     private boolean blocked;
+    private boolean vpnDataOff, vpnRequired;
 
     private TiroDefaultNetwork(ConnectivityManager manager, Preference row) {
         this.manager = manager;
@@ -186,10 +187,28 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
         }
     }
 
+    // Use the same policy snapshot as the switches. Neither implies actual packet delivery.
+    void updatePolicy(boolean hasInternet, boolean restrictAll, boolean restrictCellular,
+            boolean restrictVpn, boolean restrictWifi) {
+        if (row == null) return;
+        final boolean enabled = hasInternet && !restrictAll;
+        final boolean bothRestricted = restrictCellular && restrictWifi;
+        vpnDataOff = enabled && restrictVpn && !bothRestricted;
+        vpnRequired = enabled && !restrictVpn && bothRestricted;
+        render();
+    }
+
+    private static boolean hasWideRoute(int flags) {
+        return (flags & DEFAULT) != 0 || (flags & (LOW | HIGH)) == (LOW | HIGH);
+    }
+
     private void render() {
         if (blocked || label != R.string.tiro_default_vpn || ipv4 == UNKNOWN || ipv6 == UNKNOWN) {
             row.setSummary(blocked ? R.string.tiro_default_blocked : label);
-        } else if (((ipv4 | ipv6) & ~DEFAULT) == 0) {
+            return;
+        }
+        final boolean limited = vpnRequired && !hasWideRoute(ipv4) && !hasWideRoute(ipv6);
+        if (!vpnDataOff && !limited && ((ipv4 | ipv6) & ~DEFAULT) == 0) {
             if (ipv4 == DEFAULT) {
                 row.setSummary(ipv6 == DEFAULT ? R.string.tiro_default_vpn_both
                         : R.string.tiro_default_vpn_ipv4);
@@ -199,8 +218,11 @@ final class TiroDefaultNetwork extends ConnectivityManager.NetworkCallback {
             }
         } else {
             final Context context = row.getContext();
-            row.setSummary(context.getString(R.string.tiro_prefix_summary,
-                    family(context, ipv4), family(context, ipv6)));
+            final String routes = context.getString(R.string.tiro_prefix_summary,
+                    family(context, ipv4), family(context, ipv6));
+            if (vpnDataOff) row.setSummary(context.getString(R.string.tiro_hint_direct, routes));
+            else if (limited) row.setSummary(context.getString(R.string.tiro_hint_limited, routes));
+            else row.setSummary(routes);
         }
     }
 }
