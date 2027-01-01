@@ -35,4 +35,6 @@ The 169-file layer includes tests and sources in other Android modules. The main
 
 The [compiled compatibility audit](play-sdk-joint-hidden.md) preserved all 322 previously assigned transactions in three modified interfaces. The nine additions follow the stock transactions. All 939 scoped hidden API annotation records matched. The check also disassembles entry points to confirm disabled behavior. The [installed configuration reader](play-sdk-delivery.md) remains a separate experiment.
 
+A [separate compilation of six other shipped sources](play-sdk-joint-extra.md) matched the non-private descriptors of 122 classes and six static initializers. Two Java test call sites compiled and four Kotlin exclusions resolved. Android did not run the platform test suites.
+
 These checks leave the shipped framework unchanged. They do not establish that every Android service, provider, existing parcel format or app behaves as before. The layer still touches package management, telephony and media. In particular, a location allowlist change performs work outside the disabled hook. Remove unrelated changes, verify final DEX and boot behavior, and review the installation and update path before considering activation.
