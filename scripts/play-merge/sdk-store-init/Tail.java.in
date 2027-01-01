@@ -1,0 +1,87 @@
+    record Info(String processName, ApplicationInfo applicationInfo, String name, int flags) {}
+    boolean isSystemUserOnly(int flags) {
+        if (flags != ServiceInfo.FLAG_SINGLE_USER) throw new AssertionError();
+        return false;
+    }
+    boolean isValidSingletonCall(int a, int b) { throw new AssertionError(); }
+    Boolean lookup(int userId, Info sInfo) {
+        Check mAm = this;
+        String service = "", TAG_SERVICE = "";
+        int callingUid = 12345;
+        @SERVICE@
+                throw new AssertionError();
+            }
+        }
+        return true;
+    }
+
+    @interface SdkIntFull {}
+    static class Build {
+        static class VERSION { static int SDK_INT_FULL; }
+        static class VERSION_CODES_FULL {
+            static final int SDK_INT_MULTIPLIER = 100000, BAKLAVA = 3600000;
+        }
+        @PARSE@
+    }
+    record Context(int feature, int override) {
+        int getContentResolver() { return override; }
+    }
+    static boolean isAuto(Context c) { return c.feature == 1; }
+    static boolean isTV(Context c) { return c.feature == 2; }
+    static boolean isWatch(Context c) { return c.feature == 3; }
+    static class Log { static void d(String tag, String msg) {} }
+    static final String LOG_TAG = "";
+    static class Settings {
+        static class System {
+            static int getInt(int value, String key, int fallback) {
+                if (!key.equals("use_pia_v2") || fallback != 0) throw new AssertionError();
+                return value;
+            }
+        }
+    }
+    static class Flags { static boolean usePiaV2() { return true; } }
+    @VERSION@
+    @DEBUG@
+
+    void replay(String[] args) {
+        ApplicationInfo info = new ApplicationInfo();
+        for (int i = 1; i < args.length; i += 3) {
+            String name = args[i+1], process = args[i+2];
+            if (args[i].equals("service")) {
+                Info svc = new Info(process, info, name, ServiceInfo.FLAG_SINGLE_USER);
+                int before = ActivityManager.checks;
+                if (!lookup(0, svc) || ActivityManager.checks != before) throw new AssertionError();
+                try {
+                    lookup(10, svc);
+                    throw new AssertionError();
+                } catch (SecurityException expected) {
+                    if (ActivityManager.checks != before + 1) throw new AssertionError();
+                }
+                continue;
+            }
+            for (boolean unlocked : new boolean[] {false, true}) {
+                mInjector = new UserManagerInternal(unlocked);
+                long flags = updateFlags(PackageManager.GET_SHARED_LIBRARY_FILES
+                        | PackageManager.GET_URI_PERMISSION_PATTERNS | PackageManager.MATCH_DIRECT_BOOT_AUTO, 0);
+                boolean selected = isMatch(new PackageUserState(true), false, true, true, false, name, flags);
+                if (selected != unlocked || (selected && isSingleton(process, info, name, 0)))
+                    throw new AssertionError();
+            }
+        }
+    }
+
+    public static void main(String[] args) {
+        new Check().replay(args);
+        new Preview().replay(args);
+        for (String sdk : new String[] {"36.0", args[0]}) {
+            Build.VERSION.SDK_INT_FULL = Build.parseFullVersion(sdk);
+            for (int feature = 0; feature < 4; feature++) {
+                for (int override = 0; override < 2; override++) {
+                    if (isVersionTwoEnabled(new Context(feature, override))
+                            != (feature == 0 && sdk.equals("36.1"))) throw new AssertionError();
+                }
+            }
+        }
+        System.out.println("PASS stock + preview singleton checks, 16 installer selectors, tiro phone V2");
+    }
+}
