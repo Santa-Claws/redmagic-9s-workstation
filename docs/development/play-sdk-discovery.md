@@ -2,6 +2,8 @@
 
 **Host check only.** [OrdinaryDiscovery](../../scripts/play-merge/sdk-discovery/OrdinaryDiscovery.java) explores how an ordinary cooperating Owner app could find the companion. Its only entry compiles to constant false. No companion signer is enrolled. No manifest, package visibility, Android code or installed app changes.
 
+A [separate compiled pair](play-sdk-client-pair.md) now versions the reduced protocol. The original discovery experiment here retains the unversioned contract as a negative control.
+
 ## What Lineage allows
 
 On the frozen tree, `frameworks/base/services/core/java/com/android/server/pm/AppsFilterImpl.java` around lines 609–620 handles the companion's `forceQueryable` flag. An ordinary independently signed package gets no blanket visibility from this attribute. System packages, microG signing, system signing and explicit overrides are separate cases. The companion's own `QUERY_ALL_PACKAGES` works in the other direction.
