@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.server.pm.parsing;
+
+import android.annotation.NonNull;
+import android.annotation.UserIdInt;
+import android.content.ComponentName;
+import android.content.pm.*;
+import android.util.Log;
+import com.android.internal.pm.pkg.component.ParsedProvider;
+import com.android.server.pm.pkg.*;
+import static android.content.pm.PackageManager.TYPE_PROVIDER;
+import static android.content.pm.PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
+
+/** Host boundaries around the pinned ComputerEngine methods. */
+public final class Lookup {
+    private static final boolean DEBUG_PACKAGE_INFO = false;
+    private static final String TAG = "review";
+    private final PackageStateInternal state;
+    private final Lookup Binder = this, mComponentResolver = this, mUserManager = this, mInjector = this;
+    public boolean missing, filtered, locked, denied, noUser, noState, stock;
+    public int calls;
+    public PackageStateInternal index;
+    public java.util.function.Consumer<ProviderInfo> after = p -> {};
+
+    public Lookup(PackageStateInternal state) { this.state = index = state; }
+    private int getCallingUid() { return state.getAppId(); }
+    private Lookup getUserManagerInternal() { return this; }
+    private boolean isUserUnlockingOrUnlocked(int id) { return !locked; }
+    private boolean exists(int id) { return id == 0 && !noUser; }
+    private void enforceCrossUserPermission(int uid, int id, boolean full, boolean shell, String message) {
+        if (denied || uid != state.getAppId() || id != 0) throw new SecurityException();
+    }
+    private boolean shouldFilterApplication(PackageStateInternal ps, int uid, ComponentName c,
+            int type, int id) {
+        if (ps != state || uid != state.getAppId() || type != TYPE_PROVIDER || id != 0)
+            throw new AssertionError();
+        return filtered;
+    }
+    private PackageStateInternal getPackageStateInternal(String name) {
+        return !noState && state.getPackageName().equals(name) ? state : null;
+    }
+    private ParsedProvider getProvider(ComponentName c) {
+        if (!missing) for (var p : index.getPkg().getProviders())
+            if (p.getComponentName().equals(c)) return p;
+        return null;
+    }
+
+    public ProviderInfo invoke(Object[] args) {
+        calls++;
+        var c = (ComponentName) args[0];
+        if (!args[1].equals(0L) || !args[2].equals(0)) throw new AssertionError();
+        var p = stock ? original(c, 0, 0) : getProviderInfo(c, 0, 0);
+        if (p != null) after.accept(p);
+        return p;
+    }
+
+@METHODS@
+}

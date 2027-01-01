@@ -73,13 +73,14 @@ def inventory(path):
             for p in folder.rglob("*.class")}
 
 
-def compare(before, after, enabled, disassemble):
+def compare(before, after, enabled, disassemble, additions=frozenset()):
     baseline, candidate = inventory(before), inventory(after)
     check(len(baseline) == 7200 and not baseline.keys() - candidate.keys(), "baseline class set")
     extra = candidate.keys() - baseline.keys()
     changed = {k for k in baseline if candidate[k] != baseline[k]}
-    check(extra == EXTRA and changed == {EXT, LOOKUP},
-          f"unexpected class changes {sorted(extra ^ EXTRA)} {sorted(changed ^ {EXT, LOOKUP})}")
+    expected = EXTRA | additions
+    check(extra == expected and changed == {EXT, LOOKUP},
+          f"unexpected class changes {sorted(extra ^ expected)} {sorted(changed ^ {EXT, LOOKUP})}")
     for name, call, prefix in (
         (EXT, "OwnerReceipt.append:", "Bundle.putIntArray:"),
         (LOOKUP, "OwnerRouter.project:", "assignFieldsComponentInfoParsedMainComponent:"),
@@ -103,10 +104,18 @@ def compare(before, after, enabled, disassemble):
 
 
 class Extension(receipt["Startup"]):
+    additions = frozenset()
+
+    def prepare(self, work, tree, frozen):
+        return render(work, tree, frozen)
+
+    def inspect(self, dst, disassemble):
+        pass
+
     def validate(self, work, frozen, out, tree, env, javac, javap, off, active):
         super().validate(work, frozen, out, tree, env, javac, javap, off, active)
         baseline = work / "server"
-        toggle = render(work, tree, frozen)
+        toggle = self.prepare(work, tree, frozen)
         _, cp, system, *other = g["inputs"](frozen, out)
         cp[3:5] = [baseline / "framework.jar", baseline / "framework-repack.jar"]
 
@@ -122,7 +131,8 @@ class Extension(receipt["Startup"]):
             dst.mkdir()
             g["compile_module"](frozen, out, tree, dst, env, javac.with_name("java"), cp,
                                 system, *other, True)
-            compare(baseline, dst, enabled, disassemble)
+            compare(baseline, dst, enabled, disassemble, self.additions)
+            self.inspect(dst, disassemble)
 
 
 if __name__ == "__main__":

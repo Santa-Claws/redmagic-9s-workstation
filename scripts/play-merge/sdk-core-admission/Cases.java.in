@@ -1,0 +1,106 @@
+
+    private static void receipt(ServerView view, Lookup lookup, boolean trial, boolean expected, int calls) {
+        var f = view.f;
+        var args = new android.os.Bundle();
+        args.putString("other", "preserve");
+        int before = lookup.calls;
+        Host.append(args, view, f.uid, f.name, f.bound, lookup, trial);
+        assertEquals(calls, lookup.calls - before);
+        assertEquals("preserve", args.getString("other"));
+        assertEquals(expected ? 2 : 1, args.size());
+        var entry = args.getBundle("tiro.review.launch.1");
+        if (!expected) {
+            assertNull(entry);
+            return;
+        }
+        assertEquals(5, entry.size());
+        assertEquals(f.uid, entry.getInt("uid"));
+        assertEquals(f.name, entry.getString("name"));
+        assertEquals(f.bound.longVersionCode, entry.getLong("version"));
+        assertEquals(f.bound.sourceDir, entry.getString("base"));
+        assertEquals(view.f.state.getLastUpdateTime(), entry.getLong("updated"));
+    }
+
+    @Test public void joinedAdmission() throws Exception {
+        var v = scanned();
+        var l = new Lookup(v.f.state);
+        receipt(v, l, false, false, 0);
+        l.stock = true;
+        l.after = p -> checkProvider(p, SINGLE);
+        receipt(v, l, true, false, 1);
+        l.stock = false;
+        l.after = p -> checkProvider(p, 0);
+        receipt(v, l, true, true, 1);
+        for (var fault : List.<Consumer<Lookup>>of(x -> x.missing = true, x -> x.filtered = true,
+                x -> x.locked = true, x -> x.denied = true, x -> x.noUser = true, x -> x.noState = true)) {
+            var bad = new Lookup(v.f.state);
+            bad.after = p -> fail("unexpected lookup result");
+            fault.accept(bad);
+            receipt(v, bad, true, false, 1);
+        }
+        com.android.server.pm.ScanTrial.override(v.f.state, ROUTER, 2);
+        receipt(v, l, true, false, 1);
+        com.android.server.pm.ScanTrial.override(v.f.state, ROUTER, 0);
+        receipt(v, l, true, true, 1);
+        var store = new ServerView(STORE);
+        store.owner();
+        store.f.state.setLastUpdateTime(31);
+        receipt(store, l, false, false, 0);
+        receipt(store, l, true, true, 0);
+        var args = new android.os.Bundle();
+        Host.append(args, store, store.f.uid, "unrelated", store.f.bound, l, true);
+        assertTrue(args.isEmpty());
+        System.out.println("PASS disabled, stock singleton, projected, filtered and Store cases");
+    }
+
+    @Test public void damagedOrStaleLookup() throws Exception {
+        var v = scanned();
+        var faults = List.<Consumer<ProviderInfo>>of(
+                p -> p.name = null, p -> p.packageName = STORE, p -> p.authority += ";another",
+                p -> p.flags = SINGLE, p -> p.processName += ":other", p -> p.enabled = false,
+                p -> p.exported = true, p -> p.isSyncable = true, p -> p.directBootAware = true,
+                p -> p.multiprocess = true, p -> p.grantUriPermissions = true,
+                p -> p.forceUriPermissions = true, p -> p.initOrder++, p -> p.readPermission = "other",
+                p -> p.writePermission = "other", p -> p.splitName = "other", p -> p.pathPermissions = null,
+                p -> p.uriPermissionPatterns = new android.os.PatternMatcher[1],
+                p -> p.applicationInfo = null, p -> p.applicationInfo.uid += 100000,
+                p -> p.applicationInfo.uid++, p -> p.applicationInfo.longVersionCode++,
+                p -> p.applicationInfo.sourceDir = "/stale/base.apk", p -> p.applicationInfo.splitNames = null,
+                p -> p.applicationInfo.flags |= ApplicationInfo.FLAG_STOPPED);
+        var l = new Lookup(v.f.state);
+        for (var fault : faults) {
+            l.after = p -> { checkProvider(p, 0); fault.accept(p); };
+            receipt(v, l, true, false, 1);
+        }
+        l.after = p -> v.f.state.setLastUpdateTime(31);
+        receipt(v, l, true, false, 1);
+        l.after = p -> v.owner().setStopped(true);
+        receipt(v, l, true, false, 1);
+        receipt(v, l, true, false, 0);
+        v.owner();
+        l.after = p -> checkProvider(p, 0);
+        receipt(v, l, true, true, 1);
+        System.out.println("PASS malformed results " + faults.size() + ", version and stopped races");
+    }
+
+    @Test public void staleRegistryAndUnprojectedRecord() throws Exception {
+        var v = scanned();
+        var l = new Lookup(v.f.state);
+        l.index = scanned().f.state;
+        l.after = p -> checkProvider(p, SINGLE);
+        receipt(v, l, true, false, 1);
+        l.index = v.f.state;
+        var parsed = (com.android.internal.pm.pkg.component.ParsedProviderImpl)
+                v.f.parsed.getProviders().stream().filter(p -> ROUTER.equals(p.getName()))
+                        .findFirst().orElseThrow();
+        parsed.setFlags(0);
+        l.after = p -> checkProvider(p, 0);
+        receipt(v, l, true, false, 1);
+        parsed.setFlags(SINGLE);
+        l.after = p -> com.android.server.pm.ScanTrial.override(v.f.state, ROUTER, 1);
+        receipt(v, l, true, false, 1);
+        com.android.server.pm.ScanTrial.override(v.f.state, ROUTER, 0);
+        l.after = p -> checkProvider(p, 0);
+        receipt(v, l, true, true, 1);
+        System.out.println("PASS stale component index, absent declaration bit and override race");
+    }

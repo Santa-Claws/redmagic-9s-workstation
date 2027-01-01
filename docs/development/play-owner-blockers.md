@@ -10,6 +10,8 @@ The [December 21 signed catalog replay](play-catalog-generation.md) selects Core
 
 ## 2. Join startup before attempting login
 
+See the [combined server checks](play-sdk-core-integration.md) and [Android 16 cold launch](play-sdk-guest-probe.md) before trying a real package.
+
 The [ARM64 provider comparison and full server build](play-sdk-core-provider.md#arm64-comparison) passed for one historical package. Runtime link checks are still required. [Previously issued references](play-sdk-core-retire.md) can survive a change in eligibility.
 
 The [provider decision before app bind](play-sdk-core-init.md) denied both signed Core versions in the unlocked Owner model. The 1011 pairing places the provider in the main process. [Scanning the packages](play-sdk-core-provider.md) preserved the flag. A disabled-by-default prototype returned private per-user metadata only for the reviewed router in that pairing. Cross-user permissions stayed denied. Live process startup, acquisition and replacement remain unverified.

@@ -1,0 +1,80 @@
+
+    @Test public void componentBeforeAuthority() throws Exception {
+        var v = scanned();
+        var l = new Lookup(v.f.state);
+        l.filtered = true;
+        receipt(v, l, true, false, 1);
+        l.filtered = false;
+        l.stock = true;
+        receipt(v, l, true, false, 1);
+        assertEquals(0, l.resolutions);
+        l.stock = false;
+        l.returned = p -> fail("unexpected authority result");
+        l.denyAuthority = true;
+        receipt(v, l, true, false, 1);
+        assertEquals(0, l.visibilityChecks);
+        l.denyAuthority = false;
+        l.filterAuthority = true;
+        receipt(v, l, true, false, 1);
+        assertEquals(1, l.visibilityChecks);
+        l.filterAuthority = false;
+        l.returned = p -> checkProvider(p, 0);
+        receipt(v, l, true, true, 1);
+        assertEquals(2, l.visibilityChecks);
+        assertEquals(3, l.resolutions);
+        System.out.println("PASS independent component, enforcement and authority visibility gates");
+    }
+
+    @Test public void changedAuthorityIndex() throws Exception {
+        var v = scanned();
+        var l = new Lookup(v.f.state);
+        ProviderInfo[] issued = {null};
+        l.returned = p -> issued[0] = p;
+        receipt(v, l, true, true, 1);
+        checkProvider(issued[0], 0);
+        l.remove(AUTHORITY);
+        l.returned = p -> fail("missing registration");
+        receipt(v, l, true, false, 1);
+        l.registry = new TrialResolver(scanned().f.state);
+        l.returned = p -> checkProvider(p, SINGLE);
+        receipt(v, l, true, false, 1);
+        l.registry = null;
+        l.returned = p -> checkProvider(p, 0);
+        receipt(v, l, true, true, 1);
+        l.misroute(AUTHORITY);
+        l.returned = p -> assertFalse(ROUTER.equals(p.name));
+        receipt(v, l, true, false, 1);
+        assertEquals(5, l.resolutions);
+        assertEquals(4, l.visibilityChecks);
+        checkProvider(issued[0], 0);
+        System.out.println("PASS missing, stale, rebuilt and misdirected authority, issued record unchanged");
+    }
+
+    @Test public void authorityResultRaces() throws Exception {
+        var v = scanned();
+        var l = new Lookup(v.f.state);
+        var faults = List.<Consumer<ProviderInfo>>of(
+                p -> p.name = null, p -> p.packageName = STORE, p -> p.authority += ";other",
+                p -> p.flags = SINGLE, p -> p.processName += ":other", p -> p.enabled = false,
+                p -> p.exported = true, p -> p.grantUriPermissions = true, p -> p.readPermission = "other",
+                p -> p.applicationInfo.uid += 100000, p -> p.applicationInfo.longVersionCode++,
+                p -> p.applicationInfo.splitNames = null, p -> p.applicationInfo = null);
+        for (var fault : faults) {
+            l.returned = p -> { checkProvider(p, 0); fault.accept(p); };
+            receipt(v, l, true, false, 1);
+        }
+        l.returned = p -> v.f.state.setLastUpdateTime(33);
+        receipt(v, l, true, false, 1);
+        l.returned = p -> com.android.server.pm.ScanTrial.override(v.f.state, ROUTER, 1);
+        receipt(v, l, true, false, 1);
+        com.android.server.pm.ScanTrial.override(v.f.state, ROUTER, 0);
+        l.returned = p -> v.owner().setStopped(true);
+        receipt(v, l, true, false, 1);
+        receipt(v, l, true, false, 0);
+        v.owner();
+        l.returned = p -> checkProvider(p, 0);
+        receipt(v, l, true, true, 1);
+        assertEquals(faults.size() + 4, l.resolutions);
+        assertEquals(l.resolutions, l.visibilityChecks);
+        System.out.println("PASS authority faults " + faults.size() + ", timestamp, override and stop races");
+    }

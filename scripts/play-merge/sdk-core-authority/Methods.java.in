@@ -1,0 +1,47 @@
+
+    // Dependencies outside the ordinary Owner branch must remain unreachable.
+    private <T> T getLocalService(Class<T> key) { throw new AssertionError("cross-user query"); }
+    private UserInfo getUserInfo(int id) { throw new AssertionError("clone redirect"); }
+    private int getIsolatedOwner(int uid) { throw new AssertionError("isolated"); }
+    private String getSdkSandboxPackageName() { throw new AssertionError("sandbox"); }
+    private String getInstantAppPackageName(int uid) {
+        if (uid != state.getAppId() || state.getUserStateOrDefault(0).isInstantApp())
+            throw new AssertionError("unexpected caller");
+        return null;
+    }
+    private final Lookup mService = this;
+    private final android.util.ArrayMap<String,AndroidPackage> mPackages = new android.util.ArrayMap<>();
+
+    public TrialResolver registry;
+    public boolean filterAuthority, denyAuthority;
+    public int resolutions, visibilityChecks;
+    public java.util.function.Consumer<ProviderInfo> returned = p -> {};
+    private boolean resolving;
+
+    public ProviderInfo resolve(Object[] args) {
+        if (resolving || !args[0].equals("com.google.android.chimera.router.singleton")
+                || !args[1].equals(0L) || !args[2].equals(0) || !args[3].equals(state.getAppId()))
+            throw new AssertionError("wrong authority query or recursion");
+        resolving = true;
+        try {
+            resolutions++;
+            if (registry == null) registry = new TrialResolver(state);
+            var p = resolveContentProvider((String) args[0], (Long) args[1], (Integer) args[2],
+                    (Integer) args[3]);
+            if (p != null) returned.accept(p);
+            return p;
+        } finally {
+            resolving = false;
+        }
+    }
+
+    public void remove(String authority) { registry.mProvidersByAuthority.remove(authority); }
+    public void misroute(String authority) {
+        for (var p : registry.mProvidersByAuthority.values()) {
+            if (!authority.equals(p.getAuthority()) && p.isEnabled() && !p.isDirectBootAware()) {
+                registry.mProvidersByAuthority.put(authority, p);
+                return;
+            }
+        }
+        throw new AssertionError("missing second provider");
+    }
