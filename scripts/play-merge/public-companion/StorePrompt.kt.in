@@ -1,0 +1,80 @@
+package app.grapheneos.gmscompat
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.os.Binder
+import android.os.Process
+
+@POLICY@
+
+// Input compatibility only. No system action is synthesized or launched.
+private const val STORE = "com.android.vending"
+private const val PRE_APPROVAL = "android.content.pm.action.CONFIRM_PRE_APPROVAL"
+
+private fun acceptedAction(value: String?) = when (value) {
+    PRE_APPROVAL, "android.content.pm.action.CONFIRM_INSTALL",
+    "android.content.pm.action.CONFIRM_DEVELOPER_VERIFICATION" -> true
+    else -> false
+}
+
+internal class StorePrompt private constructor(
+    private val owner: Int, private val action: String, private val id: Int,
+    private val target: String?
+) {
+    companion object {
+        // The outer RPC must still check the Store role, signing identity and shared UID.
+        fun parse(input: Intent, claimed: String?): StorePrompt? = try {
+            checkedInput(input, claimed)
+        } catch (_: RuntimeException) {
+            null
+        }
+
+        private fun checkedInput(input: Intent, claimed: String?): StorePrompt? {
+            if (input.component != null || input.selector != null || input.flags != 0 ||
+                input.clipData != null || input.type != null || input.categories != null ||
+                input.identifier != null || input.sourceBounds != null ||
+                input.`package` != INSTALLER || input.data != null) return null
+            val action = input.action ?: return null
+            if (!acceptedAction(action) || claimed != null && !validTarget(claimed)) return null
+            val extras = input.extras ?: return null
+            if (extras.keySet() != setOf(PackageInstaller.EXTRA_SESSION_ID)) return null
+            val id = extras.getInt(PackageInstaller.EXTRA_SESSION_ID, -1)
+            if (id <= 0) return null
+            return StorePrompt(Binder.getCallingUid(), action, id, claimed)
+        }
+    }
+
+    // Repeat the caller and current session checks at delivery. No session object is retained.
+    private fun matches(ctx: Context): Boolean {
+        if (owner != Binder.getCallingUid()) return false
+        val pm = ctx.packageManager
+        if (pm.getPackagesForUid(owner)?.singleOrNull() != STORE) return false
+        val session = pm.packageInstaller.getSessionInfo(id) ?: return false
+        if (!validSession(id, session.getSessionId(), owner, session.getInstallerUid(),
+                session.getInstallerPackageName() == STORE, session.getUser() == Process.myUserHandle(),
+                action == PRE_APPROVAL, session.isPreApprovalRequested(), session.isSealed(),
+                session.isCommitted(), session.getAppPackageName(), target)) return false
+        val filter = Intent(action).setPackage(INSTALLER).putExtra(PackageInstaller.EXTRA_SESSION_ID, id)
+        val flags = PackageManager.MATCH_SYSTEM_ONLY or PackageManager.MATCH_DEFAULT_ONLY
+        val info = pm.queryIntentActivities(filter, flags).singleOrNull()?.activityInfo ?: return false
+        val app = info.applicationInfo ?: return false
+        // API 36 public stubs expose FLAG_SYSTEM but no privileged-app attestation.
+        // Never infer privilege from a path, a package name, a permission or a caller.
+        return validHandler(false, info.packageName, app.packageName, info.name, info.targetActivity,
+            info.enabled && app.enabled, info.exported, privileged = false,
+            system = (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0)
+    }
+
+    fun confirmation(ctx: Context): Pair<Intent, String?>? {
+        try {
+            if (!matches(ctx)) return null
+        } catch (_: RuntimeException) {
+            return null
+        }
+        // No public substitute for the trusted Android consent handoff has been proven.
+        return null
+    }
+}

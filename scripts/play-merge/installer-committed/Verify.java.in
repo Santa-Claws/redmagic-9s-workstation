@@ -1,0 +1,12 @@
+        var result = new com.android.apksig.ApkVerifier.Builder(file.toFile())
+                .setMinCheckedPlatformVersion(36).setMaxCheckedPlatformVersion(36).build().verify();
+        if (!result.isVerified() || !result.isVerifiedUsingV3Scheme() || !result.isSourceStampVerified()
+                || result.getSigningCertificateLineage() == null) throw new SecurityException();
+        var signers = result.getSignerCertificates();
+        var history = result.getSigningCertificateLineage().getCertificatesInLineage();
+        if (signers.size() != 1 || history.size() != 2) throw new SecurityException();
+        var current = new Signature(signers.get(0).getEncoded());
+        var details = new SigningDetails(new Signature[]{current}, new Signature[]{
+                new Signature(history.get(0).getEncoded()), new Signature(history.get(1).getEncoded())});
+        if (!matches(details, List.of(OLD, CURRENT))) throw new SecurityException();
+        return details;

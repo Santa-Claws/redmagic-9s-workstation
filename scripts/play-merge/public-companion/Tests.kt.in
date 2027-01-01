@@ -1,0 +1,30 @@
+package app.grapheneos.gmscompat
+
+fun main() {
+    val app = "org.example.test"
+    fun verify(requested: Int = 1, actual: Int = 1, caller: Int = 1234, owner: Int = 1234,
+               store: Boolean = true, sameUser: Boolean = true, pre: Boolean = false,
+               approval: Boolean = false, sealed: Boolean = true, committed: Boolean = true,
+               target: String? = app, claimed: String? = app) =
+        validSession(requested, actual, caller, owner, store, sameUser, pre, approval, sealed,
+            committed, target, claimed)
+
+    check(verify() && verify(claimed = null))
+    check(verify(pre = true, approval = true, committed = false, sealed = false))
+    check(!verify(requested = 0, actual = 0) && !verify(actual = 2))
+    check(!verify(owner = 2345) && !verify(caller = 2345))
+    check(!verify(store = false) && !verify(sameUser = false))
+    check(!verify(pre = true, approval = true) && !verify(pre = true, committed = false))
+    check(!verify(sealed = false) && !verify(committed = false))
+    check(!verify(target = null) && !verify(claimed = "org.example.other"))
+    check(!verify(target = "a..b", claimed = null))
+    check(!verify(target = "a".repeat(256), claimed = null))
+    check(!acceptedAction("android.intent.action.UNINSTALL_PACKAGE"))
+    check(!acceptedAction(null) && !acceptedAction("") && !acceptedAction("other"))
+    check(acceptedAction(PRE_APPROVAL))
+    check(acceptedAction("android.content.pm.action.CONFIRM_INSTALL"))
+    check(acceptedAction("android.content.pm.action.CONFIRM_DEVELOPER_VERIFICATION"))
+    check(!validHandler(false, INSTALLER, INSTALLER, "$INSTALLER.InstallStart",
+                        null, true, true, false, true))
+    println("Public companion policy cases passed")
+}

@@ -65,5 +65,9 @@
     mapfile -d '' library < <(find "$build" -mindepth 1 -maxdepth 1 -type d -name 'library.*' -print0)
     test "${#library[@]}" = 1
     python3 -IB "$here/hidden-check/probe.py" "$orig" "$out" "$build/overlay" "$build" "${library[0]}"
+    mapfile -d '' apps < <(find "$build" -mindepth 1 -maxdepth 1 -type d -name 'companion.????????' -print0)
+    test "${#apps[@]}" = 1
+    python3 -IB "$here/public-companion/check.py" "$orig" "$out" "$build/overlay"
+    python3 -IB "$here/public-companion/full.py" "$orig" "$out" "$build/overlay" "$build" "${apps[0]}"
     echo "Restricted host checks passed. Runtime eligibility remains disabled."
 )

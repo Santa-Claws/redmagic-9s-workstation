@@ -1,0 +1,240 @@
+    // Synthetic Android containers. Python supplies frozen method bodies at each marker.
+    @interface Nullable {}
+    static final AtomicLong sStateChangeSequence = new AtomicLong();
+    /* MUTATOR */
+    /* STOCK */
+    record Signature(byte[] mSignature) {
+        /* SIGNATURE */
+    }
+    record SigningDetails(Signature[] mSignatures, Signature[] mPastSigningCertificates) {
+        /* DETAILS */
+    }
+    static class PackageInfo {
+        /* VERSION */
+    }
+    static class ApplicationInfo { static final int FLAG_HAS_CODE = 4; }
+    interface AndroidPackageSplit {
+        String getName();
+        String getPath();
+    }
+    record AndroidPackageSplitImpl(String getName, String getPath, int revision, int flags, String loader)
+            implements AndroidPackageSplit {
+        void fillDependencies(List<AndroidPackageSplit> deps) { throw new UnsupportedOperationException(); }
+    }
+    interface DependencyTable { int size(); int keyAt(int i); int[] valueAt(int i); }
+    static class AndroidPackage {
+        String packageName = STORE, mBaseApkPath = "content-0.apk";
+        int versionCode = 85312740, versionCodeMajor, targetSdkVersion = 37;
+        Map<String,Boolean> usesPermissionMapping = new HashMap<>();
+        SigningDetails signingDetails;
+        List<AndroidPackageSplit> mSplits;
+        String[] splitNames, splitCodePaths, splitClassLoaderNames = new String[6];
+        int[] splitRevisionCodes = new int[6], splitFlags = new int[6];
+        DependencyTable splitDependencies;
+        int getBaseRevisionCode() { return 0; }
+        boolean isDeclaredHavingCode() { return true; }
+        String getClassLoaderName() { return null; }
+        /* PACKAGE */
+    }
+
+    static SigningDetails verifyFile(Path file) throws Exception {
+        /* CERTS */
+    }
+    static String digest(byte[] bytes) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+    static boolean matches(SigningDetails details, List<String> chain) throws Exception {
+        if (details == null || chain.size() != 2) return false;
+        var current = details.getSignatures();
+        var history = details.getPastSigningCertificates();
+        return current != null && current.length == 1 && history != null && history.length == 2
+                && digest(current[0].toByteArray()).equals(chain.get(1))
+                && digest(history[0].toByteArray()).equals(chain.get(0))
+                && digest(history[1].toByteArray()).equals(chain.get(1));
+    }
+    static String fileHash(Path path) throws Exception {
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw new SecurityException();
+        try (var in = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+            var md = MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[65536];
+            for (int n; (n = in.read(buf)) >= 0;) md.update(buf, 0, n);
+            return HexFormat.of().formatHex(md.digest());
+        }
+    }
+
+    // Only load evidence for this run. There is no persisted grant or parser modification.
+    record Evidence(Map<String,String> inventory, List<String> lineage, Set<String> requests) {}
+    Evidence evidence;
+    InitialState generation;
+    int sequence;
+    boolean committed = true, unlocked = true, ordinary = true, shared, optedIn = true;
+    List<Integer> users = List.of(0);
+    List<String> members = List.of(STORE);
+    AndroidPackage published;
+
+    boolean stillCommitted(AndroidPackage pkg) {
+        if (pkg == null || pkg != published || generation == null || evidence == null
+                || !committed || !ordinary || !unlocked || shared || !optedIn
+                || !List.of(0).equals(users) || !List.of(STORE).equals(members)
+                || !STORE.equals(pkg.getPackageName()) || pkg.getLongVersionCode() != 85312740L
+                || pkg.getTargetSdkVersion() != 37 || !evidence.requests.equals(pkg.getRequestedPermissions())
+                || generateResult(generation, sequence) != Result.SUCCESS) return false;
+        try {
+            if (!matches(pkg.getSigningDetails(), evidence.lineage)) return false;
+            Map<String,String> found = new HashMap<>();
+            var splits = pkg.getSplits();
+            if (splits.size() != 7) return false;
+            for (int i = 0; i < splits.size(); ++i) {
+                var split = splits.get(i);
+                String id = split.getName();
+                if (i == 0 ? id != null : id == null || id.isEmpty()) return false;
+                if (!split.getPath().matches("content-[0-6]\\.apk")) return false;
+                String key = i == 0 ? "" : id;
+                if (found.put(key, fileHash(Path.of(split.getPath()))) != null) return false;
+            }
+            return evidence.inventory.equals(found) && generateResult(generation, sequence) == Result.SUCCESS;
+        } catch (Exception failure) {
+            return false;
+        }
+    }
+    boolean promptCandidate() {
+        return canRequestPackageInstalls(STORE, UID, 0, false)
+                && params.requireUserAction == SessionParams.USER_ACTION_REQUIRED
+                && !mPreapprovalRequested.get() && !mPermissionsManuallyAccepted
+                && params.installFlags == 0 && computeUserActionRequirement() == USER_ACTION_REQUIRED;
+    }
+    int count;
+    void check(boolean ok) {
+        if (!ok) throw new AssertionError("case " + (count+1));
+        ++count;
+    }
+    void vetoed() {
+        check(stockRequest(STORE, UID, 0, false) && !canRequestPackageInstalls(STORE, UID, 0, false));
+    }
+    AndroidPackage setup(boolean real) throws Exception {
+        evidence = null;
+        generation = initialState(sequence);
+        published = new AndroidPackage();
+        mPackages.put(STORE, published);
+        Map<String,String> inventory = new TreeMap<>();
+        List<String> lineage;
+        if (real) {
+            lineage = List.of(OLD, CURRENT);
+            for (String line : Files.readAllLines(Path.of("review"))) {
+                String[] fields = line.split("=", -1);
+                if (fields.length != 2 || inventory.put(fields[0], fields[1]) != null)
+                    throw new IllegalArgumentException();
+            }
+            if (inventory.size() != 7 || !inventory.containsKey("")) throw new IllegalArgumentException();
+            for (int i = 0; i < 7; ++i) {
+                var details = verifyFile(Path.of("content-" + i + ".apk"));
+                if (i == 0) published.signingDetails = details;
+            }
+            published.usesPermissionMapping.put("android.permission.INSTALL_PACKAGES", true);
+        } else {
+            var past = new Signature(new byte[]{1});
+            var current = new Signature(new byte[]{2});
+            lineage = List.of(digest(past.toByteArray()), digest(current.toByteArray()));
+            published.signingDetails = new SigningDetails(new Signature[]{current}, new Signature[]{past,current});
+            for (int i = 0; i < 7; ++i) {
+                var path = Path.of("content-" + i + ".apk");
+                Files.write(path, new byte[]{(byte)i}, StandardOpenOption.CREATE_NEW);
+                inventory.put(i == 0 ? "" : "s" + i, fileHash(path));
+            }
+            published.usesPermissionMapping.put(REQUEST, true);
+        }
+        published.splitNames = inventory.keySet().stream().skip(1).toArray(String[]::new);
+        published.splitCodePaths = new String[6];
+        for (int i = 1; i < 7; ++i) published.splitCodePaths[i-1] = "content-" + i + ".apk";
+        evidence = new Evidence(Map.copyOf(inventory), lineage, Set.of(real ? "android.permission.INSTALL_PACKAGES" : REQUEST));
+        params.requireUserAction = SessionParams.USER_ACTION_REQUIRED;
+        mode = AppOpsManager.MODE_ALLOWED;
+        return published;
+    }
+    void test(boolean real) throws Exception {
+        var pkg = setup(real);
+        check(stillCommitted(pkg));
+        if (real) {
+            check(!stockRequest(STORE, UID, 0, false) && !promptCandidate());
+            try {
+                canRequestPackageInstalls(STORE, UID, 0, true);
+                throw new AssertionError();
+            } catch (SecurityException expected) { ++count; }
+        } else {
+            check(promptCandidate());
+            for (int denied : new int[]{1,2,3}) {
+                mode = denied;
+                check(!promptCandidate());
+            }
+            mode = AppOpsManager.MODE_ALLOWED;
+            for (int restriction : new int[]{1,2}) {
+                mUserManager.restriction = restriction;
+                check(!promptCandidate());
+            }
+            mUserManager.restriction = 0;
+            mExternalSourcesPolicy = null; vetoed(); mExternalSourcesPolicy = this;
+            instant = true; check(!promptCandidate()); instant = false;
+            check(stockRequest(STORE,1000,0,false) && !canRequestPackageInstalls(STORE,1000,0,false));
+            try {
+                canRequestPackageInstalls(STORE,UID+1,0,false);
+                throw new AssertionError();
+            } catch (SecurityException expected) { ++count; }
+            params.requireUserAction = SessionParams.USER_ACTION_NOT_REQUIRED;
+            check(!promptCandidate());
+            params.requireUserAction = SessionParams.USER_ACTION_REQUIRED;
+            mPermissionsManuallyAccepted = true; check(!promptCandidate()); mPermissionsManuallyAccepted = false;
+            mPreapprovalRequested.set(true); check(!promptCandidate()); mPreapprovalRequested.set(false);
+            params.installFlags = 1; check(!promptCandidate()); params.installFlags = 0;
+            check(promptCandidate());
+            optedIn = false; vetoed(); optedIn = true;
+            committed = false; vetoed(); committed = true;
+            ordinary = false; vetoed(); ordinary = true;
+            unlocked = false; vetoed(); unlocked = true;
+            shared = true; vetoed(); shared = false;
+            users = List.of(0,10); vetoed(); users = List.of(0);
+            members = List.of(STORE,"other"); vetoed(); members = List.of(STORE);
+            published = new AndroidPackage(); vetoed(); published = pkg;
+        }
+        var receipt = evidence;
+        evidence = null; check(!stillCommitted(pkg)); evidence = receipt;
+        var initial = generation;
+        generation = null; check(!stillCommitted(pkg)); generation = initial;
+        ++sequence; check(!stillCommitted(pkg)); generation = initialState(sequence);
+        onPackageStateChanged(); check(!stillCommitted(pkg)); generation = initialState(sequence);
+        pkg.versionCodeMajor++; check(!stillCommitted(pkg)); pkg.versionCodeMajor--;
+        pkg.targetSdkVersion--; check(!stillCommitted(pkg)); pkg.targetSdkVersion++;
+        pkg.usesPermissionMapping.put("extra",true); check(!stillCommitted(pkg)); pkg.usesPermissionMapping.remove("extra");
+        var details = pkg.signingDetails;
+        pkg.signingDetails = null; check(!stillCommitted(pkg));
+        Signature[] h = details.getPastSigningCertificates();
+        pkg.signingDetails = new SigningDetails(new Signature[]{h[0]}, h);
+        check(!stillCommitted(pkg));
+        pkg.signingDetails = new SigningDetails(details.getSignatures(),new Signature[]{h[1],h[0]});
+        check(!stillCommitted(pkg));
+        pkg.signingDetails = details;
+        String name = pkg.splitNames[0], path = pkg.splitCodePaths[0];
+        pkg.splitNames[0] = pkg.splitNames[1]; pkg.mSplits = null; check(!stillCommitted(pkg));
+        pkg.splitNames[0] = name;
+        pkg.splitCodePaths[0] = pkg.splitCodePaths[1]; pkg.mSplits = null; check(!stillCommitted(pkg));
+        pkg.splitCodePaths[1] = path; pkg.mSplits = null; check(!stillCommitted(pkg));
+        pkg.splitCodePaths[0] = path; pkg.splitCodePaths[1] = "content-2.apk"; pkg.mSplits = null;
+        var names = pkg.splitNames;
+        pkg.splitNames = Arrays.copyOf(names,5); check(!stillCommitted(pkg));
+        pkg.splitNames = names; pkg.mSplits = null;
+        check(stillCommitted(pkg));
+        if (!real) {
+            check(promptCandidate());
+            var synthetic = Path.of("content-6.apk");
+            Files.write(synthetic, new byte[]{7}, LinkOption.NOFOLLOW_LINKS, StandardOpenOption.WRITE);
+            vetoed();
+            Files.delete(synthetic);
+            vetoed();
+        }
+        System.out.println(count + " checks PASS " + (real ?
+                "authenticated Store rejected, request missing" : "synthetic veto and prompt boundary"));
+    }
+    public static void main(String[] args) throws Exception {
+        if (args.length != 1 || !Set.of("synthetic","catalog").contains(args[0])) throw new IllegalArgumentException();
+        new Fixture().test("catalog".equals(args[0]));
+    }
+}

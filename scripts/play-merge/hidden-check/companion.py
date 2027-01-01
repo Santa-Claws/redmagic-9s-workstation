@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit import FLAGS, baseline, check, inventory, veridex
+from audit import FLAGS, baseline, check, digest, inventory, regular, veridex
 from probe import pinned
 
 SAMPLES = {
@@ -20,11 +20,18 @@ SAMPLES = {
     "without-endpoints": ("ef67c006c70c71666d16c75654633ca45ae9aaf68c4e3605e762ccb7b27f876b",
                           "8f29e06731772f9ad404225588ba67e9a13c2325e33cd30abdc7ffa0e332dc88"),
 }
+ADAPTED = {
+    "full": ("4ce91ba4266990e25590f105a9dadd1d993b591cbf8d98aceced195561426d48",
+             "70c3d09fe0a47045cb123ab25d69181827e3e471a4749084d2527f684e40bea3"),
+    "without-unused-binding": ("50988b1bdad35b44728ca3f9498ddf462ad16f3bef41f2c673d675d7c5f21110",
+                               "4c6156c5a089e66828291d48f0d94c004a5981931e74c3f3b4e89121bfc7823f"),
+}
+BINDING = re.compile(r"app/grapheneos/gmscompat/TempServiceBinding\.class$")
 ENDPOINT = re.compile(r"app/grapheneos/gmscompat/Binder(?:Gms2Gca|ClientOfGmsCore2Gca)(?:\$|\.class)")
 
 
 def absent_types(path, sdk):
-    # Only used on the two hash-checked single-DEX files. Ignore non-platform namespaces.
+    # Trusted generated single-DEX samples. Ignore non-platform namespaces.
     with ZipFile(path) as z:
         data = z.read("classes.dex")
 
@@ -59,7 +66,14 @@ def inspect(data, public):
 
 
 def scan(frozen, out, preview, jar, work):
-    check(inventory(frozen, preview)[0] == 5, "expected revision 5")
+    revision = inventory(frozen, preview)[0]
+    if revision == 6:
+        class_pin = "ad6505bda77856d377b172c53fb868c8a8fa5b1940e7c871beda2aa16590c4ba"
+        samples, omitted = ADAPTED, BINDING
+    else:
+        check(revision == 5, "expected revision 5")
+        class_pin = "12fe6030810d3b1535cd15c88c913f612ae4dcdce5745931d489906985d90ef9"
+        samples, omitted = SAMPLES, ENDPOINT
     boot, _ = baseline(out, frozen)
     with (out / FLAGS).open() as stream:
         public = {s.partition(",")[0] for s in stream if "public-api" in s.strip().split(",")[1:]}
@@ -76,15 +90,15 @@ def scan(frozen, out, preview, jar, work):
         h = sha256()
         for n in sorted(names):
             h.update(n.encode() + b"\0" + sha256(archive.read(n)).digest())
-        check(h.hexdigest() == "12fe6030810d3b1535cd15c88c913f612ae4dcdce5745931d489906985d90ef9",
+        check(h.hexdigest() == class_pin,
               "unexpected companion class content")
-        for name, pins in SAMPLES.items():
+        for name, pins in samples.items():
             print(name)
             path = work / (name + ".jar")
             dex = work / (name + ".zip")
             with ZipFile(path, "w") as z:
                 for n in names:
-                    if name == "full" or not ENDPOINT.match(n):
+                    if name == "full" or not omitted.match(n):
                         z.writestr(n, archive.read(n))
             run([java, "-Xmx512m", "-XX:ActiveProcessorCount=3", "-XX:-UsePerfData",
                  "-Djava.io.tmpdir=" + str(work), "-cp", d8, "com.android.tools.r8.D8",
