@@ -43,6 +43,8 @@ The [script](../../scripts/privacy/arch-network/snapshot.sh) reads package owner
 
 Two snapshots passed on Android 16. They distinguished a per-app cellular restriction from VPN membership, zero policy and a missing package. Tiro Desktop, Tiro Arch Terminal and Trierarch matched the locally verified, signed packages. At idle Desktop had two live processes and nine exited PRoot children, with no visible active Hyprland. A separate process-parent check identified those children. No process, policy or network setting was changed.
 
+A later [Termux Owner install](../../scripts/linux/termux-owner/README.md) changed the snapshot from absent to included in Tailscale's UID ranges with a zero Lineage policy mask. Bash ran under that same app UID. This checks membership and shell identity only. Internet egress, split paths and disconnection behavior still need traffic tests.
+
 `python3 -IB scripts/privacy/arch-network/test_snapshot.py` checks the shell parser against synthetic dumps, including a single UID, disjoint ranges, an empty range set, malformed sections, stale package ownership and changed values.
 
 ## Offline regression check
