@@ -1,0 +1,207 @@
+    static String owner(Context context) {
+        var f = (Fake) context;
+        assertNotSame(Looper.getMainLooper(), Looper.myLooper());
+        return ++f.ownerReads == f.ownerChange ? "replaced" : "owner";
+    }
+
+    @org.junit.Before public void install() throws Exception { InstalledTest.install(); }
+
+    private static FlagLookup start(Fake f, FlagLookup.Rule rule, FlagLookup.Listener callback)
+            throws Exception {
+        FlagLookup lookup = new FlagLookup(f, f.process, f, rule, (result, preview) -> {
+            assertEquals(f.binds, f.unbinds);
+            assertEquals(f.registered, f.removed);
+            assertEquals(result == MATCH, preview != null);
+            callback.finished(result, preview);
+            f.result.add(result);
+        });
+        lookup.begin();
+        waitFor(() -> f.conn != null || !f.result.isEmpty());
+        if (f.conn != null) f.conn.onServiceConnected(TARGET, f.remote());
+        return lookup;
+    }
+
+    private static void done(Fake f, FlagLookup lookup, ReviewSession.Result expected) throws Exception {
+        waitFor(() -> !f.result.isEmpty());
+        lookup.close();
+        assertThrows(IllegalStateException.class, lookup::begin);
+        assertEquals(List.of(expected), f.result);
+    }
+
+    @Test public void parityWithSignedModel() throws Exception {
+        // A separate signed read supplies the real joined consumer. Only a test Sink receives intents.
+        var sink = new StartupTest.Sink();
+        var worker = Executors.newSingleThreadExecutor();
+        try {
+            var config = worker.submit(() -> TypedHolder.readSnapshot(new Fake(CORE))).get(6, TimeUnit.SECONDS);
+            com.android.internal.gmscompat.GmsHooks.model = config;
+            android.app.compat.gms.GmsCompat.sink = sink;
+            // A raw holder model has no process-specific self-check cache. Demonstrate why
+            // the full model cannot safely be handed to permission-sensitive consumers.
+            assertNull(config.spoofSelfPermissionChecks);
+            var guarded = config.flags.get("com.google.android.gms.enpromo").get("PromoFeature__enabled");
+            assertThrows(NullPointerException.class, guarded::shouldOverride);
+            var narrow = new com.android.internal.gmscompat.GmsCompatConfig();
+            String metrics = "com.google.android.metrics", backup = "com.google.android.gms.backup";
+            narrow.addFlag(metrics, config.flags.get(metrics).get("add_external_experiment_ids"));
+            narrow.addFlag(backup, config.flags.get(backup).get(
+                    "PhotosReliability__log_bbg1_backup_state_from_scheduled_task"));
+            com.android.internal.gmscompat.GmsHooks.model = narrow;
+            for (int mask = 0; mask <= 3; mask++) {
+                sink.mask = mask;
+                com.android.internal.gmscompat.flags.GmsFlagOverrides.applyOverrides();
+                for (var rule : FlagLookup.Rule.values()) {
+                    boolean ids = rule == FlagLookup.Rule.EXTERNAL_IDS;
+                    String group = ids ? "com.google.android.metrics" : "com.google.android.gms.backup";
+                    String name = ids ? "add_external_experiment_ids"
+                            : "PhotosReliability__log_bbg1_backup_state_from_scheduled_task";
+                    var events = sink.events.stream().filter(i -> group.equals(i.getStringExtra("package"))).toList();
+                    assertEquals(1, events.size());
+                    var event = events.get(0);
+                    assertEquals(CORE, event.getPackage());
+                    assertEquals(CORE + ".phenotype.FLAG_OVERRIDE", event.getAction());
+                    assertArrayEquals(new String[] {"boolean"}, event.getStringArrayExtra("types"));
+                    assertArrayEquals(new String[] {name}, event.getStringArrayExtra("flags"));
+                    int pos = Arrays.asList(event.getStringArrayExtra("flags")).indexOf(name);
+                    assertTrue(pos >= 0);
+                    assertEquals("boolean", event.getStringArrayExtra("types")[pos]);
+                    var f = new Fake(CORE);
+                    var lookup = start(f, rule, (result, preview) -> {
+                        assertEquals(MATCH, result);
+                        assertEquals(event.getStringArrayExtra("values")[pos], Boolean.toString(preview.take()));
+                        assertThrows(SecurityException.class, preview::take);
+                    });
+                    done(f, lookup, MATCH);
+                    assertEquals(List.of(1, 14), f.calls);
+                    assertEquals(1, f.copies);
+                    assertEquals(3, f.snapshots);
+                    assertEquals(3, f.ownerReads);
+                }
+                assertEquals(2, sink.events.size());
+                assertEquals(0, sink.reads);
+                assertNull(sink.receiver);
+                sink.events.clear();
+            }
+        } finally {
+            com.android.internal.gmscompat.GmsHooks.model = null;
+            android.app.compat.gms.GmsCompat.sink = null;
+            worker.shutdownNow();
+        }
+    }
+
+    @Test public void expiredOrRetained() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            var f = new Fake(CORE);
+            FlagLookup.Preview[] saved = new FlagLookup.Preview[1];
+            FlagLookup[] lookup = new FlagLookup[1];
+            int mode = i;
+            lookup[0] = start(f, FlagLookup.Rule.EXTERNAL_IDS, (status, preview) -> {
+                saved[0] = preview;
+                if (mode == 1) shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS);
+                if (mode == 2) lookup[0].close();
+                if (mode != 0) assertThrows(SecurityException.class, preview::take);
+            });
+            done(f, lookup[0], MATCH);
+            assertThrows(SecurityException.class, saved[0]::take);
+        }
+    }
+
+    @Test public void rejectOtherContexts() {
+        var f = new Fake(CORE);
+        assertEquals(2, FlagLookup.Rule.values().length);
+        for (String process : List.of(STORE, CORE + ".persistent", CORE + ":other")) {
+            assertThrows(SecurityException.class, () -> new FlagLookup(f, process, f,
+                    FlagLookup.Rule.BACKUP_LOG, (s, p) -> fail()));
+        }
+        assertThrows(SecurityException.class, () -> new FlagLookup(new Fake(STORE), CORE, f,
+                FlagLookup.Rule.BACKUP_LOG, (s, p) -> fail()));
+        assertThrows(SecurityException.class, () -> new FlagLookup(f, CORE, f, null, (s, p) -> fail()));
+    }
+
+    @Test public void neverEmitOnFailure() throws Exception {
+        for (int i = 0; i < 14; i++) {
+            var f = new Fake(CORE);
+            switch (i) {
+                case 0 -> f.authorized = false;
+                case 1 -> f.changeOn = 2;
+                case 2 -> f.changeOn = 3;
+                case 3 -> f.delayedFailure = true;
+                case 4 -> f.lost = true;
+                case 5 -> f.unbindError = true;
+                case 6 -> f.unregisterError = true;
+                case 7, 8 -> f.block = true;
+                case 9 -> f.ownerChange = 2;
+                case 10 -> f.ownerChange = 3;
+                case 11 -> f.mismatch = true;
+                case 12 -> f.block = true;
+                case 13 -> shadowOf(f.getPackageManager()).removePackage(InstalledTest.NAME);
+            }
+            var lookup = start(f, FlagLookup.Rule.BACKUP_LOG, (r, p) -> assertNull(p));
+            try {
+                if (i == 7) lookup.close();
+                if (i == 12) f.receiver.onReceive(f, new Intent(Intent.ACTION_PACKAGE_REPLACED,
+                        Uri.parse("package:" + InstalledTest.NAME)));
+                if (i == 8) shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS);
+            } finally {
+                f.resume.countDown();
+            }
+            done(f, lookup, i == 7 ? CANCELLED : i == 8 ? TIMED_OUT : REJECTED);
+        }
+    }
+
+    // Host-only experiment. A direct parse has no process cache. Discard the affected
+    // overrides before shouldOverride(), without modifying the model or assuming denial.
+    private static com.android.internal.gmscompat.GmsCompatConfig unguarded(
+            com.android.internal.gmscompat.GmsCompatConfig raw) {
+        var filtered = new com.android.internal.gmscompat.GmsCompatConfig();
+        raw.flags.forEach((group, flags) -> flags.forEach((name, flag) -> {
+            if (flag.permissions == null) filtered.addFlag(group, flag);
+        }));
+        return filtered;
+    }
+
+    @Test public void noMissingCacheDecision() throws Exception {
+        var sink = new StartupTest.Sink();
+        var worker = Executors.newSingleThreadExecutor();
+        try {
+            var raw = worker.submit(() -> TypedHolder.readSnapshot(new Fake(CORE))).get(6, TimeUnit.SECONDS);
+            assertNull(raw.spoofSelfPermissionChecks);
+            var filtered = unguarded(raw);
+            assertNull(filtered.spoofSelfPermissionChecks);
+            assertNull(filtered.gservicesFlags);
+            var omitted = new HashSet<List<String>>();
+            var expected = new HashMap<List<String>, String>();
+            raw.flags.forEach((group, flags) -> flags.forEach((name, flag) -> {
+                var key = List.of(group, name);
+                if (flag.permissions != null) omitted.add(key);
+                else expected.put(key, Boolean.toString(flag.boolArg));
+            }));
+            assertEquals(3, omitted.size());
+            assertEquals(30, expected.size());
+            com.android.internal.gmscompat.GmsHooks.model = filtered;
+            android.app.compat.gms.GmsCompat.sink = sink;
+            com.android.internal.gmscompat.flags.GmsFlagOverrides.applyOverrides();
+            var emitted = new HashMap<List<String>, String>();
+            for (Intent event : sink.events) {
+                assertEquals(CORE + ".phenotype.FLAG_OVERRIDE", event.getAction());
+                var names = event.getStringArrayExtra("flags");
+                assertTrue(names.length > 0);
+                var values = event.getStringArrayExtra("values");
+                for (int i = 0; i < names.length; i++) {
+                    var key = List.of(event.getStringExtra("package"), names[i]);
+                    assertNull(emitted.put(key, values[i]));
+                }
+            }
+            assertEquals(expected, emitted);
+            for (String original : List.of("true", "false")) {
+                for (var key : omitted) assertEquals(original, emitted.getOrDefault(key, original));
+            }
+            assertNull(raw.spoofSelfPermissionChecks);
+            assertEquals(0, sink.reads);
+        } finally {
+            com.android.internal.gmscompat.GmsHooks.model = null;
+            android.app.compat.gms.GmsCompat.sink = null;
+            worker.shutdownNow();
+        }
+    }
+}
