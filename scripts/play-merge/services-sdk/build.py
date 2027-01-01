@@ -124,9 +124,9 @@ def exercise(frozen, deps, scratch, build, *tests):
 # The output pins are closed over the API 36 toolchain, all production sources and the manifest.
 OUTPUTS = {
     "caller": ("c41504f1207d6a301a00fce70410d2992015afce80607aaab56f7354d77a5fa1", 8),
-    "receiver": ("058118f9b62cf871d653ffe661601e97cc2c3a069e106d83e148c78e3d6d22e8", 22),
+    "receiver": ("12d472dc47eaa231d4db51407e5c2096dbf78bcabda691c35a14783d88a377f1", 22),
 }
-APK = "8ff151492fc8e1f202f849792b99e665ca61591ef098f63fcbc1f801748c372c"
+APK = "fada55dca0cc620a0e617fd49ca20b2449e51ca18bd098a1e668e5cb834ba44e"
 TREE = "f5e349e770648fff624f4bf415c70b7a58cdfb032695d11b8b2bb11568daff9b"
 
 

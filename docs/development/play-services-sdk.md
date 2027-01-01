@@ -16,6 +16,8 @@ Only interface queries bypass the request checks. Service requests must be synch
 
 The historical [identity gate](play-sdk-inert-current.md) still disables all Play roles. Its version limits and the projected ceilings cannot authorize the newer catalog. The host success cases compile against a separate test-only identity and snapshot implementation. Neither double enters the APK. The real Google binaries and the original GrapheneOS endpoints cannot speak this private protocol. No Google Play functionality has been enabled.
 
+The [two-app device trial](play-services-read-trial.md) found that a real Android 16 transaction could reach the receiver with flags `0x12`. The request check now accepts the two reviewed native transport combinations and zero. All nine cases subsequently passed on the phone.
+
 ## Reproduce
 
 Use a retained [joint SDK work directory](play-sdk-joint.md), [1011 input tree](play-services-bundle.md), revision 7 host build, verified catalog and config cache, and [offline Android 16 host dependencies](../../scripts/android-lab/). Prepare a private scratch directory outside the inputs and checkout.
@@ -27,9 +29,9 @@ python3 -IBu scripts/play-merge/services-sdk/build.py \
   "$HOST_DEPS" "$CATALOG" "$CACHE" "$SCRATCH"
 ```
 
-Two fresh builds matched unsigned APK SHA-256 `8ff151492fc8e1f202f849792b99e665ca61591ef098f63fcbc1f801748c372c`. D8 and TraceReferences ran on both sides using the public SDK. Receiver and caller contain 22 and eight DEX classes respectively. The builder checks the decoded manifest, DEX digests, reviewed descriptors and guard references. The delivery replay rejected 83 invalid inputs. The v179 decoder rejected all 64 single-bit changes, zero and the old v170 projection.
+Two fresh builds matched unsigned APK SHA-256 `fada55dca0cc620a0e617fd49ca20b2449e51ca18bd098a1e668e5cb834ba44e`. D8 and TraceReferences ran on both sides using the public SDK. Receiver and caller contain 22 and eight DEX classes respectively. The builder checks the decoded manifest, DEX digests, reviewed descriptors and guard references. The delivery replay rejected 83 invalid inputs. The v179 decoder rejected all 64 single-bit changes, zero and the old v170 projection.
 
-Three Android 16 host tests exercised the closed receiver, two generated proxies, unknown callers and request limits. Five more exercised successful Binder round trips under doubles, invalid claims, lost authorization, failed snapshots, wrong descriptors and trailing data on both codes. These tests run in Robolectric. They do not establish kernel Binder behavior, actual descriptor transfer, remote UID checks, service binding or working Play on a phone.
+Four Android 16 host tests exercised the closed receiver, two generated proxies, unknown callers and request limits. Five more exercised successful Binder round trips under doubles, invalid claims, lost authorization, failed snapshots, wrong descriptors and trailing data on both codes. These tests run in Robolectric. They do not establish kernel Binder behavior, actual descriptor transfer, remote UID checks, service binding or working Play on a phone.
 
 ## Caller checks
 

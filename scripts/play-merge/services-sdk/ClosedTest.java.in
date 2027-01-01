@@ -48,6 +48,30 @@ public class ClosedTest {
         }
     }
 
+    @Test public void acceptsOnlyReviewedTransportFlags() {
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            for (int value = -1; value <= 255; value++) {
+                final int flags = value;
+                if (flags == 0 || flags == 0x10 || flags == 0x12) {
+                    Request.shape(14, data, reply, flags, true);
+                    Request.shape(1, data, reply, flags, false);
+                    assertThrows(SecurityException.class, () -> main.onTransact(14, data, reply, flags));
+                } else {
+                    assertThrows(SecurityException.class, () -> Request.shape(14, data, reply, flags, true));
+                    assertThrows(SecurityException.class, () -> Request.shape(1, data, reply, flags, false));
+                }
+            }
+            for (int flags : new int[] {0x110, 0x1012, 0x40000012, Integer.MIN_VALUE}) {
+                assertThrows(SecurityException.class, () -> Request.shape(14, data, reply, flags, true));
+            }
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
     @Test public void rejectUnreviewedRequests() {
         Parcel data = Parcel.obtain();
         Parcel reply = Parcel.obtain();

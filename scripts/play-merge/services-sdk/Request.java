@@ -8,8 +8,14 @@ import android.os.Parcel;
 final class Request {
     private Request() {}
 
+    // Android 16 native Binder adds TF_ACCEPT_FDS on send. BinderProxy can also
+    // request noted AppOps. These are transport flags, never permission checks.
+    private static final int ACCEPT_FDS = 0x10;
+    private static final int COLLECT_NOTED_OPS = 0x02;
+
     static void shape(int code, Parcel data, Parcel reply, int flags, boolean main) {
-        if (flags != 0 || data == null || reply == null || data.dataSize() > 4096
+        if ((flags != 0 && flags != ACCEPT_FDS && flags != (ACCEPT_FDS | COLLECT_NOTED_OPS))
+                || data == null || reply == null || data.dataSize() > 4096
                 || data.hasFileDescriptors() || data.dataPosition() != 0
                 || (code != IBinder.FIRST_CALL_TRANSACTION
                     && !(main && code == IBinder.FIRST_CALL_TRANSACTION + 13))) {
