@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat;
+
+import android.app.compat.gms.GmsCompat;
+import android.content.*;
+import android.os.Bundle;
+import com.android.internal.gmscompat.flags.*;
+import java.util.*;
+
+final class Check extends ContextWrapper {
+    private static final String COMMIT = "com.google.android.gms.phenotype.COMMITTED";
+    private static final String OVERRIDE = "com.google.android.gms.phenotype.FLAG_OVERRIDE";
+    private static final String SERVICES = "com.google.gservices.intent.action.GSERVICES_OVERRIDE";
+    private static final String CORE = "com.google.android.gms";
+    private static final long WORD = TOKEN;
+    private final List<Intent> queue = new ArrayList<>();
+    private BroadcastReceiver listener;
+    private int grants, checks;
+    private static void check(boolean ok) { if (!ok) throw new AssertionError(); }
+
+    Check() { super(null); }
+
+    @Override public Intent registerReceiver(BroadcastReceiver r, IntentFilter filter, int flags) {
+        check(listener == null && flags == Context.RECEIVER_NOT_EXPORTED);
+        check(filter.countActions() == 2 && filter.hasAction(Intent.ACTION_USER_UNLOCKED)
+                && filter.hasAction(COMMIT));
+        listener = r;
+        return null;
+    }
+
+    @Override public void sendBroadcast(Intent value) { queue.add(value); }
+
+    @Override public int checkSelfPermission(String name) {
+        checks++;
+        return allowed(name) ? 0 : -1;
+    }
+
+    private boolean allowed(String name) {
+        int bit = switch (name) {
+            case "android.permission.ACCESS_COARSE_LOCATION" -> 1;
+            case "android.permission.READ_CONTACTS" -> 2;
+            default -> throw new AssertionError();
+        };
+        return (grants & bit) != 0;
+    }
+
+    private void consume(int count) {
+        Caps data = Caps.decode(WORD);
+        check(queue.size() == 22 && checks == 3);
+        var seen = new HashSet<String>();
+        int total = 0, empty = 0;
+        for (var i : queue) {
+            check(CORE.equals(i.getPackage()) && i.getComponent() == null && i.getSelector() == null
+                    && i.getClipData() == null && i.getData() == null && i.getType() == null
+                    && i.getCategories() == null && i.getFlags() == 0);
+            Bundle b = i.getExtras();
+            if (i == queue.get(0)) {
+                check(SERVICES.equals(i.getAction()) && b.keySet().equals(data.gservicesFlags.keySet()));
+                data.gservicesFlags.forEach((k,v) -> check(v.equals(b.getString(k))));
+                continue;
+            }
+            check(OVERRIDE.equals(i.getAction()));
+            check(b.keySet().equals(Set.of("package", "flags", "types", "values", "user")));
+            check("*".equals(b.getString("user")));
+            String ns = b.getString("package");
+            check(seen.add(ns));
+            var expected = new HashMap<>(data.flags.get(ns));
+            expected.values().removeIf(f -> f.noneOfPermission() != null && allowed(f.noneOfPermission()));
+            String[] names = b.getStringArray("flags");
+            String[] values = b.getStringArray("values");
+            String[] types = b.getStringArray("types");
+            check(names.length == expected.size() && names.length == values.length && names.length == types.length);
+            if (names.length == 0) empty++;
+            for (int n = 0; n < names.length; n++) {
+                var flag = expected.remove(names[n]);
+                check(flag != null && Boolean.toString(flag.value()).equals(values[n]) && "boolean".equals(types[n]));
+            }
+            check(expected.isEmpty());
+            total += names.length;
+        }
+        check(total == count && seen.equals(data.flags.keySet()) && empty == Integer.bitCount(grants));
+        checks = 0;
+        queue.clear();
+    }
+
+    private void run() {
+        GmsCompat.ctx = this;
+        GmsHooks.config = Projection.fromWord(WORD);
+        GmsFlagOverrides.init(this);
+        consume(33);
+        grants = 1;
+        listener.onReceive(this, new Intent(Intent.ACTION_USER_UNLOCKED));
+        consume(32);
+        grants = 3;
+        listener.onReceive(this, new Intent(COMMIT));
+        consume(30);
+        grants = 2;
+        listener.onReceive(this, new Intent(COMMIT));
+        check(queue.isEmpty() && checks == 0);
+        GmsFlagOverrides.applyOverrides();
+        consume(31);
+        grants = 0;
+        GmsFlagOverrides.applyOverrides();
+        consume(33);
+        System.out.println("PASS 110 package-targeted intents, 159 flags, 10 Gservices values, 4 empty namespaces.");
+    }
+
+    public static void main(String[] args) { new Check().run(); }
+}
