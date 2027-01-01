@@ -1,0 +1,331 @@
+import com.android.settings.R;
+import java.security.*;
+import java.util.*;
+import java.util.function.*;
+
+public final class Fixture {
+    static final String TRIAL = "org.redmagicworkstation.routecheck";
+    static final int UID = 10234;
+    static byte[] pin;
+    static int checks;
+    static void check(boolean yes) { checks++; if (!yes) throw new AssertionError(checks); }
+
+    // Exact policy constants and selected service excerpts from the frozen source.
+    @@CONSTANTS@@
+    static class UserHandle { static boolean isApp(int uid) { return uid == UID; } }
+    static class Binder {
+        static long clearCallingIdentity() { return 1; }
+        static void restoreCallingIdentity(long token) { check(token == 1); }
+    }
+    static class Slog {
+        static int errors;
+        static void wtf(String tag, String msg, RuntimeException e) { errors++; }
+    }
+    record Range<T>(T start, T end) {}
+    static class NetworkPolicyManager {
+        final String TAG = "";
+        final Object mUidRulesFirstLock = new Object();
+        final NetworkPolicyManager mLogger = this, mUidPolicy = this, mConnManager = this;
+        int mask, writes, calls, requests;
+        boolean refuse, failDispatch, failAfter, unreadable;
+        int get(int uid, int fallback) { check(uid == UID); return mask; }
+        int getUidPolicy(int uid) {
+            if (unreadable) throw new IllegalStateException();
+            return get(uid, 0);
+        }
+        void delete(int uid) { throw new AssertionError(); }
+        void put(int uid, int policy) { check(uid == UID); mask = policy; writes++; }
+        void addUidPolicy_enforcePermission() { calls++; if (refuse) throw new SecurityException(); }
+        void uidPolicyChanged(int uid, int old, int now) {
+            check(now == (old | POLICY_LOCKDOWN_VPN));
+            if (failAfter) throw new IllegalStateException();
+        }
+        void setRequireVpnForUids(boolean add, List<Range<Integer>> ranges) {
+            check(add && Thread.holdsLock(mUidRulesFirstLock));
+            check(ranges.equals(List.of(new Range<>(UID, UID))));
+            if (failDispatch) throw new IllegalStateException();
+            requests++;
+        }
+        @@POLICY@@
+    }
+    static class Process {
+        static final int FIRST_APPLICATION_UID = 10000, LAST_APPLICATION_UID = 19999, SYSTEM_UID = 1000;
+        static int myUid() { return SYSTEM_UID; }
+    }
+    static class Manifest {
+        static class permission {
+            static final String INTERNET = "internet", BIND_VPN_SERVICE = "vpn";
+        }
+    }
+    static class ApplicationInfo {
+        static final int FLAG_SYSTEM = 1, FLAG_UPDATED_SYSTEM_APP = 2, FLAG_SUSPENDED = 4,
+                FLAG_INSTALLED = 8;
+        int uid = UID, flags = FLAG_INSTALLED;
+        String packageName = TRIAL;
+        boolean enabled = true, instant, privileged, platform;
+        boolean isInstantApp() { return instant; }
+        boolean isPrivilegedApp() { return privileged; }
+        boolean isSignedWithPlatformKey() { return platform; }
+    }
+    static class ServiceInfo { String permission = "vpn"; }
+    record Signature(byte value) { byte[] toByteArray() { return new byte[]{value}; } }
+    static class SigningInfo {
+        boolean multiple, past;
+        Signature[] signers = {new Signature((byte)7)};
+        boolean hasMultipleSigners() { return multiple; }
+        boolean hasPastSigningCertificates() { return past; }
+        Signature[] getApkContentsSigners() { return signers; }
+    }
+    static class PackageInfo {
+        String packageName = TRIAL, sharedUserId;
+        boolean isApex;
+        ApplicationInfo applicationInfo = new ApplicationInfo();
+        String[] requestedPermissions = {"internet"};
+        ServiceInfo[] services;
+        SigningInfo signingInfo = new SigningInfo();
+        long firstInstallTime = 1, lastUpdateTime = 2, version = 3;
+        long getLongVersionCode() { return version; }
+    }
+    static class PackageManager {
+        static final int GET_PERMISSIONS=1, GET_SERVICES=2, MATCH_DISABLED_COMPONENTS=4,
+                MATCH_DIRECT_BOOT_AWARE=8, MATCH_DIRECT_BOOT_UNAWARE=16,
+                GET_SIGNING_CERTIFICATES=32, PERMISSION_GRANTED=0;
+        static class NameNotFoundException extends Exception {}
+        PackageInfo pkg = new PackageInfo();
+        int permission;
+        String[] names = {TRIAL};
+        PackageInfo getPackageInfo(String name, int flags) throws NameNotFoundException {
+            check(flags == 63);
+            if (pkg == null) throw new NameNotFoundException();
+            return pkg;
+        }
+        String[] getPackagesForUid(int uid) { check(uid == UID); return names; }
+        int checkPermission(String permission, String name) { return this.permission; }
+    }
+    static class UserManager {
+        static final String DISALLOW_CONFIG_VPN = "no_vpn";
+        boolean restricted;
+        boolean hasUserRestriction(String key) { return restricted; }
+    }
+    static class VpnManager {
+        String always, user = "another.vpn";
+        VpnManager getVpnConfig(int owner) { check(owner == 0); return this; }
+        String getAlwaysOnVpnPackageForUser(int owner) { check(owner == 0); return always; }
+    }
+    static class AppOpsManager {
+        static final String OPSTR_ACTIVATE_VPN = "vpn", OPSTR_ACTIVATE_PLATFORM_VPN = "platform";
+        static final int MODE_IGNORED = 1;
+        int normal = 1, platform = 1;
+        int checkOpRawNoThrow(String op, int uid, String name, String tag) {
+            check(uid == UID && TRIAL.equals(name));
+            return op.equals("vpn") ? normal : platform;
+        }
+    }
+    static class Activity {
+        PackageManager pm = new PackageManager();
+        UserManager user = new UserManager();
+        VpnManager vpn = new VpnManager();
+        AppOpsManager ops = new AppOpsManager();
+        int owner, toast;
+        boolean finishing, destroyed;
+        PackageManager getPackageManager() { return pm; }
+        int getUserId() { return owner; }
+        boolean isFinishing() { return finishing; }
+        boolean isDestroyed() { return destroyed; }
+        <T> T getSystemService(Class<T> c) {
+            return c.cast(c == VpnManager.class ? vpn : c == UserManager.class ? user : ops);
+        }
+        int restore;
+        String getString(int id) { restore = id; return "restore"; }
+        String getString(int id, String name, String undo) {
+            check(name.equals(TRIAL) && undo.equals("restore"));
+            return name;
+        }
+    }
+    static class Preference {
+        boolean visible;
+        Predicate<Preference> click;
+        void setOnPreferenceClickListener(Predicate<Preference> cb) { click = cb; }
+        void setVisible(boolean value) { visible = value; }
+    }
+    static class android { static class R { static class string { static int cancel; } } }
+    static class AlertDialog {
+        static final int BUTTON_POSITIVE = 1;
+        Consumer<AlertDialog> dismiss;
+        BiConsumer<AlertDialog,Integer> confirm;
+        boolean guarded;
+        static class Builder {
+            AlertDialog d = new AlertDialog();
+            Builder(Activity a) {}
+            Builder setTitle(int title) { return this; }
+            Builder setMessage(String message) { return this; }
+            Builder setNegativeButton(int id, Object ignored) { return this; }
+            Builder setPositiveButton(int id, BiConsumer<AlertDialog,Integer> cb) {
+                d.confirm = cb; return this;
+            }
+            AlertDialog create() { return d; }
+        }
+        void setOnDismissListener(Consumer<AlertDialog> cb) { dismiss = cb; }
+        void show() {}
+        AlertDialog getButton(int button) { check(button == BUTTON_POSITIVE); return this; }
+        void setFilterTouchesWhenObscured(boolean guard) { guarded = guard; }
+        void dismiss() { dismiss.accept(this); }
+        void yes() { confirm.accept(this, BUTTON_POSITIVE); }
+    }
+    static class Toast {
+        static final int LENGTH_LONG = 1;
+        static Toast makeText(Activity a, int text, int duration) { a.toast = text; return new Toast(); }
+        void show() {}
+    }
+    static class Page {
+        static class AppItem {
+            int key = UID;
+            static class Uids extends ArrayList<Integer> { int keyAt(int index) { return get(index); } }
+            Uids uids = new Uids();
+            AppItem() { uids.add(UID); }
+        }
+        static class Switch {
+            boolean enabled = true, visible = true;
+            boolean isEnabled() { return enabled; }
+            boolean isVisible() { return visible; }
+        }
+        boolean resumed = true;
+        boolean isResumed() { return resumed; }
+        AppItem mAppItem = new AppItem();
+        String mPackageName = TRIAL;
+        Set<String> mPackages = new HashSet<>(List.of(TRIAL));
+        Switch mRestrictAll = new Switch(), mRestrictCellular = new Switch(),
+                mRestrictWifi = new Switch(), mRestrictVpn = new Switch();
+        @@FIELD@@
+    }
+    Page page = new Page();
+    @@HELPER@@
+    Activity activity = new Activity();
+    PackageInfo pkg = activity.pm.pkg;
+    ApplicationInfo app = pkg.applicationInfo;
+    Preference row = new Preference();
+    NetworkPolicyManager service = new NetworkPolicyManager();
+    int refreshes;
+    TiroRequireVpn action = new TiroRequireVpn(activity, row, service, TRIAL, UID,
+            () -> page.tiroCurrentTarget(UID, TRIAL), () -> refreshes++);
+    AlertDialog open() {
+        action.update();
+        check(row.visible && row.click.test(row));
+        check(action.dialog != null && action.dialog.guarded && service.calls == 0);
+        return action.dialog;
+    }
+    static void stale(Consumer<Fixture> change) {
+        Fixture t = new Fixture();
+        AlertDialog dialog = t.open();
+        change.accept(t);
+        dialog.yes();
+        check(t.service.calls == 0 && t.service.requests == 0 && t.service.writes == 0);
+    }
+    public static void main(String[] args) throws Exception {
+        pin = args.length == 0 ? new byte[0] : MessageDigest.getInstance("SHA-256").digest(new byte[]{7});
+        Fixture f = new Fixture();
+        if (pin.length == 0) {
+            f.action.update();
+            check(!f.row.visible && f.row.click.test(f.row));
+            check(f.action.dialog == null && f.service.calls == 0);
+            System.out.println("PASS disabled by default");
+            return;
+        }
+        for (String name : List.of("org.example.a", "org.example.b", "org.redmagicworkstation.desktop",
+                "org.redmagicworkstation.archterminal", "com.termux", "com.tailscale.ipn")) {
+            f.pkg.packageName = f.app.packageName = name;
+            check(TiroRequireVpn.ordinary(f.pkg, UID, name));
+            var other = new TiroRequireVpn(f.activity, f.row, f.service, name, UID, () -> true, () -> {});
+            other.update();
+            check(!f.row.visible && f.row.click.test(f.row) && other.dialog == null && f.service.calls == 0);
+        }
+        for (int invalid : new int[]{-1, 0, 1000, 9999, 20000, 110234}) {
+            f.app.uid = invalid;
+            check(!TiroRequireVpn.ordinary(f.pkg, invalid, f.pkg.packageName));
+        }
+        for (int mask = 0; mask < 16; mask++) {
+            for (int extra : new int[]{0, 1, 4, 0x100}) {
+                Fixture t = new Fixture();
+                int old = (mask << 15) | extra;
+                t.service.mask = old;
+                t.action.update();
+                boolean expected = mask == 0 || mask == 1 || mask == 2;
+                check(t.row.visible == expected);
+                if (expected) {
+                    AlertDialog d = t.open();
+                    check(t.activity.restore == (mask == 1 ? R.string.tiro_require_restore_mobile
+                            : mask == 2 ? R.string.tiro_require_restore_wifi
+                            : R.string.tiro_require_restore_both));
+                    d.yes();
+                    d.yes();
+                    check(t.service.calls == 1 && t.service.writes == 1 && t.service.requests == 1);
+                    check(t.service.mask == (old | POLICY_LOCKDOWN_VPN));
+                    check(t.refreshes == 1 && t.activity.toast == R.string.tiro_require_saved);
+                    t.action.update();
+                    check(!t.row.visible);
+                } else {
+                    check(t.row.click.test(t.row) && t.action.dialog == null && t.service.calls == 0);
+                }
+            }
+        }
+        stale(t -> t.action.dialog.dismiss());
+        stale(t -> t.action.stop());
+        stale(t -> t.page.resumed = false);
+        stale(t -> t.page.mAppItem.key++);
+        stale(t -> t.page.mAppItem.uids.set(0, UID + 1));
+        stale(t -> t.page.mAppItem.uids.add(UID + 1));
+        stale(t -> t.page.mPackageName = "other");
+        stale(t -> t.page.mPackages.add("other"));
+        stale(t -> t.page.mRestrictAll.enabled = false);
+        stale(t -> t.page.mRestrictWifi.visible = false);
+        stale(t -> t.page.mRestrictCellular = null);
+        stale(t -> t.page.mRestrictVpn.enabled = false);
+        stale(t -> t.activity.finishing = true);
+        stale(t -> t.activity.destroyed = true);
+        stale(t -> t.activity.owner = 10);
+        stale(t -> t.activity.user.restricted = true);
+        stale(t -> t.activity.pm.pkg = null);
+        stale(t -> t.activity.pm.permission = -1);
+        stale(t -> t.activity.pm.names = new String[]{TRIAL,"org.example.other"});
+        stale(t -> t.activity.pm.names = null);
+        stale(t -> t.app.uid++);
+        stale(t -> t.app.packageName = "org.example.other");
+        stale(t -> t.pkg.packageName = "org.example.other");
+        stale(t -> t.pkg.sharedUserId = "shared");
+        stale(t -> t.pkg.isApex = true);
+        stale(t -> t.app.enabled = false);
+        stale(t -> t.app.instant = true);
+        stale(t -> t.app.privileged = true);
+        stale(t -> t.app.platform = true);
+        for (int flags : new int[]{0, 9, 10, 12}) stale(t -> t.app.flags = flags);
+        stale(t -> t.pkg.firstInstallTime++);
+        stale(t -> t.pkg.lastUpdateTime++);
+        stale(t -> t.pkg.version++);
+        stale(t -> t.pkg.requestedPermissions = new String[0]);
+        stale(t -> t.pkg.services = new ServiceInfo[]{new ServiceInfo()});
+        stale(t -> t.pkg.signingInfo.multiple = true);
+        stale(t -> t.pkg.signingInfo.past = true);
+        stale(t -> t.pkg.signingInfo.signers = new Signature[]{new Signature((byte)8)});
+        stale(t -> t.activity.vpn.always = TRIAL);
+        stale(t -> t.activity.vpn.user = TRIAL);
+        stale(t -> t.activity.vpn.user = null);
+        stale(t -> t.activity.vpn = null);
+        stale(t -> t.activity.ops.normal = 0);
+        stale(t -> t.activity.ops.platform = 4);
+        stale(t -> t.activity.ops.normal = -1);
+        stale(t -> t.service.unreadable = true);
+        stale(t -> t.service.mask = 1);
+        for (int failure = 0; failure < 3; failure++) {
+            Fixture t = new Fixture();
+            t.service.refuse = failure == 0;
+            t.service.failAfter = failure == 1;
+            t.service.failDispatch = failure == 2;
+            t.open().yes();
+            check(t.service.calls == 1 && t.service.writes == (failure == 0 ? 0 : 1));
+            check(t.service.requests == (failure == 1 ? 1 : 0));
+            check(t.activity.toast == (failure == 2 ? R.string.tiro_require_saved : R.string.tiro_require_unknown));
+        }
+        check(Slog.errors == 1);
+        System.out.println("PASS 64 masks, stale confirmations, partial failures (" + checks + " checks)");
+    }
+}

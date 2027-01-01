@@ -1,0 +1,10 @@
+<resources>
+    <string name="tiro_require_title">Require VPN</string>
+    <string name="tiro_require_summary">Turn off Wi-Fi and mobile data for this app outside a VPN</string>
+    <string name="tiro_require_message">Require VPN for %1$s?\n\nWi-Fi and mobile data will be disabled for this app outside a VPN. Internet access may stop. Tailscale may need an exit node and can still reach peers.\n\nThis requests a policy. It does not select a VPN, verify the path, or guarantee that existing connections close. Close the app first. Work handed to other apps may use their own network access.\n\n%2$s</string>
+    <string name="tiro_require_restore_mobile">To undo, turn mobile data back on here. Leave Wi-Fi off.</string>
+    <string name="tiro_require_restore_wifi">To undo, turn Wi-Fi back on here. Leave mobile data off.</string>
+    <string name="tiro_require_restore_both">To undo, turn Wi-Fi and mobile data back on here.</string>
+    <string name="tiro_require_saved">VPN requirement saved. Enforcement is unverified.</string>
+    <string name="tiro_require_unknown">Could not confirm the change. Check both switches again.</string>
+</resources>
