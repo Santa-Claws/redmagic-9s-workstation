@@ -42,3 +42,16 @@ Keep LAN policy independent of routing. [Android 16 local network protection](ht
 ## Settings validation on tiro
 
 The [Settings module](../../modules/nubia-settings/README.md) adds a UID policy summary and a link to Android VPN settings. All 32 host combinations passed. On LineageOS 23.2 the signed app update displayed a restricted-network summary for a test app and the shortcut opened VpnSettings. No network switches were changed. [Android VPN routing](https://developer.android.com/develop/connectivity/vpn) remains under the client’s control. Tunnel loss, LAN, IPv6, DNS, Tailscale exit routes and Linux guest traffic remain untested.
+
+### Follow-up on the Owner profile
+
+A separate [Route Check](../../modules/route-check) run changed only the disposable app. Each row used a fresh process on Wi-Fi with no active tunnel for the app. TCP tests used port 443.
+
+| Policy | Default | IPv4 | IPv6 | Name lookup | IPv4 loopback |
+| --- | --- | --- | --- | --- | --- |
+| Initial | Wi-Fi | OK | ConnectException | OK | OK |
+| Network access off | None | SocketException | SocketException | UnknownHostException | SocketException |
+| Wi-Fi and mobile off, VPN allowed | None | SocketException | SocketException | UnknownHostException | SocketException |
+| Initial policy restored | Wi-Fi | OK | ConnectException | OK | OK |
+
+Settings showed “VPN required by policy” in the third case. This establishes the observed no-tunnel behavior for these probes only. IPv6 lacked a positive control. DNS may be cached. No connected VPN, transition, physical LAN, guest UID or cellular path was tested. Treat especially the loopback failure as a reason to test Linux integration separately before applying restrictions to a terminal.
