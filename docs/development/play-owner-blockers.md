@@ -10,7 +10,7 @@ The [December 21 signed catalog replay](play-catalog-generation.md) selects Core
 
 ## 2. Join startup before attempting login
 
-First confirm [the singleton provider decision before app bind](play-sdk-core-init.md). Both signed Core versions reach an expected denial in the unlocked Owner model. The 1011 pairing places the provider in the main process. Keep cross-user permissions denied while checking the real package scan and provider metadata.
+The [provider decision before app bind](play-sdk-core-init.md) denied both signed Core versions in the unlocked Owner model. The 1011 pairing places the provider in the main process. [Scanning the packages](play-sdk-core-provider.md) preserved the flag. A disabled-by-default prototype returned private per-user metadata only for the reviewed router in that pairing. Cross-user permissions stayed denied. Live process startup, acquisition and replacement remain unverified.
 
 The [source overlay](play-services-source.md) passed all four API comparisons against stock. All 7,172 stock class files matched in the [unboosted services replay](play-services-graph.md) and the disabled candidate compiled. The [framework startup gate](play-services-callers.md) stays closed. The [SDK reader trial](play-services-read-trial.md) used a private protocol. The [upstream companion build](play-services-bundle-app.md) retains privileged calls. Neither implements an ordinary production connection.
 

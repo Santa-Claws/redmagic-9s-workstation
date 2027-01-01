@@ -1,0 +1,246 @@
+
+    private static final String ROUTER = CORE + ".chimera.container.router.SingletonComponentRouterProvider";
+    private static final String AUTHORITY = "com.google.android.chimera.router.singleton";
+    private static final int SINGLE = ProviderInfo.FLAG_SINGLE_USER;
+    private static final long UNAWARE = PackageManager.GET_PROVIDERS | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
+
+    @Test public void deniedPermissionAndGeneration() throws Exception {
+        var f = scanned().f;
+        var trial = new TrialResolver(f.state);
+        var stock = new StockResolver(f.state);
+        var original = stock.direct(AUTHORITY, UNAWARE, 0);
+        try {
+            stock.local(original);
+            fail("unexpected singleton result");
+        } catch (SecurityException expected) {
+            assertTrue(expected.getMessage().contains("INTERACT_ACROSS_USERS"));
+        }
+        var direct = trial.direct(AUTHORITY, UNAWARE, 0);
+        if (MERGED) {
+            assertTrue(trial.local(direct));
+            assertTrue(trial.local(router(trial.process(CORE, null, f.uid, UNAWARE, 0))));
+            var unlock = PackageInfoTrial.generate(f.parsed, null, UNAWARE, 1, 2, Set.of(), Set.of(),
+                    f.state.getUserStateOrDefault(0), 0, f.state);
+            assertTrue(trial.local(router(Arrays.asList(unlock.providers))));
+        } else {
+            assertEquals(CORE + ".persistent", direct.processName);
+            assertEquals(SINGLE, direct.flags);
+            try {
+                trial.local(direct);
+                fail("unexpected historical singleton result");
+            } catch (SecurityException expected) {
+                assertTrue(expected.getMessage().contains("INTERACT_ACROSS_USERS"));
+            }
+            System.out.println("PASS historical provider unchanged, expected denial");
+        }
+    }
+
+    private static ServerView scanned() throws Exception {
+        var view = new ServerView(CORE);
+        view.owner();
+        view.f.state.setLastUpdateTime(30);
+        return view;
+    }
+
+    private static ProviderInfo router(List<ProviderInfo> providers) {
+        assertNotNull(providers);
+        var matching = providers.stream().filter(p -> ROUTER.equals(p.name)).toList();
+        assertEquals(1, matching.size());
+        return matching.get(0);
+    }
+
+    private static void checkProvider(ProviderInfo info, int flags) {
+        assertNotNull(info);
+        assertEquals(CORE, info.packageName);
+        assertEquals(ROUTER, info.name);
+        assertEquals(AUTHORITY, info.authority);
+        assertEquals(CORE, info.processName);
+        assertEquals(flags, info.flags);
+        assertTrue(info.enabled);
+        assertFalse(info.exported);
+        assertFalse(info.directBootAware);
+        assertFalse(info.grantUriPermissions);
+        assertFalse(info.forceUriPermissions);
+        assertFalse(info.multiprocess);
+        assertFalse(info.isSyncable);
+        assertEquals(0, info.initOrder);
+        assertNull(info.readPermission);
+        assertNull(info.writePermission);
+        assertEquals(0, info.pathPermissions.length);
+        assertTrue(info.uriPermissionPatterns == null || info.uriPermissionPatterns.length == 0);
+    }
+
+    private static void compareLists(List<ProviderInfo> stock, List<ProviderInfo> preview) {
+        checkProvider(router(stock), SINGLE);
+        checkProvider(router(preview), 0);
+        assertEquals(stock.size(), preview.size());
+        for (int i = 0; i < stock.size(); i++) {
+            var a = stock.get(i);
+            var b = preview.get(i);
+            assertEquals(a.name, b.name);
+            assertEquals(a.processName, b.processName);
+            assertEquals(a.authority, b.authority);
+            assertEquals(a.applicationInfo.uid, b.applicationInfo.uid);
+            assertEquals(a.exported, b.exported);
+            assertEquals(a.enabled, b.enabled);
+            assertEquals(a.grantUriPermissions, b.grantUriPermissions);
+            assertEquals(ROUTER.equals(a.name) ? 0 : a.flags, b.flags);
+        }
+    }
+
+    @Test public void afterScan() throws Exception {
+        var server = scanned();
+        var f = server.f;
+        var user = server.owner();
+        var p = f.parsed.getProviders().stream().filter(r -> ROUTER.equals(r.getName()))
+                .findFirst().orElseThrow();
+        var pi = PackageInfoUtils.generateProviderInfo(f.parsed, p, PackageManager.GET_URI_PERMISSION_PATTERNS,
+                user, f.installed.applicationInfo, 0, f.state);
+        checkProvider(pi, SINGLE);
+        var local = PackageInfoTrial.generateProviderInfo(f.parsed, p, PackageManager.GET_URI_PERMISSION_PATTERNS,
+                user, f.installed.applicationInfo, 0, f.state);
+        checkProvider(local, 0);
+        assertNotSame(pi, local);
+        assertSame(pi.applicationInfo, local.applicationInfo);
+        assertEquals(f.uid, local.applicationInfo.uid);
+        assertEquals(SINGLE, p.getFlags());
+        checkProvider(pi, SINGLE);
+        Parcel parcel = Parcel.obtain();
+        try {
+            local.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+            var copy = ProviderInfo.CREATOR.createFromParcel(parcel);
+            checkProvider(copy, 0);
+            assertEquals(f.uid, copy.applicationInfo.uid);
+            assertEquals(0, parcel.dataAvail());
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    @Test public void authorityProcessAndUnlock() throws Exception {
+        var f = scanned().f;
+        var stock = new StockResolver(f.state);
+        var trial = new TrialResolver(f.state);
+        for (long flags : new long[]{0, UNAWARE, UNAWARE | PackageManager.GET_META_DATA
+                | PackageManager.GET_URI_PERMISSION_PATTERNS}) {
+            checkProvider(stock.direct(AUTHORITY, flags, 0), SINGLE);
+            checkProvider(trial.direct(AUTHORITY, flags, 0), 0);
+            compareLists(stock.process(CORE, null, f.uid, flags, 0), trial.process(CORE, null, f.uid, flags, 0));
+        }
+        assertNull(trial.direct(AUTHORITY + ".other", 0, 0));
+        assertNull(trial.process(CORE, null, f.uid + 1, 0, 0));
+        assertNull(trial.process(CORE, "absent", f.uid, 0, 0));
+        assertNull(trial.process(CORE, null, f.uid, 0, 12));
+
+        var user = f.state.getUserStateOrDefault(0);
+        var before = PackageInfoUtils.generate(f.parsed, null, UNAWARE, 1, 2, Set.of(), Set.of(), user, 0, f.state);
+        var after = PackageInfoTrial.generate(f.parsed, null, UNAWARE, 1, 2, Set.of(), Set.of(), user, 0, f.state);
+        compareLists(Arrays.asList(before.providers), Arrays.asList(after.providers));
+        var locked = PackageInfoTrial.generate(f.parsed, null, PackageManager.GET_PROVIDERS
+                | PackageManager.MATCH_DIRECT_BOOT_AWARE, 1, 2, Set.of(), Set.of(), user, 0, f.state);
+        assertTrue(locked.providers == null ||
+                Arrays.stream(locked.providers).noneMatch(pi -> ROUTER.equals(pi.name)));
+        System.out.println("PASS registered, direct, process, unlock " + after.providers.length + " providers");
+    }
+
+    @Test public void ownerAndOtherUsers() throws Exception {
+        var server = scanned();
+        var f = server.f;
+        var owner = server.owner();
+        var trial = new TrialResolver(f.state);
+        f.state.getOrCreateUserState(10).setInstalled(true).setNotLaunched(false).setStopped(false);
+        int otherUid = android.os.UserHandle.getUid(10, f.uid);
+        for (int i = 0; i < 2; i++) {
+            checkProvider(trial.direct(AUTHORITY, UNAWARE, 0), 0);
+            var other = trial.direct(AUTHORITY, UNAWARE, 10);
+            checkProvider(other, SINGLE);
+            assertEquals(otherUid, other.applicationInfo.uid);
+            checkProvider(router(trial.process(CORE, null, otherUid, UNAWARE, 10)), SINGLE);
+        }
+        owner.setStopped(true);
+        checkProvider(trial.direct(AUTHORITY, UNAWARE, 0), SINGLE);
+        owner.setStopped(false).setNotLaunched(true);
+        checkProvider(trial.direct(AUTHORITY, UNAWARE, 0), SINGLE);
+        owner.setNotLaunched(false).setInstantApp(true);
+        checkProvider(trial.direct(AUTHORITY, UNAWARE, 0), SINGLE);
+        owner.setInstantApp(false).setEnabledState(PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER);
+        checkProvider(trial.direct(AUTHORITY, UNAWARE, 0), SINGLE);
+        owner.setEnabledState(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT);
+        com.android.server.pm.ScanTrial.override(f.state, ROUTER, 2);
+        checkProvider(trial.direct(AUTHORITY, UNAWARE, 0), SINGLE);
+        var disabled = PackageInfoTrial.generate(f.parsed, null, UNAWARE, 1, 2, Set.of(), Set.of(),
+                owner, 0, f.state);
+        assertTrue(Arrays.stream(disabled.providers).noneMatch(pi -> ROUTER.equals(pi.name)));
+        com.android.server.pm.ScanTrial.override(f.state, ROUTER, 1);
+        checkProvider(trial.direct(AUTHORITY, UNAWARE, 0), SINGLE);
+        com.android.server.pm.ScanTrial.override(f.state, ROUTER, 0);
+        checkProvider(trial.direct(AUTHORITY, UNAWARE, 0), 0);
+        owner.setInstalled(false);
+        assertNull(trial.direct(AUTHORITY, UNAWARE, 0));
+    }
+
+    @Test public void replacementAndSigning() throws Exception {
+        var view = scanned();
+        var f = view.f;
+        var trial = new TrialResolver(f.state);
+        var issued = trial.direct(AUTHORITY, UNAWARE, 0);
+        checkProvider(issued, 0);
+        trial.replace(null);
+        assertNull(trial.direct(AUTHORITY, 0, 0));
+        assertNull(trial.process(CORE, null, f.uid, 0, 0));
+        // Same manifest, signer, UID, name and version, but old provider registry.
+        trial.replace(scanned().f.state);
+        checkProvider(trial.direct(AUTHORITY, UNAWARE, 0), SINGLE);
+        checkProvider(router(trial.process(CORE, null, f.uid, UNAWARE, 0)), SINGLE);
+        trial.replace(f.state);
+        f.state.setLastUpdateTime(0);
+        checkProvider(trial.direct(AUTHORITY, 0, 0), SINGLE);
+        f.state.setLastUpdateTime(30).setLongVersionCode(f.parsed.getLongVersionCode() + 1);
+        checkProvider(trial.direct(AUTHORITY, 0, 0), SINGLE);
+        f.state.setLongVersionCode(f.parsed.getLongVersionCode()).setAppId(f.uid + 1);
+        checkProvider(trial.direct(AUTHORITY, 0, 0), SINGLE);
+        f.state.setAppId(f.uid);
+        checkProvider(trial.direct(AUTHORITY, 0, 0), 0);
+        var lastOnly = details(f.certs[f.certs.length - 1]);
+        f.state.setSigningDetails(lastOnly);
+        checkProvider(trial.direct(AUTHORITY, 0, 0), SINGLE);
+        f.state.setSigningDetails(details(f.certs));
+        checkProvider(trial.direct(AUTHORITY, 0, 0), 0);
+        f.parsed.setSigningDetails(lastOnly);
+        checkProvider(trial.direct(AUTHORITY, 0, 0), SINGLE);
+        f.parsed.setSigningDetails(details(f.certs));
+        f.state.setSigningDetails(details(f.certs[0]));
+        checkProvider(trial.direct(AUTHORITY, 0, 0), SINGLE);
+        // Prior copies do not change. A future live port must retire old records and clients.
+        checkProvider(issued, 0);
+    }
+
+    @Test public void changedDeclaration() throws Exception {
+        var f = scanned().f;
+        var trial = new TrialResolver(f.state);
+        var p = (com.android.internal.pm.pkg.component.ParsedProviderImpl) f.parsed.getProviders().stream()
+                .filter(c -> ROUTER.equals(c.getName())).findFirst().orElseThrow();
+        p.setExported(true);
+        assertEquals(SINGLE, trial.direct(AUTHORITY, 0, 0).flags);
+        p.setExported(false);
+        p.setGrantUriPermissions(true);
+        assertEquals(SINGLE, trial.direct(AUTHORITY, 0, 0).flags);
+        p.setGrantUriPermissions(false);
+        p.setReadPermission("test.permission");
+        assertEquals(SINGLE, trial.direct(AUTHORITY, 0, 0).flags);
+        p.setReadPermission(null);
+        p.setFlags(SINGLE | 1);
+        assertEquals(SINGLE | 1, trial.direct(AUTHORITY, 0, 0).flags);
+        p.setFlags(SINGLE);
+        p.setAuthority(AUTHORITY + ";other");
+        assertEquals(SINGLE, trial.direct(AUTHORITY, 0, 0).flags);
+        p.setAuthority(AUTHORITY);
+        var other = (com.android.internal.pm.pkg.component.ParsedProviderImpl) f.parsed.getProviders()
+                .stream().filter(c -> c != p).findFirst().orElseThrow();
+        String saved = other.getAuthority();
+        other.setAuthority("collision;" + AUTHORITY);
+        assertEquals(SINGLE, trial.direct(AUTHORITY, 0, 0).flags);
+        other.setAuthority(saved);
+        checkProvider(trial.direct(AUTHORITY, 0, 0), 0);
+    }

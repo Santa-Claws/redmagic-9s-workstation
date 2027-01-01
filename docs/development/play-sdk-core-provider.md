@@ -1,0 +1,38 @@
+# A private Core router in Owner
+
+**Offline prototype.** The Android 16 package scan preserves the single-user bit. With cross-user permission denied, the stock singleton decision throws. For one reviewed version, returning private, per-user metadata instead let all three tested selection paths reach the local decision. This has no effect on the installed ROM. The trial never starts Play services.
+
+## What changes
+
+[OwnerRouter](../../scripts/play-merge/sdk-core-provider/OwnerRouter.java) defaults to disabled. The [trial](../../scripts/play-merge/sdk-core-provider/test.py) works on a temporary copy of LineageOS 23.2 `PackageInfoUtils`. It compares disabled method bytecode, ignoring constant pool slot numbers and disassembler padding. A separate, renamed test class turns on a single call just before returning the fresh provider record.
+
+Only the private `com.google.android.chimera.router.singleton` authority on signed Core 264032035 can qualify. Checks cover the main process, UID, version, split paths, signing history in both package views, ordinary install state, exact provider declaration and its membership in that package. An absent, stopped, overridden, disabled or inconsistent Owner state keeps the stock behavior. The trial checks package state for a shared UID. The broader [server comparison](play-sdk-bound-server.md) also inspects all active, disabled and shared package maps outside this method.
+
+The only assignment clears `FLAG_SINGLE_USER` on the new record. The provider stays unexported. The shared parsed declaration and `ApplicationInfo` are unchanged. The trial grants no permission and leaves Android’s [cross-user restrictions](https://source.android.com/docs/devices/admin/multiuser-apps) and [URI grant checks](https://developer.android.com/guide/topics/manifest/provider-element) in place. See [why app initialization is too late](play-sdk-core-init.md) and [the independent client and server paths](play-sdk-core-lookup.md).
+
+## Evidence
+
+| Case | Observed in the Android 16 host |
+| --- | --- |
+| Ordinary package scan | Parsed the verified APK cluster without running its code. `ScanPackageUtils.applyPolicy` with flags zero, null platform package and no system update left the private provider enabled with only flag 0x40000000. |
+| Authority lookup and process query | Both records reached the local decision with a denying permission service. The original record still produced a security exception. The projected record also survived a Parcel round trip. |
+| Unlock and direct boot | The unlock query returned 42 providers. Only the router flag changed among the fields compared. A direct-boot-aware-only package query omitted it. |
+| Identity drift | Wrong signer, truncated signing history, different UID or version, a stale provider registry and unexpected declaration fields all kept stock metadata. |
+| User and component state | The other synthetic user kept the original flag. Explicit enable and disable overrides both prevented adaptation. The disabled router was absent from the ordinary package list. |
+| Older Core 263234035 | The separate persistent process retained the single-user flag and expected denial. |
+| Previous copies | A previously issued local copy stayed local when later queries became ineligible. Recheck after a clean process start. |
+
+## Reproduce
+
+Use the [server fixture inputs](play-sdk-bound-server.md) and a private empty scratch directory outside all inputs. The tests generate no installable system image.
+
+```sh
+python3 -IB scripts/play-merge/sdk-core-provider/test.py \
+    "$FROZEN" "$STOCK_OUT" "$OVERLAY_TREE" "$CATALOG" "$HOST_DEPS" "$SCRATCH"
+python3 -IB scripts/play-merge/sdk-core-provider/test.py --historical \
+    "$FROZEN" "$STOCK_OUT" "$OVERLAY_TREE" "$CATALOG" "$HOST_DEPS" "$SCRATCH"
+```
+
+The current fixture adds six cases to the 15 prior Android host tests. The historical run adds one. The test uses the pinned generated Lineage package flags, the Android 16 host's scan implementation and the frozen provider registration, process lookup, authority lookup and singleton method bodies. A synthetic package table, user list, component-name index and denying UID permission service replace live services. The index omits intent matching. Package visibility, concurrent state changes, caller authorization through Binder, production SELinux and actual client startup remain separate checks.
+
+Before integrating, test against a running disposable system server, including removal, replacement, direct boot, visibility and stale clients. The signed cluster represents a fixed language and ABI snapshot. Do not expand eligibility by name alone. This experiment cannot authorize a ROM installation or login.

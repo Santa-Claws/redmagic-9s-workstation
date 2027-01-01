@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.server.pm.parsing;
+
+import android.annotation.NonNull;
+import android.annotation.Nullable;
+import android.content.ComponentName;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
+import android.content.pm.ServiceInfo;
+import android.os.UserHandle;
+import android.util.ArrayMap;
+import android.util.Log;
+import android.util.Slog;
+
+import com.android.internal.pm.pkg.component.ComponentMutateUtils;
+import com.android.internal.pm.pkg.component.ParsedProvider;
+import com.android.internal.pm.pkg.component.ParsedProviderImpl;
+import com.android.internal.util.ArrayUtils;
+import com.android.server.pm.pkg.AndroidPackage;
+import com.android.server.pm.pkg.PackageStateInternal;
+import com.android.server.pm.pkg.PackageUserStateInternal;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static android.Manifest.permission.INTERACT_ACROSS_USERS;
+import static android.os.Process.FIRST_APPLICATION_UID;
+import static android.os.Process.PHONE_UID;
+
+/** Only provider registration and lookup. No synthetic visibility or permission grants. */
+public final class @NAME@ {
+    static final boolean DEBUG_PACKAGE_SCANNING = false;
+    static final String TAG = "trial";
+    final ArrayMap<String, ParsedProvider> mProvidersByAuthority = new ArrayMap<>();
+    final Index mProviders = new Index();
+    final Computer computer = new Computer();
+    final Users mUserManager = new Users();
+
+    static final class Users {
+        boolean exists(int id) { return id == 0 || id == 10; }
+    }
+
+    static final class Computer {
+        PackageStateInternal ps;
+        PackageStateInternal getPackageStateInternal(String name) {
+            return ps != null && name.equals(ps.getPackageName()) ? ps : null;
+        }
+    }
+
+    static final class Index {
+        final ArrayMap<ComponentName, ParsedProvider> mProviders = new ArrayMap<>();
+        // No intent matching. Use the same component-name key for the process index.
+        void addProvider(Computer computer, ParsedProvider p) {
+            if (mProviders.containsKey(p.getComponentName())) throw new AssertionError("duplicate");
+            mProviders.put(p.getComponentName(), p);
+        }
+    }
+
+    public @NAME@(PackageStateInternal ps) {
+        computer.ps = ps;
+        addProvidersLocked(computer, ps.getPkg(), false);
+    }
+
+    public ProviderInfo direct(String authority, long flags, int userId) {
+        return queryProvider(computer, authority, flags, userId);
+    }
+
+    public List<ProviderInfo> process(String process, String key, int uid, long flags, int userId) {
+        return queryProviders(computer, process, key, uid, flags, userId);
+    }
+
+    public void replace(PackageStateInternal ps) { computer.ps = ps; }
+
+    static final boolean DEBUG_MU = false;
+    static final String TAG_MU = TAG;
+    static final class ActivityManager {
+        static int checkUidPermission(String permission, int uid) {
+            if (!INTERACT_ACROSS_USERS.equals(permission) || !UserHandle.isApp(uid))
+                throw new AssertionError("unexpected permission check");
+            return PackageManager.PERMISSION_DENIED;
+        }
+    }
+
+    public boolean local(ProviderInfo pi) {
+        return !isSingleton(pi.processName, pi.applicationInfo, pi.name, pi.flags);
+    }
+
+@METHODS@
+}
