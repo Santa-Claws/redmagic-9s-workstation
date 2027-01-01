@@ -75,6 +75,18 @@ class Review(unittest.TestCase):
         self.assertNotIn("READ_SMS", report)
         self.assertNotIn("READ_PHONE_STATE", report)
 
+    def test_reselection_hint(self):
+        selected = "READ_MEDIA_VISUAL_USER_SELECTED: granted=true"
+        for dump in (DUMP, DUMP.replace("READ_MEDIA_IMAGES: granted=true",
+                                       "READ_MEDIA_IMAGES: granted=false")):
+            report = self.simulate(DUMP=dump)
+            self.assertIn("cannot prove limited access", report)
+            self.assertIn("use its pencil", report)
+            self.assertIn("even if you cancel", report)
+        for dump in (DUMP.replace(selected, selected.replace("true", "false")),
+                     DUMP.replace(selected, "POST_NOTIFICATIONS: granted=true")):
+            self.assertNotIn("pencil", self.simulate(DUMP=dump))
+
     def test_explicit_launch(self):
         self.assertIn("Opened App info", self.simulate("open"))
         self.simulate("open", LAUNCH="hidden-failure", success=False)

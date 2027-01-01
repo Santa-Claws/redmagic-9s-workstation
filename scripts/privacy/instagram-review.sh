@@ -74,6 +74,14 @@ report=$(dumpsys package "$app" 2>/dev/null | runtime_grants) ||
 echo 'Instagram in Owner — runtime grants'
 echo 'Unlisted permissions are unknown. Verify media selection and duration in Settings.'
 [ -z "$report" ] || printf '%s\n' "$report"
+# A "selected" grant can coexist with other grants or temporary compatibility state.
+# The pencil is part of Android's permission screen, when available.
+case "$report" in
+    *'READ_MEDIA_VISUAL_USER_SELECTED  granted '*)
+        echo 'Check Permissions → Photos and videos. A selected grant alone cannot prove limited access.'
+        echo 'If Allow limited access is already selected, use its pencil to review the selection.'
+        echo 'Changing the access mode can take effect even if you cancel the picker.' ;;
+esac
 # AppOps can include timestamps, attribution tags and UID overrides. Suppress raw output.
 ops=$(cmd appops get --user 0 "$app" MANAGE_EXTERNAL_STORAGE 2>/dev/null) || ops=
 case "$ops" in
