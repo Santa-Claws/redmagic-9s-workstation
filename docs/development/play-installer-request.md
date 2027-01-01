@@ -38,3 +38,5 @@ python3 -IB scripts/play-merge/installer-request/test.py "$FROZEN" "$TREE"
 **38 host checks passed.** The reviewed manifest shape failed even under simulated source approval. A hypothetical declaration exercised both positive confirmation paths. Other cases covered wrong package, signer, lineage, version, user, shared or system identity, missing verification, UID mismatch, disabled source policy, revocation, restrictions, ownership reminders, prior consent and unarchive.
 
 Android objects, signing evidence, source modes and manifest sets are test doubles. The synthetic positive case keeps the identity constant to isolate the declaration check. It does not represent a second real APK. This test does not verify signatures, mutate permissions, show UI, commit sessions, test real AppOps or establish that Store requests the required parameters. Actual prompt delivery, cancellation, ownership changes and revocation during an ongoing session remain untested.
+
+The [finalization test](play-request-declaration.md) now uses Lineage’s compiled package class and a separate ordinary publisher as a control. It also checks effects on unarchive prompts and installer storage.

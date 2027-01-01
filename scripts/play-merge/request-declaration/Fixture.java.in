@@ -1,0 +1,184 @@
+import android.content.pm.Signature;
+import android.content.pm.SigningDetails;
+import android.Manifest;
+import com.android.internal.pm.parsing.pkg.PackageImpl;
+import com.android.internal.pm.parsing.pkg.ParsedPackage;
+import com.android.internal.pm.pkg.component.ParsedUsesPermissionImpl;
+import com.android.server.pm.pkg.AndroidPackage;
+import java.nio.file.*;
+import java.security.MessageDigest;
+import java.util.*;
+
+class Fixture {
+    static final String REQUEST = Manifest.permission.REQUEST_INSTALL_PACKAGES;
+    static final String INSTALL_PACKAGES = Manifest.permission.INSTALL_PACKAGES;
+    static final String STORE = "com.android.vending";
+    static final int UID = 12345;
+    static final int PERMISSION_GRANTED = 0, MODE_ALLOWED = 0, OP_REQUEST_INSTALL_PACKAGES = 66;
+    static final String OLD = "/* OLD */", CURRENT = "/* CURRENT */";
+    static final int SDK = 37;
+    static final int VERSION = 85312740;
+    static final String CONTROL = "example.fixture.author";
+    static final String TAG = "test";
+
+    // Stand-ins only for the platform boundaries of the extracted decision methods.
+    @interface NonNull {}
+    @interface UserIdInt {}
+    static class Process { static final int SYSTEM_UID = 1000; }
+    static class PackageManagerServiceUtils {
+        static boolean isSystemOrRoot(int uid) { return uid == 0 || uid == 1000; }
+    }
+    static class Build { static class VERSION_CODES { static final int O = 26; } }
+    static class Slog { static void e(String tag, String msg) {} }
+    static class UserManager {
+        static final int DISALLOW_INSTALL_UNKNOWN_SOURCES = 1, DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY = 2;
+        int restriction;
+        boolean hasUserRestriction(int key, int user) { return key == restriction; }
+    }
+    static class AppOpsManager {
+        static final int OP_REQUEST_INSTALL_PACKAGES = 66, MODE_ALLOWED = 0, MODE_ERRORED = 2;
+    }
+    static class PackageManagerInternal {
+        static class ExternalSourcesPolicy {
+            static final int USER_TRUSTED = 1, USER_BLOCKED = 2, USER_DEFAULT = 0;
+        }
+    }
+    static class StorageManager {
+        static final int MOUNT_MODE_EXTERNAL_INSTALLER = 1, MOUNT_MODE_EXTERNAL_DEFAULT = 0;
+    }
+    static class PackageManager { static final int PERMISSION_GRANTED = 0; }
+    final UserManager mUserManager = new UserManager();
+    final Fixture mExternalSourcesPolicy = this, mIAppOpsService = this,
+            mContext = this, mIPackageManager = this;
+    final Map<String, AndroidPackage> mPackages = new HashMap<>();
+    int mode = 3;
+    int getPackageUidInternal(String name, int flags, int user, int caller) {
+        return mPackages.containsKey(name) && user == 0 ? UID : -1;
+    }
+    boolean isInstantAppInternal(String name, int user, int caller) { return false; }
+    int checkOperation(int op, int uid, String name) {
+        if (uid != UID || !mPackages.containsKey(name) || op != OP_REQUEST_INSTALL_PACKAGES)
+            throw new AssertionError();
+        return mode;
+    }
+    int checkCallingOrSelfPermission(String permission) { return -1; }
+    int checkUidPermission(String permission, int uid) { return -1; }
+
+    /* SOURCE */
+    int storage(int uid, String[] packagesForUid) {
+        /* STORAGE */
+    }
+    record Caller(AndroidPackage getAndroidPackage) {}
+    boolean prompt;
+    void requestUnarchiveConfirmation(String name, Object receiver, Object user) { prompt = true; }
+    void archiveDecision(Caller callerPs) {
+        String packageName = "example.archived";
+        Object statusReceiver = null, userHandle = null;
+        boolean showUnarchivalConfirmation = false;
+        /* ARCHIVE */
+        throw new AssertionError("unexpected privileged path");
+    }
+
+    static String digest(byte[] bytes) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+    static boolean matches(SigningDetails details, List<String> chain) throws Exception {
+        var current = details.getSignatures();
+        var lineage = details.getPastSigningCertificates();
+        return current.length == 1 && lineage.length == 2 &&
+                chain.get(1).equals(digest(current[0].toByteArray())) &&
+                chain.get(0).equals(digest(lineage[0].toByteArray())) &&
+                chain.get(1).equals(digest(lineage[1].toByteArray()));
+    }
+    static SigningDetails verifyFile(Path file) throws Exception {
+        /* VERIFY */
+    }
+
+    int count;
+    void check(boolean ok) {
+        if (!ok) throw new AssertionError("case " + (count+1));
+        count++;
+    }
+    void run(boolean catalog) throws Exception {
+        String name = catalog ? STORE : CONTROL;
+        var model = PackageImpl.forTesting(name, "artifact0.apk");
+        model.setTargetSdkVersion(SDK).setVersionCode(VERSION);
+        Map<String,String> expected = new TreeMap<>();
+        if (catalog) {
+            for (String line : Files.readAllLines(Path.of("inventory"))) {
+                String[] fields = line.split("=", -1);
+                if (fields.length != 2 || expected.put(fields[0], fields[1]) != null)
+                    throw new IllegalArgumentException();
+            }
+            check(expected.size() == 7 && expected.containsKey(""));
+            String[] ids = expected.keySet().stream().skip(1).toArray(String[]::new);
+            String[] paths = new String[6];
+            for (int i = 1; i <= 6; ++i) paths[i-1] = "artifact" + i + ".apk";
+            model.asSplit(ids, paths, new int[6], null);
+            // Projection of the two names already checked by AAPT2. No new declaration.
+            model.addUsesPermission(new ParsedUsesPermissionImpl(INSTALL_PACKAGES,0,Set.of()));
+        } else {
+            // A different, hypothetical publisher's own explicit ordinary manifest request.
+            model.addUsesPermission(new ParsedUsesPermissionImpl(REQUEST,0,Set.of()));
+        }
+        ParsedPackage parsedPackage = model.hideAsParsed();
+        if (catalog) {
+            for (int i = 0; i < 7; ++i) {
+                var details = verifyFile(Path.of("artifact" + i + ".apk"));
+                if (i == 0) parsedPackage.setSigningDetails(details);
+            }
+            check(matches(parsedPackage.getSigningDetails(), List.of(OLD,CURRENT)));
+        }
+        var requests = Set.copyOf(parsedPackage.getRequestedPermissions());
+        check(requests.equals(Set.of(catalog ? INSTALL_PACKAGES : REQUEST)));
+        check(Arrays.stream(ParsedPackage.class.getMethods()).noneMatch(m ->
+                Set.of("addUsesPermission","addImplicitPermission").contains(m.getName())));
+        record Setting(int getAppId) {}
+        var pkgSetting = new Setting(UID);
+        /* FINALIZE */
+        check(pkg == parsedPackage && pkg.getUid() == UID && pkg.getPackageName().equals(name));
+        check(pkg.getLongVersionCode() == VERSION && pkg.getTargetSdkVersion() == SDK);
+        check(pkg.getRequestedPermissions().equals(requests));
+        check(pkg.getUsesPermissionMapping().keySet().equals(requests));
+        if (catalog) {
+            check(matches(pkg.getSigningDetails(), List.of(OLD,CURRENT)));
+            var splits = pkg.getSplits();
+            check(splits.size() == 7 && splits.get(0).getName() == null);
+            for (var split : splits) {
+                String key = split.getName() == null ? "" : split.getName();
+                var path = Path.of(split.getPath());
+                check(path.toString().matches("artifact[0-6]\\.apk"));
+                check(digest(Files.readAllBytes(path)).equals(expected.remove(key)));
+            }
+            check(expected.isEmpty());
+        }
+        mPackages.put(name, pkg);
+        for (int op : new int[]{3, 2, 1, 0}) {
+            mode = op;
+            check(canRequestPackageInstalls(name, UID, 0, false) == (!catalog && mode == MODE_ALLOWED));
+            check(storage(UID, new String[]{name}) == (mode == MODE_ALLOWED ?
+                    StorageManager.MOUNT_MODE_EXTERNAL_INSTALLER : StorageManager.MOUNT_MODE_EXTERNAL_DEFAULT));
+            prompt = false;
+            try {
+                archiveDecision(new Caller(pkg));
+                check(!catalog && prompt);
+            } catch (SecurityException denial) {
+                check(catalog && !prompt);
+            }
+        }
+        for (int restriction : new int[]{1,2}) {
+            mUserManager.restriction = restriction;
+            check(!canRequestPackageInstalls(name,UID,0,false));
+        }
+        try {
+            canRequestPackageInstalls(name,UID+1,0,true);
+            throw new AssertionError();
+        } catch (SecurityException expectedDenial) { count++; }
+        System.out.println(count + " checks PASS " +
+                (catalog ? "verified Store request rejected" : "unrelated ordinary declaration has other consumers"));
+    }
+    public static void main(String[] args) throws Exception {
+        new Fixture().run(false);
+        if (args.length == 1 && "catalog".equals(args[0])) new Fixture().run(true);
+    }
+}
