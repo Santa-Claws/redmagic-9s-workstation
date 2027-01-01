@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.server.compat;
+
+import android.content.pm.ApplicationInfo;
+import com.android.internal.compat.AndroidBuildClassifier;
+import com.android.internal.pm.parsing.pkg.PackageImpl;
+import com.android.server.compat.config.XmlParser;
+import com.android.server.pm.parsing.pkg.AndroidPackageUtils;
+import java.io.ByteArrayInputStream;
+import java.util.Base64;
+
+/** Observe the production decision engine without registering or invoking a permissioned service. */
+public final class Eligibility {
+    private static final long REMOVE_TEST_BASE = 133396946L;
+    private static final long SDK_37_CONTROL = 378605160L;
+    private static final String DECLARATIONS = "@SERVICES_XML@";
+
+    private static void check(boolean ok) {
+        if (!ok) throw new AssertionError("compatibility check");
+    }
+
+    private static boolean decision(CompatConfig config, long id, ApplicationInfo app) {
+        CompatChange change = config.getCompatChange(id);
+        check(change != null); // Unknown IDs default to enabled.
+        return config.isChangeEnabled(change, app);
+    }
+
+    public static void before(PackageImpl pkg) throws Exception {
+        AndroidBuildClassifier build = new AndroidBuildClassifier();
+        check(build.isFinalBuild() && build.platformTargetSdk() == 36);
+        // No Context-backed overrides. Only the stock in-memory config reader and evaluator.
+        CompatConfig config = new CompatConfig(build, null);
+        var rules = XmlParser.read(new ByteArrayInputStream(Base64.getDecoder().decode(DECLARATIONS)));
+        check(rules.getCompatChange().size() == 117);
+        for (var rule : rules.getCompatChange()) {
+            check(config.getCompatChange(rule.getId()) == null);
+            config.addChange(new CompatChange(rule));
+        }
+        check(config.lookupChangeId("REMOVE_ANDROID_TEST_BASE") == REMOVE_TEST_BASE);
+        check(config.getCompatChange(REMOVE_TEST_BASE).getEnableSinceTargetSdk() == 30);
+        check(config.getCompatChange(SDK_37_CONTROL).getEnableSinceTargetSdk() == 37);
+        System.out.println("COMPAT XML OK");
+
+        ApplicationInfo app = AndroidPackageUtils.generateAppInfoWithoutState(pkg);
+        check(pkg.getPackageName().equals(app.packageName) && !app.isSystemApp());
+        check(app.targetSdkVersion == 37 && pkg.getTargetSdkVersion() == 37);
+        ApplicationInfo boundary = new ApplicationInfo(app);
+        boundary.targetSdkVersion = 29;
+        check(!decision(config, REMOVE_TEST_BASE, boundary));
+        boundary.targetSdkVersion = 30;
+        check(decision(config, REMOVE_TEST_BASE, boundary));
+        check(!decision(config, SDK_37_CONTROL, app)); // Capped by the platform version.
+        System.out.println("COMPAT BOUNDARY OK");
+
+        boolean enabled = decision(config, REMOVE_TEST_BASE, app);
+        check(enabled && enabled == (pkg.getTargetSdkVersion() > 29));
+        noTestLibraries(pkg);
+        System.out.println("COMPAT LOCAL ENABLED");
+    }
+
+    // Neither a manifest dependency nor an implicit base dependency via android.test.runner.
+    public static void noTestLibraries(PackageImpl pkg) {
+        for (String lib : new String[] {"android.test.base", "android.test.runner"}) {
+            check(!pkg.getUsesLibraries().contains(lib) && !pkg.getUsesOptionalLibraries().contains(lib));
+        }
+    }
+}

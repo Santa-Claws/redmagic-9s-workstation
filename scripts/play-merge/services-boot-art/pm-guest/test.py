@@ -100,7 +100,11 @@ def verify(lines):
     print(*markers, sep="\n")
 
 
-def stage(frozen, out, catalog, work):
+def stage(frozen, out, catalog, work, *, source=HERE / "Cluster.java", extra=(),
+          dex=DEX, dependencies=()):
+    """A trial may compile additional Java inputs with its own mandatory DEX pin."""
+    require(not (source != HERE / "Cluster.java" or extra or dependencies) or dex != DEX,
+            "modified scan requires a separate digest")
     files = cluster(frozen, out, catalog)
     binder = run_path(str(pin(BINDER / "test.py",
             "294a6656e866cdede8bf3f395520fda0a63eecc2151797ee7ce51c7f10c0012d")))
@@ -129,16 +133,17 @@ def stage(frozen, out, catalog, work):
                               else None, timeout=180, check=True).stdout
 
     binder["native"](execute, frozen, clang, product, work)
+    cp = os.pathsep.join(map(str, (framework, services, *dependencies)))
     execute("javac", "-J-Xmx448m", "-proc:none", "-source", "17", "-target", "17", "-Xlint:-options",
-            "-XDstringConcat=inline", "-cp", f"{framework}:{services}", "-sourcepath", "", "-d", "classes",
-            HERE / "Cluster.java", HERE / "Smoke.java", HERE / "Empty.java")
+            "-XDstringConcat=inline", "-cp", cp, "-sourcepath", "", "-d", "classes",
+            source, HERE / "Smoke.java", HERE / "Empty.java", *extra)
     classes = sorted((work / "classes").rglob("*.class"))
     execute("java", "-Xmx512m", "-cp", d8, "com.android.tools.r8.D8", "--release", "--min-api", "36",
             "--lib", sdk, "--classpath", framework, "--classpath", services, "--output", ".", *classes)
     with ZipFile(work / "fixture.jar", "x") as jar:
         info = ZipInfo("classes.dex")
         info.extra = b"\xfe\xca\x03\x00\x00\x00\x00"  # align DEX start at 48
-        jar.writestr(info, read(work / "classes.dex", DEX))
+        jar.writestr(info, read(work / "classes.dex", dex))
     pack(binder, work, files)
     inputs = execute("python3", "-IB", "pack.py")
     pin(work / "init", "0c4713b21e69c0a9c3fb9f666c429ff3f11311110aa46c53ee4e7f6ae67445df")

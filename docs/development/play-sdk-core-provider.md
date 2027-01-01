@@ -36,3 +36,18 @@ python3 -IB scripts/play-merge/sdk-core-provider/test.py --historical \
 The current fixture adds six cases to the 15 prior Android host tests. The historical run adds one. The test uses the pinned generated Lineage package flags, the Android 16 host's scan implementation and the frozen provider registration, process lookup, authority lookup and singleton method bodies. A synthetic package table, user list, component-name index and denying UID permission service replace live services. The index omits intent matching. Package visibility, concurrent state changes, caller authorization through Binder, production SELinux and actual client startup remain separate checks.
 
 Before integrating, test against a running disposable system server, including removal, replacement, direct boot, visibility and stale clients. The signed cluster represents a fixed language and ABI snapshot. Do not expand eligibility by name alone. This experiment cannot authorize a ROM installation or login.
+
+## ARM64 comparison
+
+Use the [stock guest inputs](play-services-arm-pm.md). Run as an unprivileged user with a private scratch directory outside all inputs.
+
+```sh
+python3 -IB scripts/play-merge/sdk-core-provider/guest/test.py \
+    "$FROZEN" "$STOCK_OUT" "$CATALOG" "$SCRATCH"
+```
+
+A separate pinned DEX repeats the signed 264032035 cluster scan in the offline Android 16 ART guest. It then exercises both implementations with the same parsed package and synthetic user snapshots. Android denied the stock singleton decision. The direct lookup and both 42-entry lists reached the local decision with the preview enabled. Each list changed one provider. The comparison checks every serialized byte, with one accommodation for independent generation. The fixture temporarily aligns ApplicationInfo.createTimestamp during serialization and restores it immediately. The only remaining difference is the single-user bit in the router's flags. A second check decodes both native Parcels, restores that bit on a detached copy and compares them again.
+
+A disabled component can still have a generated record in a direct internal lookup. The trial preserved the stock flag on that record and the ordinary package list omitted it. The second synthetic user, a stopped package and an unexpected long version all retained stock behavior. The runner rejected 14 missing or duplicated trace markers. The [independent stock compatibility check](play-services-arm-compat.md) covers the library decision made during package scanning.
+
+The guest uses actual Android package parsing, signing checks, scan policy, package generation and native Parcel operations. It still substitutes the user, registry and permission fixtures from the host comparison. It never loads Google code. The [lifetime experiment](play-sdk-core-retire.md) shows why this test cannot promise to revoke an existing provider reference.

@@ -48,6 +48,35 @@ def resolution(pm, projected):
     return name, (HERE / "Resolve.java.in").read_text().replace("@METHODS@", methods).replace("@NAME@", name)
 
 
+def flag_classes(base, out):
+    # The host runtime and optimized guest omit these generated flag classes. Keep the ROM values.
+    flag = "android.content.pm.flags-aconfig-java"
+    jar = verify(base / "frameworks/base" / flag / "android_common/javac" / (flag + ".jar"),
+                 "a7c729662165a723c371c786a19151266e24f7441c19ca422e9bbcdc2f30a307")
+    with ZipFile(jar) as z:
+        for cls in ("Flags", "FeatureFlags", "FeatureFlagsImpl"):
+            path = "android/content/pm/" + cls + ".class"
+            target = out / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as dst:
+                dst.write(z.read(path))
+
+
+def sources(write, identity, origin):
+    identity_pm = write("OwnerSnapshot", once(identity.read_text(), "package android.app;",
+                        "package com.android.server.pm.parsing;"))
+    source = verify(SERVER / "OwnerPackages.java",
+                    "a93aee2f4a90ef8cd1bac2088e7d7057a02b6107cd370af64c9eafa9248e9c27")
+    packages = once(source.read_text(), "package com.android.server.am;", "package com.android.server.pm.parsing;")
+    comparison = write("OwnerPackages", once(packages, "private boolean current(", "boolean current("))
+    router = (HERE / "OwnerRouter.java").read_text()
+    require(router.count("static final boolean REVIEW = false;") == 1, "review must stay off")
+    end = "        assignFieldsComponentInfoParsedMainComponent(pi, p, pkgSetting, userId);\n"
+    staged = once(origin.read_text(), end, end +
+                  "        if (OwnerRouter.REVIEW) OwnerRouter.project(pkg, p, state, userId, pkgSetting, pi);\n")
+    return staged, router, identity_pm, comparison
+
+
 def compile_trial(frozen, stock, root, env, template, identity):
     base = stock / "soong/.intermediates"
     pm = frozen / "frameworks/base/services/core/java/com/android/server/pm"
@@ -89,28 +118,8 @@ public final class ScanTrial {
 }
 """)
     build(out, scan)
-    # Robolectric's API 36 framework omits these generated flag classes. Keep the ROM values.
-    flag = "android.content.pm.flags-aconfig-java"
-    jar = verify(base / "frameworks/base" / flag / "android_common/javac" / (flag + ".jar"),
-                 "a7c729662165a723c371c786a19151266e24f7441c19ca422e9bbcdc2f30a307")
-    with ZipFile(jar) as z:
-        for cls in ("Flags", "FeatureFlags", "FeatureFlagsImpl"):
-            path = "android/content/pm/" + cls + ".class"
-            target = out / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open("xb") as dst:
-                dst.write(z.read(path))
-    identity_pm = write("OwnerSnapshot", once(identity.read_text(), "package android.app;",
-                        "package com.android.server.pm.parsing;"))
-    source = verify(SERVER / "OwnerPackages.java",
-                    "a93aee2f4a90ef8cd1bac2088e7d7057a02b6107cd370af64c9eafa9248e9c27")
-    packages = once(source.read_text(), "package com.android.server.am;", "package com.android.server.pm.parsing;")
-    comparison = write("OwnerPackages", once(packages, "private boolean current(", "boolean current("))
-    router = (HERE / "OwnerRouter.java").read_text()
-    require(router.count("static final boolean REVIEW = false;") == 1, "review must stay off")
-    end = "        assignFieldsComponentInfoParsedMainComponent(pi, p, pkgSetting, userId);\n"
-    staged = once(origin.read_text(), end, end +
-                  "        if (OwnerRouter.REVIEW) OwnerRouter.project(pkg, p, state, userId, pkgSetting, pi);\n")
+    flag_classes(base, out)
+    staged, router, identity_pm, comparison = sources(write, identity, origin)
     stock_path, disabled = root / "stock-pm", root / "off-pm"
     build(stock_path, origin)
     build(disabled, write("PackageInfoUtils", staged), identity_pm, comparison, HERE / "OwnerRouter.java")
