@@ -1,0 +1,104 @@
+// Only the Android methods substituted below are platform code. No APK classes.
+class Check {
+    @interface NonNull {}
+    static class PackageId { static final String GMS_CORE_NAME = "com.google.android.gms"; }
+    static class PackageManager {
+        @CONSTANTS@
+    }
+    static final int MATCH_DIRECT_BOOT_UNAWARE = PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
+    static final int MATCH_DISABLED_COMPONENTS = PackageManager.MATCH_DISABLED_COMPONENTS;
+    static final int MATCH_DISABLED_UNTIL_USED_COMPONENTS = PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
+    static final long MATCH_QUARANTINED_COMPONENTS = PackageManager.MATCH_QUARANTINED_COMPONENTS;
+    record PackageUserState(boolean isInstalled) {
+        boolean isHidden() { return false; }
+        boolean dataExists() { return false; }
+        boolean isQuarantined() { return false; }
+        int getEnabledState() { return PackageManager.COMPONENT_ENABLED_STATE_DEFAULT; }
+        boolean isComponentEnabled(String name) { return false; }
+        boolean isComponentDisabled(String name) { return false; }
+    }
+    static boolean reportIfDebug(boolean result, long flags) { return result; }
+    record UserManagerInternal(boolean unlocked) {
+        boolean isUserUnlockingOrUnlocked(int userId) {
+            if (userId != 0) throw new AssertionError();
+            return unlocked;
+        }
+        UserManagerInternal getUserManagerInternal() { return this; }
+    }
+    UserManagerInternal mInjector;
+    static final int FIRST_APPLICATION_UID = 10000, PHONE_UID = 1001;
+    static final boolean DEBUG_MU = false;
+    static final String TAG = "", TAG_MU = "", INTERACT_ACROSS_USERS = "android.permission.INTERACT_ACROSS_USERS";
+    static class UserHandle {
+        static int getAppId(int uid) { return uid % 100000; }
+        static boolean isSameApp(int a, int b) { throw new AssertionError(); }
+    }
+    static class ServiceInfo { static final int FLAG_SINGLE_USER = 0x40000000; }
+    static class ApplicationInfo {
+        static final int FLAG_PERSISTENT = 8;
+        ApplicationInfo ext() { return this; }
+        int getPackageId() { return 0; }
+        boolean isPrivilegedApp() { return false; }
+        int uid = 12345, flags;
+        String packageName = PackageId.GMS_CORE_NAME;
+    }
+    static class ActivityManager {
+        static int checks;
+        static int checkUidPermission(String permission, int uid) {
+            if (!permission.equals(INTERACT_ACROSS_USERS) || uid != 12345) throw new AssertionError();
+            checks++;
+            return -1;
+        }
+    }
+    record ComponentName(String pkg, String name) { String flattenToShortString() { return name; } }
+    static class Slog {
+        static void w(String a, String b) {}
+        static void v(String a, String b) { throw new AssertionError(); }
+    }
+    @METHODS@
+
+    static class Preview extends Check {
+        @PREVIEW@
+    }
+    static class GmsCompat {
+        @GATES@
+    }
+
+    void run(String[] args, int i) {
+        String process = args[i + 1], name = args[i + 2];
+        if (!process.equals(mainGmsCoreProcessName(Long.parseLong(args[i])))) throw new AssertionError();
+        long query = PackageManager.GET_SHARED_LIBRARY_FILES | PackageManager.GET_URI_PERMISSION_PATTERNS
+                | PackageManager.MATCH_DIRECT_BOOT_AUTO;
+        for (boolean unlocked : new boolean[] {false, true}) {
+            mInjector = new UserManagerInternal(unlocked);
+            long flags = updateFlags(query, 0);
+            for (boolean installed : new boolean[] {false, true}) {
+                for (boolean enabled : new boolean[] {false, true}) {
+                    boolean selected = isMatch(new PackageUserState(installed), false, true,
+                            enabled, false, name, flags);
+                    if (selected != (installed && enabled && unlocked)) throw new AssertionError();
+                }
+            }
+        }
+        ApplicationInfo info = new ApplicationInfo();
+        int count = ActivityManager.checks;
+        // Synthetic ordinary non-singleton. Android need not query the permission here.
+        if (isSingleton(process, info, "ordinary", 0) || ActivityManager.checks != count)
+            throw new AssertionError();
+        try {
+            isSingleton(process, info, name, ServiceInfo.FLAG_SINGLE_USER);
+            throw new AssertionError("expected denial");
+        } catch (SecurityException expected) {
+            if (!expected.getMessage().contains(name) || !expected.getMessage().endsWith(INTERACT_ACROSS_USERS)
+                    || ActivityManager.checks != count + 1) throw new AssertionError();
+        }
+    }
+    public static void main(String[] args) {
+        if (args.length != 6) throw new AssertionError();
+        for (int i = 0; i < 6; i += 3) {
+            new Check().run(args, i);
+            new Preview().run(args, i);
+        }
+        System.out.println("PASS 32 provider matches, 4 ordinary controls, 4 expected pre-bind denials");
+    }
+}
