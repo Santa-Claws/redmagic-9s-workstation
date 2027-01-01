@@ -10,6 +10,8 @@ The [December 21 signed catalog replay](play-catalog-generation.md) selects Core
 
 ## 2. Join startup before attempting login
 
+The [ARM64 provider comparison and full server build](play-sdk-core-provider.md#arm64-comparison) passed for one historical package. Runtime link checks are still required. [Previously issued references](play-sdk-core-retire.md) can survive a change in eligibility.
+
 The [provider decision before app bind](play-sdk-core-init.md) denied both signed Core versions in the unlocked Owner model. The 1011 pairing places the provider in the main process. [Scanning the packages](play-sdk-core-provider.md) preserved the flag. A disabled-by-default prototype returned private per-user metadata only for the reviewed router in that pairing. Cross-user permissions stayed denied. Live process startup, acquisition and replacement remain unverified.
 
 The [source overlay](play-services-source.md) passed all four API comparisons against stock. All 7,172 stock class files matched in the [unboosted services replay](play-services-graph.md) and the disabled candidate compiled. The [framework startup gate](play-services-callers.md) stays closed. The [SDK reader trial](play-services-read-trial.md) used a private protocol. The [upstream companion build](play-services-bundle-app.md) retains privileged calls. Neither implements an ordinary production connection.

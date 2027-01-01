@@ -51,3 +51,16 @@ A separate pinned DEX repeats the signed 264032035 cluster scan in the offline A
 A disabled component can still have a generated record in a direct internal lookup. The trial preserved the stock flag on that record and the ordinary package list omitted it. The second synthetic user, a stopped package and an unexpected long version all retained stock behavior. The runner rejected 14 missing or duplicated trace markers. The [independent stock compatibility check](play-services-arm-compat.md) covers the library decision made during package scanning.
 
 The guest uses actual Android package parsing, signing checks, scan policy, package generation and native Parcel operations. It still substitutes the user, registry and permission fixtures from the host comparison. It never loads Google code. The [lifetime experiment](play-sdk-core-retire.md) shows why this test cannot promise to revoke an existing provider reference.
+
+## Full services build
+
+With the same inputs as the [single-use launch experiment](play-services-early.md), run the isolated compiler comparison.
+
+```sh
+python3 -IB scripts/play-merge/sdk-core-provider/framework.py \
+    "$OWNER_LAB" "$SERVICES_SOURCE_RUN" "$JOINED" "$SESSION_SRC" "$DELIVERY"
+```
+
+The [replay](../../scripts/play-merge/sdk-core-provider/framework.py) builds a baseline with the earlier source overlay, then compiles all of services.core twice more. In the temporary tree the receipt and provider share one OwnerPackages, one OwnerSnapshot and a single constant switch. The two server entry points are the end of provider generation and the end of the ordinary filtered app-bind reply. This only tests integration at compile time. Eligibility at the two points can still diverge.
+
+Both variants compiled 2,086 ordinary sources and 517 generated sources with the stock processors. Of 7,200 baseline classes, 7,198 remained byte-identical. The two affected classes were PackageManagerHooks and PackageInfoUtils, plus four new helper classes. Keeping the experimental call on an existing line avoids changing debug line numbers for an unrelated nested class. With review off, both affected disassemblies match after normalizing constant-pool indices and their padding. With review enabled in scratch, each hook appears exactly once after its expected stock operation. No boot image, signing, install or app activation is part of this test.
