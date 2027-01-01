@@ -2,6 +2,7 @@
 from hashlib import sha256
 from pathlib import Path
 import sys
+from textwrap import indent
 import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
@@ -44,6 +45,30 @@ STOP = """        if (mTiroDefaultNetwork != null) {
 """
 
 
+def policy_changes(src):
+    # Keep Data Saver event arguments, even if the backend still has the old state.
+    for spaces, background, allowed in (
+            (8, "getAppRestrictBackground()", "getUnrestrictData()"),
+            (12, "getAppRestrictBackground()", "isAllowlisted"),
+            (12, "isDenylisted", "getUnrestrictData()")):
+        old = f"""updatePrefs({background}, {allowed}, getAppRestrictAll(),
+        getAppRestrictCellular(), getAppRestrictVpn(), getAppRestrictWifi(),
+        hasInternetPermission());"""
+        denied = "isDenylisted" if background == "isDenylisted" else "(policy & POLICY_REJECT_METERED_BACKGROUND) != 0"
+        new = f"""final int policy = services.mPolicyManager.getUidPolicy(mAppItem.key);
+updatePrefs({denied}, {allowed},
+        (policy & POLICY_REJECT_ALL) != 0, (policy & POLICY_REJECT_CELLULAR) != 0,
+        (policy & POLICY_REJECT_VPN) != 0, (policy & POLICY_REJECT_WIFI) != 0,
+        hasInternetPermission());"""
+        yield indent(old, " " * spaces), indent(new, " " * spaces)
+    # Remove only the old private per-bit readers, preserving the following method.
+    for first, following in [("getAppRestrictBackground()", "getUnrestrictData()"),
+                             ("getAppRestriction(int policy)", "hasInternetPermission()")]:
+        start = src.index("    private boolean " + first)
+        keep = "    private boolean " + following
+        yield src[start:src.index(keep, start)] + keep, keep
+
+
 def stage(source, output):
     source = source.resolve(strict=True)
     output = output.resolve()
@@ -80,6 +105,10 @@ def stage(source, output):
         if content[name].count(anchor) != 1:
             raise ValueError("routing or lifecycle changed")
         content[name] = content[name].replace(anchor, before + anchor + after)
+    for old, new in policy_changes(content[USAGE]):
+        if content[USAGE].count(old) != 1:
+            raise ValueError("policy refresh changed")
+        content[USAGE] = content[USAGE].replace(old, new)
     for name in (XML, STRINGS):
         ET.fromstring(content[name])
     output.mkdir(mode=0o700)

@@ -1,0 +1,99 @@
+// Host replay of the three AppDataUsage read paths. No policy setter is available.
+final class PolicyFixture {
+    // CONSTANTS
+
+    static void check(boolean ok) {
+        if (!ok) throw new AssertionError();
+    }
+
+    static final class Item {
+        final int key = 10001;
+        final Item uids = this;
+        boolean get(int uid, boolean fallback) {
+            return uid == key || uid == 10002 || fallback;
+        }
+    }
+
+    abstract static class Screen {
+        final Item mAppItem = new Item();
+        final Screen services = this, mPolicyManager = this, mDataSaverBackend = this;
+        boolean listed, internet;
+        int reads, first, next, boundary, renders;
+        int shown = -1;
+
+        int getUidPolicy(int uid) {
+            check(uid == mAppItem.key);
+            return ++reads <= boundary ? first : next;
+        }
+        boolean isAllowlisted(int uid) {
+            check(uid == mAppItem.key);
+            return listed;
+        }
+        boolean hasInternetPermission() { return internet; }
+        void updatePrefs(boolean background, boolean allow, boolean all,
+                boolean cell, boolean vpn, boolean wifi, boolean permission) {
+            check(permission == internet && ++renders == 1);
+            shown = (background ? POLICY_REJECT_METERED_BACKGROUND : 0)
+                    | (allow ? POLICY_ALLOW_METERED_BACKGROUND : 0)
+                    | (all ? POLICY_REJECT_ALL : 0) | (cell ? POLICY_REJECT_CELLULAR : 0)
+                    | (vpn ? POLICY_REJECT_VPN : 0) | (wifi ? POLICY_REJECT_WIFI : 0);
+        }
+        abstract void updatePrefs();
+        abstract void onAllowlistStatusChanged(int uid, boolean value);
+        abstract void onDenylistStatusChanged(int uid, boolean value);
+
+        int run(int event, int before, int after, int flags) {
+            first = before;
+            next = after;
+            internet = (flags & 1) != 0;
+            listed = (flags & 2) != 0;
+            boolean value = (flags & 4) != 0;
+            // Change policy between stock's cellular and VPN reads.
+            boundary = event == 2 ? 2 : 3;
+            onAllowlistStatusChanged(10003, value);
+            onDenylistStatusChanged(10003, value);
+            check(reads == 0 && renders == 0);
+            if (event == 0) updatePrefs();
+            if (event == 1) onAllowlistStatusChanged(10002, value);
+            if (event == 2) onDenylistStatusChanged(10002, value);
+            check(renders == 1 && reads == (this instanceof Stock ? boundary + 2 : 1));
+            return shown;
+        }
+    }
+
+    static final class Stock extends Screen {
+        // STOCK
+    }
+    static final class Candidate extends Screen {
+        // CANDIDATE
+    }
+
+    public static void main(String[] args) {
+        int stable = 0, changing = 0;
+        int[] bits = {POLICY_REJECT_METERED_BACKGROUND, POLICY_REJECT_ALL,
+                POLICY_REJECT_CELLULAR, POLICY_REJECT_VPN, POLICY_REJECT_WIFI,
+                POLICY_ALLOW_METERED_BACKGROUND};
+        for (int event = 0; event < 3; event++) {
+            for (int subset = 0; subset < (1 << bits.length); subset++) {
+                int mask = 0;
+                for (int i = 0; i < bits.length; i++) {
+                    if ((subset & (1 << i)) != 0) mask |= bits[i];
+                }
+                for (int flags = 0; flags < 8; flags++) {
+                    int expected = new Stock().run(event, mask, mask, flags);
+                    check(new Candidate().run(event, mask, mask, flags) == expected);
+                    check(new Candidate().run(event, mask, ~mask, flags) == expected);
+                    stable++;
+                    changing++;
+                }
+            }
+            int cell = POLICY_REJECT_CELLULAR, wifi = POLICY_REJECT_WIFI;
+            check(new Stock().run(event, cell, wifi, 0) == POLICY_LOCKDOWN_VPN);
+            check(new Candidate().run(event, cell, wifi, 0) == cell);
+            check(new Stock().run(event, wifi, cell, 0) == POLICY_NONE);
+            check(new Candidate().run(event, wifi, cell, 0) == wifi);
+        }
+        System.out.println("UID policy replay passed " + stable + " stable, " + changing
+                + " changing and six stock race controls");
+    }
+}

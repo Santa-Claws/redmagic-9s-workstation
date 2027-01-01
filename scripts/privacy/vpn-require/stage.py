@@ -11,6 +11,8 @@ USAGE = SRC / "AppDataUsage.java"
 HELPER = SRC / "TiroRequireVpn.java"
 STRINGS = Path("res/values/tiro_require_vpn.xml")
 PINS = {
+    ("19848441a7f59ee015563d75b26312c9b5971274170879ce205d39ae672c3b1f",
+     "1681e7c7b52c0b687925d3295ec1909ed145ebe98117cd4b4a6ebc0d5526b8e1"),
     ("5e4685a2b6d0bc04773fa7d7321a2a8b74e63e09fe857a60a1af1018fdba7165",
      "b05627affa1af101ec0437f3a7e1c9296c0387ab281978814c64fdf252773baa"),
     ("19848441a7f59ee015563d75b26312c9b5971274170879ce205d39ae672c3b1f",

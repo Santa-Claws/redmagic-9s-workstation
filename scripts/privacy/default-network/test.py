@@ -146,6 +146,29 @@ def check_delta(v):
         raise ValueError("accepted unexpected APK delta")
 
 
+def policy_replay(tree, tmp, stock, candidate):
+    policy = tree / "frameworks/base/core/java/android/net/NetworkPolicyManager.java"
+    check(sha256(policy.read_bytes()).hexdigest() ==
+          "fdcf908dbf7caf3ce64c63d32a547e2086229b702eaa9260a32b60818db8c0fa", "policy constants")
+    model = (HERE / "PolicyFixture.java.in").read_text().replace(
+        "// CONSTANTS", "".join(policy.read_text().splitlines(keepends=True)[79:113]))
+    for marker, source in [("// STOCK", stock), ("// CANDIDATE", candidate)]:
+        methods = []
+        for name in ("void updatePrefs()", "public void onAllowlistStatusChanged(",
+                     "public void onDenylistStatusChanged("):
+            start = source.index("    " + name)
+            methods.append(source[start:source.index("\n    }", start) + 6])
+        first = "getAppRestrictBackground()" if marker == "// STOCK" else "getUnrestrictData()"
+        methods.append(source[source.index("    private boolean " + first):
+                              source.index("    private boolean hasInternetPermission()")])
+        model = model.replace(marker, "\n".join(methods))
+    fixture = tmp / "PolicyFixture.java"
+    fixture.write_text(model)
+    subprocess.run(["javac", "-proc:none", "--release", "17", "-d", tmp, fixture],
+                   cwd=tmp, check=True, timeout=30)
+    subprocess.run(["java", "-cp", tmp, "PolicyFixture"], cwd=tmp, check=True, timeout=15)
+
+
 def run(tree, tmp):
     for path, digest in PINS.items():
         check(sha256((tree / path).read_bytes()).hexdigest() == digest, "review " + path)
@@ -191,7 +214,12 @@ def run(tree, tmp):
         for name in ("START", "STOP", "FIELD", "UPDATE"):
             check(code.count(own[name]) == 1, name)
             code = code.replace(own[name], "")
-        check(code == (source / usage).read_text(), "unrelated changes")
+        original = (source / usage).read_text()
+        policy_replay(tree, tmp, original, code)
+        for old, new in own["policy_changes"](original):
+            check(code.count(new) == 1, "policy insertion")
+            code = code.replace(new, old)
+        check(code == original, "unrelated changes")
         for name in (xml, usage):
             path = source / name
             before = path.read_bytes()
