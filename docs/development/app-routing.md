@@ -30,6 +30,8 @@ This condition requires a qualifying VPN. It does not pin a provider, exit node 
 
 ## LAN restrictions
 
+The [Android 16 source replay](local-network.md) found two ways that earlier UID or DNS map entries could outlive a policy change. These were simulated state transitions. Leave the per-app LAN switch unavailable until we can prove the full path, including cleanup, on-device.
+
 Keep LAN policy independent of routing. [Android 16 local network protection](https://developer.android.com/privacy-and-security/local-network-permission) is opt-in. Do not assume a general per-app LAN permission. Tailscale's exit-node LAN setting affects the client, and tailnet grants limit identities and destinations. Neither guarantees per-app isolation on the phone. Test physical LAN, routed subnets, exit-side private networks, tailnet peers, localhost, multicast and IPv6 separately. Protect Linux services even on loopback. For strict denial, first evaluate destination rules in the chosen client or a controlled gateway covering all paths. If coverage fails, mark LAN-only restrictions unavailable. Defer privileged UID filtering pending a separate security review.
 
 ## Validation before Settings development

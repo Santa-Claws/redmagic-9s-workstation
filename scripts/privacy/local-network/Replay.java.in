@@ -1,0 +1,184 @@
+import java.net.*;
+import java.util.*;
+
+class Replay {
+    /*CHANGE*/
+    /*SERVICE*/
+    static final int IPPROTO_TCP = 6, IPPROTO_UDP = 17;
+    static class ArrayMap<K,V> extends HashMap<K,V> {}
+    static class TextUtils {
+        static String join(String delimiter, List<?> items) { return items.toString(); }
+    }
+
+    static InetAddress ip(String literal) {
+        if (!literal.matches("[0-9a-fA-F:.]+") || !(literal.contains(".") || literal.contains(":")))
+            throw new IllegalArgumentException();
+        try { return InetAddress.getByName(literal); } // synthetic numeric literals only
+        catch (UnknownHostException e) { throw new AssertionError(e); }
+    }
+    static class NetUtils {
+        static void maskRawAddress(byte[] a, int bits) {
+            for (int i = bits; i < a.length*8; i++) a[i/8] &= ~(128 >> (i%8));
+        }
+    }
+    static class IpPrefix {
+        final byte[] address;
+        final int prefixLength;
+        IpPrefix(String spec) { this(ip(spec.split("/")[0]), Integer.parseInt(spec.split("/")[1])); }
+        IpPrefix(InetAddress a, int bits) {
+            address = a.getAddress();
+            prefixLength = bits;
+            NetUtils.maskRawAddress(address, bits);
+        }
+        /*PREFIX*/
+        int getPrefixLength() { return prefixLength; }
+        byte[] getRawAddress() { return address.clone(); }
+        InetAddress getAddress() {
+            try { return InetAddress.getByAddress(address); }
+            catch (UnknownHostException e) { throw new AssertionError(e); }
+        }
+        boolean isIPv4() { return address.length == 4; }
+        public int hashCode() { return Arrays.hashCode(address) + prefixLength; }
+        public boolean equals(Object o) {
+            return o instanceof IpPrefix p && p.prefixLength == prefixLength && Arrays.equals(address,p.address);
+        }
+    }
+    record LinkAddress(InetAddress getAddress, int getPrefixLength) {}
+    record LinkProperties(String getInterfaceName, List<LinkAddress> getLinkAddresses,
+                          List<InetAddress> getDnsServers) {
+        List<String> getAllInterfaceNames() { return List.of(getInterfaceName); }
+        List<LinkProperties> getStackedLinks() { return List.of(); }
+    }
+    record Key(int bits, String iface, InetAddress ip, int proto, int port) {}
+    static class BpfNetMaps {
+        static boolean supported = true;
+        static boolean isAtLeast25Q2() { return supported; }
+        final Set<Integer> blocked = new HashSet<>();
+        final Map<Key, Boolean> rules = new HashMap<>();
+        void addUidToLocalNetBlockMap(int uid) { blocked.add(uid); }
+        void removeUidFromLocalNetBlockMap(int uid) { blocked.remove(uid); }
+        void addLocalNetAccess(int b, String i, InetAddress a, int p, int n, boolean value) {
+            rules.put(new Key(b,i,a,p,n),value);
+        }
+        void removeLocalNetAccess(int b, String i, InetAddress a, int p, int n) {
+            rules.remove(new Key(b,i,a,p,n));
+        }
+        // Synthetic LPM with the two key shapes emitted by ConnectivityService.
+        boolean drop(int uid, String iface, InetAddress remote, int proto, int port) {
+            if (uid%100000 < 10000 || !blocked.contains(uid)) return false;
+            Boolean exact = rules.get(new Key(192,iface,remote,proto,port));
+            if (exact != null) return !exact;
+            for (var entry : rules.entrySet()) {
+                var k = entry.getKey();
+                if (!iface.equals(k.iface) || k.bits > 160) continue;
+                int len = k.bits - (k.ip instanceof Inet4Address ? 128 : 32);
+                if (len < 0) throw new AssertionError("prefix");
+                if (new IpPrefix(k.ip,len).contains(remote) && !entry.getValue()) return true;
+            }
+            return false;
+        }
+    }
+    final BpfNetMaps mBpfNetMaps = new BpfNetMaps();
+    static class CompatChanges {
+        static boolean enabled;
+        static boolean isChangeEnabled(long change, int uid) {
+            return change == 365139289L && uid == 10123 && enabled;
+        }
+    }
+    static class Dependencies { /*GATE*/ }
+    final Dependencies mDeps = new Dependencies();
+    static final String NEARBY_WIFI_DEVICES = "nearby";
+    record AttributionSource(int getUid) {
+        record Builder(int uid) {
+            Builder setPackageName(String name) { return this; }
+            AttributionSource build() { return new AttributionSource(uid); }
+        }
+    }
+    static class PermissionManager {
+        static final int PERMISSION_GRANTED = 0;
+        int state = -1;
+        int checkPermissionForPreflight(String permission, AttributionSource source) { return state; }
+    }
+    final PermissionManager mPermissionManager = new PermissionManager();
+    boolean hasSdkSandbox(int uid) { return uid == 10123; }
+    static class Shim { int toSdkSandboxUid(int uid) { return uid + 10000; } }
+    final Shim sProcessShim = new Shim();
+
+    int count;
+    void check(boolean ok, String label) {
+        if (!ok) throw new AssertionError(label);
+        count++;
+    }
+    void test(boolean drop, String iface, String addr, int proto, int port) {
+        check(mBpfNetMaps.drop(10123,iface,ip(addr),proto,port) == drop, iface+" "+addr+" "+proto+" "+port);
+    }
+    LinkProperties link(String iface, String addr, int len, String dns) {
+        return new LinkProperties(iface,List.of(new LinkAddress(ip(addr),len)),
+                dns == null ? List.of() : List.of(ip(dns)));
+    }
+    void run() {
+        var blocked = mBpfNetMaps.blocked;
+        setLocalNetworkPermissions(10123,null);
+        check(blocked.isEmpty(),"default off");
+        CompatChanges.enabled = true;
+        BpfNetMaps.supported = false;
+        setLocalNetworkPermissions(10123,null);
+        check(blocked.isEmpty(),"unsupported");
+        BpfNetMaps.supported = true;
+        setLocalNetworkPermissions(10123,"synthetic");
+        check(blocked.equals(Set.of(10123,20123)),"denied");
+        mPermissionManager.state = 0;
+        setLocalNetworkPermissions(10123,null);
+        check(blocked.equals(Set.of(20123)),"granted with SDK sandbox");
+        mPermissionManager.state = -1;
+        setLocalNetworkPermissions(10123,null);
+        CompatChanges.enabled = false;
+        setLocalNetworkPermissions(10123,null);
+        check(blocked.equals(Set.of(10123,20123)),"disabled leaves stale block");
+        CompatChanges.enabled = true;
+
+        var lan = link("wifi","192.168.20.4",24,"192.168.20.1");
+        updateLocalNetworkAddresses(lan,null);
+        for (String a : List.of("192.168.250.4","192.168.20.255","224.0.0.251","239.255.255.250",
+                                "ff02::fb","255.255.255.255"))
+            test(true,"wifi",a,17,5353);
+        for (String a : List.of("10.1.1.1","172.16.1.1","100.64.0.1","127.0.0.1","::1","169.254.1.1",
+                                "fe80::1","fd00::2","203.0.113.1"))
+            test(false,"wifi",a,6,443);
+        test(false,"other","192.168.20.1",6,443);
+        for (int uid : List.of(10124,1000))
+            check(!mBpfNetMaps.drop(uid,"wifi",ip("192.168.20.1"),6,443),"uid");
+        test(false,"wifi","192.168.20.1",6,53);
+        test(false,"wifi","192.168.20.1",17,53);
+        test(false,"wifi","192.168.20.1",6,853);
+        test(true,"wifi","192.168.20.1",17,853);
+        test(true,"wifi","192.168.20.1",6,443);
+        test(true,"wifi","192.168.20.2",17,53);
+        var changed = link("wifi","192.168.20.4",24,"192.168.20.2");
+        updateLocalNetworkAddresses(changed,lan);
+        test(false,"wifi","192.168.20.2",17,53);
+        test(false,"wifi","192.168.20.1",17,53); // stale exact DNS exception
+        updateLocalNetworkAddresses(null,changed);
+        check(mBpfNetMaps.rules.size()==3,"stale DNS exception count");
+        mBpfNetMaps.rules.clear();
+        for (String[] x : new String[][]{
+                {"100.100.1.1","32","100.127.255.254","100.128.0.1"},
+                {"10.1.1.1","24","10.255.1.1","11.1.1.1"},
+                {"172.16.1.1","24","172.31.2.2","172.32.1.1"},
+                {"169.254.1.1","16","169.254.2.2","169.253.1.1"},
+                {"fe80::2","64","fe80::1","fe80:1::1"},
+                {"2001:db8:1::1","64","2001:db8:1::2","2001:db8:2::1"},
+                {"fd7a:115c:a1e0::1","128","fd7a:115c:a1e0::1","fd7a:115c:a1e0::2"}}) {
+            var network = link("tun",x[0],Integer.parseInt(x[1]),null);
+            updateLocalNetworkAddresses(network,null);
+            test(true,"tun",x[2],6,22);
+            test(false,"tun",x[3],6,22);
+            updateLocalNetworkAddresses(null,network);
+            check(mBpfNetMaps.rules.isEmpty(),"disconnect");
+        }
+        check(getLocalNetworkPrefixesForAddress(ip("::"),0).isEmpty(),"IPv6 default");
+        check(getLocalNetworkPrefixesForAddress(ip("10.1.1.1"),7).isEmpty(),"wider link");
+        System.out.println("PASS "+count+" host checks including stale UID and DNS observations");
+    }
+    public static void main(String[] args) { new Replay().run(); }
+}
