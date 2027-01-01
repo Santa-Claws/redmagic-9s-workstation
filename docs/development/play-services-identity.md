@@ -29,3 +29,5 @@ Each run passed 15 Android 16 host tests. The parser resolved both the proximity
 The scratch build matched 53 original system-server classes before instrumentation. Only ActivityManagerService and ProcessRecord changed among those controls. The separate client change left 33 ActivityThread siblings identical. This exercises the parser and simulated bind and finish paths. The process snapshots use test UIDs and package state. APK code never enters the host class path. Neither edition binds a service, authenticates a running companion, installs Play or grants privileges.
 
 Both Store manifests still lack `REQUEST_INSTALL_PACKAGES`. The installer preview rejected an ordinary caller in both editions. [Configuration limits](play-process-generation.md#release-boundary), app updates, Binder lifetime, permission isolation and an actual Android runtime trial remain release blockers.
+
+The [1011 catalog rehearsal](play-catalog-generation.md) checks the same clusters with the signed checkpoint, holder and first-connection behavior. Both installation paths remain blocked.

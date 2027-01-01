@@ -1,0 +1,28 @@
+// Only the inner version check comes from the two pinned companion sources.
+private data class Config(val version: Long, val data: String)
+private data class Holder(val longVersionCode: Long)
+private fun configHolderInfo(ctx: Holder) = ctx
+private object GmsCompatConfigParser {
+    var reads = 0
+    fun exec(ctx: Holder): Config {
+        reads++
+        return Config(ctx.longVersionCode, "disk")
+    }
+}
+private fun first(cached: Config, ctx: Holder): Config {
+    var config = cached
+@REFRESH@
+    return config
+}
+
+fun main() {
+    val fresh = Config(179, "disk")
+    val stale = Config(170, "disk")
+    val conflict = Config(179, "different")
+    check(first(stale, Holder(179)) == fresh)
+    check(first(fresh, Holder(179)) === fresh)
+    check(first(conflict, Holder(179)) === conflict)
+    check(first(fresh, Holder(170)) == stale)
+    check(GmsCompatConfigParser.reads == 2)
+    println("Both source blocks identical. Four simulated holder transitions matched.")
+}
