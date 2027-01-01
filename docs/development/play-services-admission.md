@@ -30,3 +30,22 @@ Run [build.py](../../scripts/play-merge/services-read-trial/build.py) with `--ad
 The [adapter](../../scripts/play-merge/services-read-trial/admission.py) substitutes test identities, version, SDK and single-APK layout in private build copies. The caller checks its own UID, main process, package path, installation generation and rotated certificate chain. It reads the receiver's base APK under the caller's own UID. The receiver repeats caller identity checks within synchronous Binder calls. Its one activity requires DUMP from the launcher. Its service requires a declared signature or known-signer permission. Neither application requests a platform permission. No configuration holder is installed. The only reply is the fixed sample.
 
 On the test device we confirmed both package names and their permission were absent before installation. Each installed APK matched the local signed file. The six cases ran under separate ordinary app UIDs. The operator force-stopped only the verified temporary receiver. Both packages and their permission were absent after removal. The trial supplies no real Store or Core identity, full configuration, login, installer access or privilege grant.
+
+## Split caller on Android 16
+
+The second variant uses `--splits`. The caller targets API 37, runs under Android 16 and includes a resource-only feature named `reader`, its `reader.config.arm64_v8a` configuration and base `config.en`. These are signed test manifests with no libraries. No real store package is needed. The base contains all code. The builder verifies the same two-certificate history in every caller APK and pins each complete binary manifest dump.
+
+The two sides retain the original split name, order and install path checks. A separate earlier fixture still rejected every split caller on the first run. Its independent check now requires the same full list. The receiver stays single-APK and pins its caller's certificates. A complete list is necessary but cannot authenticate every byte of a publisher's payload.
+
+With the temporary receiver explicitly opened, we ran six cases in order. We used full installations and replacements of the caller, checked every installed APK against the local hashes and checked that the UID stayed the same. All passed on the RedMagic.
+
+| Caller files | Case | Result |
+| --- | --- | --- |
+| Base, English, feature | Missing feature configuration | Rejected before binding |
+| All four, supplied in reverse split order | Normal | Connect, read and unbind |
+| All four | Simulated change before transaction | Unbound without request |
+| All four | Simulated change after read | Rejected reply and unbound |
+| Base, feature and its configuration | Missing English | Rejected before binding |
+| All four, supplied in sorted split order | Restart | Connect, read and unbind |
+
+Android accepted both incomplete sets because these synthetic configurations are optional to the installer. The private reader independently required both. The lab confirmed no test package or permission remained. This result covers PackageManager metadata and lifecycle behavior. Actual Google feature dependencies, resources and native library loading remain untested.

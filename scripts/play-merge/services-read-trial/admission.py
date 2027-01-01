@@ -1,4 +1,4 @@
-"""Exercises the review templates on disposable packages only, with an unsplit rotated caller."""
+"""Exercises the review templates on disposable packages only, with a rotated caller."""
 from hashlib import sha256
 from pathlib import Path
 from runpy import run_path
@@ -23,7 +23,7 @@ def section(text, start, end, replacement):
     return text[:left] + replacement + text[text.index(end, left):]
 
 
-def unsplit(text, client, lineage, change):
+def role(text, client, lineage, change, splits):
     # Only one role exists here. Keep the rotated-signer proof and UID checks.
     text = section(text, '    private static final String CORE =', '    private static final int REQUIRED',
                    f'''    private static final String STORE = "{client}";
@@ -31,23 +31,31 @@ def unsplit(text, client, lineage, change):
     private static final String MAIN = "{lineage[1]}";
 ''')
     text = section(text, "    private static final String[] SERVICES", "    private static void require", "")
-    text = section(text, "                && Arrays.equals(a.splitNames, splits)", "\n    }\n",
-                   """                && splits == null && a.splitNames == null
-                && a.splitSourceDirs == null && a.splitPublicSourceDirs == null);""")
+    if splits:
+        if tuple(splits) != ("config.en", "reader", "reader.config.arm64_v8a"):
+            raise ValueError("unexpected trial splits")
+        # Keep both real split-array comparisons and every path comparison.
+        names = ", ".join('"' + split + '"' for split in splits)
+        text = change(text, ("a.targetSdkVersion == 37", "a.minSdkVersion == 36 && a.targetSdkVersion == 37"),
+                      ("String[] splits = core ? SERVICES : MARKET;", "String[] splits = {" + names + "};"))
+    else:
+        text = section(text, "                && Arrays.equals(a.splitNames, splits)", "\n    }\n",
+                       """                && splits == null && a.splitNames == null
+                    && a.splitSourceDirs == null && a.splitPublicSourceDirs == null);""")
+        text = change(text, ("a.targetSdkVersion == 37", "a.minSdkVersion == 36 && a.targetSdkVersion == 36"),
+                      ("String[] splits = core ? SERVICES : MARKET;", "String[] splits = null;"),
+                      ("Arrays.equals(splits, p.splitNames)", "(p.splitNames != null && p.splitNames.length == 0)"))
     text = section(text, "            boolean core =", "\n", "")
     return change(text, ("core || STORE.equals(", "STORE.equals("),
-                  ("a.targetSdkVersion == 37", "a.minSdkVersion == 36 && a.targetSdkVersion == 36"),
-                  ("String[] splits = core ? SERVICES : MARKET;", "String[] splits = null;"),
-                  ("Arrays.equals(splits, p.splitNames)", "(p.splitNames != null && p.splitNames.length == 0)"),
                   ("(core ? 264032035L : 85354840L)", "1L"),
                   ("if (core) signer(p.signingInfo, OLD, MAIN, GMS);\n            else signer",
                    "signer"))
 
 
-def guest(src, client, server, lineage, receiver_pin, apk, change):
+def guest(src, client, server, lineage, receiver_pin, apk, change, splits):
     local = read("services-owner/OwnerCaller.java",
                  "fc9d4737b56ae4d14d32b8e2e106183cfc3afddbc21480eddf3f8936de5367a4")
-    local = unsplit(change(local, (LOCAL, client)), client, lineage, change)
+    local = role(change(local, (LOCAL, client)), client, lineage, change, splits)
     (src / "OwnerCaller.java").write_text(local)
     review = read("services-peer/ReviewPeer.java",
                   "e7d17da8bfb97784f06808daee9a67838856dc5e14a4b0c08c1df3b664a9afeb")
@@ -89,14 +97,22 @@ def guest(src, client, server, lineage, receiver_pin, apk, change):
                           ('return remote + "|"', 'return state + "|" + remote + "|"')))
 
 
-def receiver(src, client, server, lineage, change):
+def receiver(src, client, server, lineage, change, splits):
     read("services-caller-peer/CallerPeer.java.in",
          "a6617e345c46730bd05392d5d626f71704395fd26aee4cb9b6fae2d61c8ecfa1")
     read("services-caller-peer/generate.py",
          "91b3746072c308ca202aa405ebfbed0fc0a7f57d45b72a7b0ebe551dc4e69e7a")
     remote = run_path(str(REVIEW / "services-caller-peer/generate.py"))["source"]()
-    remote = unsplit(change(remote, (REMOTE, server)), client, lineage, change)
+    remote = role(change(remote, (REMOTE, server)), client, lineage, change, splits)
     (src / "CallerPeer.java").write_text(remote)
+    if splits:
+        # The older fixture independently checked that its caller had no splits.
+        # Retain that second check with the complete, ordered set for this caller.
+        peer = src / "Peer.java"
+        names = ", ".join('"' + split + '"' for split in splits)
+        peer.write_text(change(peer.read_text(),
+            ("(p.splitNames != null && p.splitNames.length != 0)",
+             "!java.util.Arrays.equals(p.splitNames, new String[]{" + names + "})")))
     service = src / "Start.java"
     service.write_text(change(service.read_text(),
         ("                if (code == TRANSACTION_connect) return super.onTransact(code, in, out, flags);",
@@ -112,13 +128,13 @@ def receiver(src, client, server, lineage, change):
                 checked.recheck(Start.this);""")))
 
 
-def extend(src, is_client, client, server, lineage, receiver_pin, apk, change):
+def extend(src, is_client, client, server, lineage, receiver_pin, apk, change, splits):
     if (client, server) != ("org.redmagicworkstation.replytrial.client",
                             "org.redmagicworkstation.replytrial.receiver"):
         raise ValueError("trial packages only")
     if len(lineage) != 2 or len(set([*lineage, receiver_pin])) != 3:
         raise ValueError("expected independent test certificates")
     if is_client:
-        guest(src, client, server, lineage, receiver_pin, apk, change)
+        guest(src, client, server, lineage, receiver_pin, apk, change, splits)
     else:
-        receiver(src, client, server, lineage, change)
+        receiver(src, client, server, lineage, change, splits)
