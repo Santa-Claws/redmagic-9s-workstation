@@ -1,6 +1,6 @@
 # One Owner, sandboxed Play and app permissions on tiro
 
-The [Owner pilot checkpoints](play-owner-blockers.md) separate cold startup, account sign-in and ordinary installation prompts. The private reader has passed [a synthetic on-device exchange](play-services-read-trial.md). Google Play remains unavailable in this build.
+The [Owner pilot checkpoints](play-owner-blockers.md) separate cold startup, account sign-in and ordinary installation prompts. The private reader passed [nine disposable cold launches](play-services-foreground-trial.md) in Owner. The [disabled framework and services build](play-services-platform.md) remains a host experiment. Google Play remains unavailable in this build.
 
 [Android 16 metadata checks](play-sdk-bound-state.md) distinguish a fresh Play services install from a retained shared identity. [Upstream startup and update tests](../../scripts/play-merge/sdk-release-policy/) show why the project keeps a separate release gate. The [Core flag replay](play-sdk-core-flags.md) stops before broadcasting. Google Play remains unavailable for daily use.
 

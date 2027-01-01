@@ -16,6 +16,16 @@ The [one-shot binding](play-services-session.md) now owns the review reader life
 
 The [integrated delivery trial](play-services-delivery.md) used a separately signed data-only holder with a disposable rotated caller and an independent receiver. Verified data reached the flag preview after cleanup. Replacing or removing the holder during a delayed request canceled that request on Android 16. This still delivers a fixed projection over a private interface. The [full client comparison](play-services-config-full.md) now verifies the local signed configuration independently in both main-process fixtures before accepting that projection. The test discards all additional fields.
 
+### Current evidence and next decision
+
+| Evidence | What remains |
+| --- | --- |
+| [Soong file discovery](play-services-rediscovery.md) accounted for the [staged source layer](play-services-platform.md). The [redacted boot classpath](play-services-boot-private.md) and [services ART checks](play-services-server-art.md) passed offline. | Verify a bootable disposable system. Precompiled inputs and selected consumers do not cover all product actions. |
+| On the phone, [the typed reader](play-services-typed-trial.md) checked both sides independently. [Nine cold launches](play-services-foreground-trial.md) covered rejection, cancellation, timeout, recovery and clean unbind in test packages. | The [first-resume observer](play-services-first-resume.md) runs too late for providers. Establish a real, trusted source for synchronous startup before considering account work. |
+| [Two unconditional flag lookups](play-services-startup-flags.md) and [bounded dispatch](play-services-initial-state.md) passed in separate host experiments. | Verify the complete initialization path, process retirement and all required permission-dependent decisions with a compatible release. No real process has consumed these values. |
+
+Review fresh package and configuration metadata first. Keep failed or incomplete inputs out of the boot test. Use a disposable system for any activation work.
+
 ## 3. Keep Store installs blocked
 
 Both [reviewed Store bases](play-installer-options.md) request privileged INSTALL_PACKAGES and omit ordinary REQUEST_INSTALL_PACKAGES. Google's rationale is unknown. Splits cannot add it. [Android requires the declaration and user trust](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls()). [GrapheneOS adds three requests during package parsing](https://github.com/GrapheneOS/platform_frameworks_base/blob/aac75494497cf4ab8b52615d167ccb4d847b9e14/services/core/java/com/android/server/pm/ext/PlayStoreHooks.java#L10-L22), separately from confirmation handling. That [package-wide change](play-request-declaration.md) reaches beyond prompting. Prefer a publisher-signed base declaring the ordinary request. Preserve Store session ownership, source approval, explicit confirmation and cancellation. An independent installer can deliver its own packages only.

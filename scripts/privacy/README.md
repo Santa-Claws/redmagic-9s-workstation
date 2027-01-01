@@ -18,6 +18,8 @@ adb -t ID shell -T sh -s open < scripts/privacy/instagram-review.sh
 
 The helper expects NX769J, LineageOS 23.2 for tiro, enforcing SELinux, active Owner and the exact package com.instagram.android. An absent package produces a short status and no launch. The checks select a device family and build, without authenticating the hardware or app signer. Only run on the intended device. The parser uses [Lineage's package dump format](https://github.com/LineageOS/android_frameworks_base/blob/9267ac4a5fd7a2480466c486f956b5c1698b147d/services/core/java/com/android/server/pm/Settings.java) and keeps raw package data and access history on the phone. Unknown rows are omitted. Missing output never establishes denial. Check App info after updates or if parsing fails.
 
+See the [Owner summary](../../docs/development/owner-summary.md), [access controls](../../docs/development/owner-access.md), and [permission callback checks](../../docs/development/owner-access-runtime.md) for the offline Settings candidate. The [routing guide](../../docs/development/app-routing.md) covers the separate VPN summary, Tailscale app list and limits of each route indicator.
+
 ## Review in Settings
 
 1. Deny contacts and disable contact uploading inside Instagram. Leave location, nearby devices, phone and SMS denied. Revocation cannot recall existing copies.
