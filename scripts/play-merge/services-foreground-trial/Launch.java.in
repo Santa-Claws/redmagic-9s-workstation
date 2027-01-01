@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0
+package org.redmagicworkstation.replytrial.client;
+
+import android.app.Application;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.os.*;
+import android.util.Log;
+
+/** A disposable client in a new process for each trial. */
+public final class Launch extends Application {
+    private static final String CLIENT = "org.redmagicworkstation.replytrial.client";
+    private static final String SERVER = "org.redmagicworkstation.replytrial.receiver";
+    private static final ComponentName TARGET = new ComponentName(SERVER, SERVER + ".Start");
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private volatile String mode;
+    private volatile int snapshots;
+    private volatile boolean resumed;
+    private int bindings, observers, callbacks;
+    private boolean completed;
+    private Run activity;
+
+    @Override public void onCreate() {
+        super.onCreate();
+        FirstResume.afterCreate(this);
+    }
+
+    boolean attach(Run client, String action) {
+        if (mode != null || action == null || Build.VERSION.SDK_INT != 36 || callbacks != 1
+                || !action.matches("PASS|LEAVE|STALL|RESUME") || !TARGET.equals(ReviewSession.TARGET)) {
+            return false;
+        }
+        mode = action;
+        activity = client;
+        // A repeated invocation in the same process must not register a second hook.
+        FirstResume.afterCreate(this);
+        return callbacks == 1 && observers == 0 && bindings == 0;
+    }
+
+    void visible(boolean value) {
+        resumed = value;
+    }
+
+    void detach(Run client) {
+        if (client == activity) activity = null;
+    }
+
+    @Override public void registerActivityLifecycleCallbacks(ActivityLifecycleCallbacks cb) {
+        super.registerActivityLifecycleCallbacks(cb);
+        if (cb instanceof FirstResume) callbacks++;
+    }
+
+    @Override public void unregisterActivityLifecycleCallbacks(ActivityLifecycleCallbacks cb) {
+        super.unregisterActivityLifecycleCallbacks(cb);
+        if (cb instanceof FirstResume) callbacks--;
+    }
+
+    String action() {
+        if (!resumed || completed || mode == null) throw new SecurityException();
+        return mode;
+    }
+
+    @Override public boolean bindService(Intent intent, ServiceConnection connection, int flags) {
+        if (!resumed || callbacks != 1 || bindings != 0 || observers != 1
+                || !TARGET.equals(intent.getComponent()) || flags != BIND_AUTO_CREATE
+                || !action().equals(intent.getAction())) throw new SecurityException();
+        bindings++;
+        return super.bindService(intent, connection, flags);
+    }
+
+    @Override public void unbindService(ServiceConnection connection) {
+        super.unbindService(connection);
+        bindings--;
+    }
+
+    @Override public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter, int flags) {
+        if (!resumed || callbacks != 1 || observers != 0 || flags != RECEIVER_NOT_EXPORTED
+                || !filter.hasDataScheme("package") || filter.countDataSchemeSpecificParts() != 3) {
+            throw new SecurityException();
+        }
+        Intent sticky = super.registerReceiver(receiver, filter, flags);
+        observers++;
+        return sticky;
+    }
+
+    @Override public void unregisterReceiver(BroadcastReceiver receiver) {
+        super.unregisterReceiver(receiver);
+        observers--;
+    }
+
+    String observe(Context context, String claim) {
+        if (context != this || !CLIENT.equals(claim) || Looper.myLooper() == Looper.getMainLooper()
+                || !CLIENT.equals(getPackageName()) || !CLIENT.equals(Application.getProcessName())
+                || !resumed || checkSelfPermission(SERVER + ".READ_TRIAL") != PackageManager.PERMISSION_GRANTED) {
+            throw new SecurityException();
+        }
+        String state = new ReviewPeer().snapshot(context, claim);
+        int index = ++snapshots;
+        if (index == 2 && "LEAVE".equals(mode)) {
+            main.postDelayed(() -> {
+                if (!completed && activity != null) activity.finish();
+            }, 700);
+        }
+        return state;
+    }
+
+    void report(ReviewSession.Result result) {
+        boolean clean = Looper.myLooper() == Looper.getMainLooper() && !completed && callbacks == 0
+                && observers == 0 && bindings == 0 && mode != null;
+        if (result == ReviewSession.Result.MATCH) clean &= resumed && snapshots == 3;
+        if (result == ReviewSession.Result.CANCELLED) clean &= activity != null && activity.isFinishing();
+        completed = true;
+        main.removeCallbacksAndMessages(null);
+        if (clean && result == ReviewSession.Result.MATCH) Log.i("REPLY_TRIAL", mode + "_VERIFIED");
+        Log.i("REPLY_TRIAL", clean ? mode + "_" + result + "_" + snapshots : "FAIL");
+        if (activity != null && !activity.isFinishing()) activity.finish();
+    }
+}
