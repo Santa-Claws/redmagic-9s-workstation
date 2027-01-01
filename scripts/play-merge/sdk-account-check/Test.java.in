@@ -1,0 +1,109 @@
+import android.accounts.AuthenticatorDescription;
+import android.content.Context;
+import android.content.pm.*;
+import android.os.Process;
+import com.android.apksig.SigningCertificateLineage;
+import org.redmagicworkstation.accountcheck.AccountCheck;
+
+import java.io.File;
+import java.util.function.Consumer;
+
+public final class Test {
+    private static final String CORE = "com.google.android.gms";
+    private static Signature[] history;
+    private static int accepted, rejected;
+
+    private static Context fresh() {
+        Process.self = 10100;
+        Context c = new Context();
+        PackageInfo p = c.pm.p;
+        c.pm.names = new String[]{CORE};
+        c.pm.name = p.packageName = p.applicationInfo.packageName = CORE;
+        p.version = 263234035L;
+        p.signingInfo = new SigningInfo();
+        p.signingInfo.current = new Signature[]{history[2]};
+        p.signingInfo.history = history.clone();
+        ServiceInfo s = c.pm.s;
+        s.applicationInfo = p.applicationInfo;
+        s.packageName = CORE;
+        s.name = CORE + ".auth.account.authenticator.GoogleAccountAuthenticatorService";
+        s.processName = CORE + ".persistent";
+        c.am.entries = new AuthenticatorDescription[]{new AuthenticatorDescription("com.google", CORE)};
+        return c;
+    }
+
+    private static void exercise(boolean expected, Consumer<Context> edit) {
+        Context c = fresh();
+        edit.accept(c);
+        if (AccountCheck.matchesReviewedSetup(c) != expected) {
+            throw new AssertionError("Case " + (accepted + rejected + 1));
+        }
+        if (expected) accepted++; else rejected++;
+    }
+    private static void deny(Consumer<Context> edit) { exercise(false, edit); }
+
+    public static void main(String[] args) throws Exception {
+        var certs = SigningCertificateLineage.readFromApkFile(new File(args[0])).getCertificatesInLineage();
+        if (certs.size() != 3) throw new AssertionError();
+        history = new Signature[3];
+        for (int i = 0; i < 3; i++) history[i] = new Signature(certs.get(i).getEncoded());
+        exercise(true, c -> {});
+        exercise(true, c -> c.am.entries = new AuthenticatorDescription[]{
+                new AuthenticatorDescription("elsewhere", "unrelated"), c.am.entries[0]});
+        deny(c -> c.um.owner = false);
+        deny(c -> c.um.unlocked = false);
+        deny(c -> Process.self = 1000);
+        deny(c -> Process.self += 100000);
+        deny(c -> c.pm.p.applicationInfo.uid = Process.self);
+        deny(c -> c.pm.p.applicationInfo.uid += 100000);
+        deny(c -> c.pm.p.applicationInfo.uid = 1000);
+        deny(c -> c.pm.p.sharedUserId = "shared");
+        deny(c -> c.pm.names = new String[]{CORE, "other"});
+        deny(c -> c.pm.name = "shared:10101");
+        deny(c -> c.pm.names = null);
+        deny(c -> c.pm.absent = true);
+        deny(c -> c.pm.instant = true);
+        deny(c -> c.pm.p.applicationInfo.enabled = false);
+        deny(c -> c.pm.p.applicationInfo.isArchived = true);
+        deny(c -> c.pm.p.applicationInfo.flags = 0);
+        for (int flag : new int[]{1, 2, 128, 256, 1 << 30}) {
+            deny(c -> c.pm.p.applicationInfo.flags |= flag);
+        }
+        deny(c -> c.pm.p.version++);
+        deny(c -> c.pm.p.signingInfo.multiple = true);
+        deny(c -> c.pm.p.signingInfo.current[0] = history[1]);
+        deny(c -> c.pm.p.signingInfo.history[1] = history[0]);
+        deny(c -> c.pm.p.signingInfo.history = new Signature[]{history[2]});
+        deny(c -> c.am.entries = null);
+        deny(c -> c.am.entries = new AuthenticatorDescription[0]);
+        deny(c -> c.am.denied = true);
+        deny(c -> c.am.entries[0].packageName = "other");
+        deny(c -> c.am.entries[0].type = "com.google.work");
+        deny(c -> c.am.entries[0].customTokens = false);
+        deny(c -> c.am.entries = new AuthenticatorDescription[]{c.am.entries[0], c.am.entries[0]});
+        deny(c -> c.pm.s = null);
+        deny(c -> c.pm.s.enabled = false);
+        deny(c -> c.pm.s.exported = true);
+        deny(c -> c.pm.s.flags = 2);
+        deny(c -> c.pm.s.packageName = "other");
+        deny(c -> c.pm.s.name += "Other");
+        deny(c -> c.pm.s.processName = CORE);
+        deny(c -> c.pm.s.metaData = null);
+        deny(c -> c.pm.s.metaData.xml++);
+        deny(c -> {
+            c.pm.s.applicationInfo = new ApplicationInfo();
+            c.pm.s.applicationInfo.packageName = CORE;
+            c.pm.s.applicationInfo.uid++;
+        });
+        deny(c -> c.pm.afterService = () -> c.pm.p.signingInfo.current[0] = history[0]);
+        deny(c -> c.pm.afterService = () -> c.am.entries[0].packageName = "replaced");
+        deny(c -> c.pm.afterService = () -> c.pm.s = null);
+        deny(c -> c.pm.afterService = () -> c.um.unlocked = false);
+        deny(c -> c.pm.afterService = () -> {
+            PackageInfo old = c.pm.p;
+            c.pm.p = fresh().pm.p;
+            c.pm.p.lastUpdateTime = old.lastUpdateTime + 1;
+        });
+        System.out.println("SDK 36 account metadata: " + accepted + " matches, " + rejected + " rejected");
+    }
+}

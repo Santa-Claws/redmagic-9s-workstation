@@ -1,5 +1,7 @@
 # One Owner, sandboxed Play and app permissions on tiro
 
+The [Owner authenticator preflight](play-sdk-account-check.md) can check the historical Core package, authenticator metadata and service declaration without accessing accounts. A match cannot authorize sign-in.
+
 The [combined framework checks](play-sdk-joint.md) caught and corrected lost Settings methods and renumbered Binder calls. The [installed configuration reader](play-sdk-delivery.md) and [installer revocation tests](play-installer-isolation.md) remain independent trials. Play activation, installation and account sign-in are still blocked.
 
 The [smaller companion](play-sdk-core.md) passes Android 16 host linkage checks with 79 Kotlin dependencies. Restricted reflection in the [full UI build](play-sdk-app.md), config delivery and the Store install path still block daily use. Keep Google Play disabled.
