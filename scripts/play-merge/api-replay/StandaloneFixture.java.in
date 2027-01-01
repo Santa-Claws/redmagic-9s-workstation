@@ -1,0 +1,158 @@
+// Host doubles for the companion-only predicate. No real packages or keys.
+final class StandaloneFixture {
+    static int ctxUser;
+    static int processUser;
+    static class Context { int getUserId() { return ctxUser; } }
+    static class PackageManager {
+        static final int GET_SIGNING_CERTIFICATES = 1, MATCH_SYSTEM_ONLY = 2,
+                MATCH_DIRECT_BOOT_AWARE = 4, SIGNATURE_NO_MATCH = -3;
+    }
+    static class android {
+        static class os {
+            static class Process {
+                static final int SYSTEM_UID = 1000;
+                static boolean isApplicationUid(int id) { return id >= 10000; }
+            }
+            static class UserHandle {
+                static final int USER_SYSTEM = 0;
+                static int getUserId(int id) { return id / 100000; }
+                static int myUserId() { return processUser; }
+            }
+            static class RemoteException extends Exception {}
+        }
+        static class app {
+            static class ActivityThread {
+                static content.pm.IPackageManager getPackageManager() { return pm; }
+            }
+        }
+        static class util {
+            static class PackageUtils {
+                static String computeSha256Digest(byte[] b) {
+                    try {
+                        return java.util.HexFormat.of().withUpperCase().formatHex(
+                                java.security.MessageDigest.getInstance("SHA-256").digest(b));
+                    } catch (java.security.NoSuchAlgorithmException e) { throw new AssertionError(e); }
+                }
+            }
+        }
+        static class content {
+            static class pm {
+                static class ApplicationInfo {
+                    String packageName = COMPANION, sourceDir = "/system/example";
+                    String[] splitSourceDirs;
+                    int uid = 10002, longVersionCode = 1;
+                    boolean enabled = true, system = true, update;
+                    boolean isSystemApp() { return system; }
+                    boolean isUpdatedSystemApp() { return update; }
+                }
+                static class IPackageManager {
+                    String[] packages = {COMPANION};
+                    String authority = PROVIDER, name = PROVIDER, packageName = COMPANION;
+                    boolean exported = true, enabled = true, directBootAware = true;
+                    boolean error, recurse;
+                    int result = PackageManager.SIGNATURE_NO_MATCH, queries;
+                    Package app = new Package();
+                    ApplicationInfo applicationInfo = app.applicationInfo;
+                    Package getPackageInfo(String key, long flags, int user) throws os.RemoteException {
+                        if (user != 0 || !key.equals(COMPANION) || flags != 3) throw new AssertionError();
+                        queries++;
+                        if (error) throw new os.RemoteException();
+                        if (recurse && isTrusted(new Context())) throw new AssertionError("recursion");
+                        return app;
+                    }
+                    String[] getPackagesForUid(int uid) {
+                        if (uid != app.applicationInfo.uid) throw new AssertionError();
+                        return packages;
+                    }
+                    int checkUidSignatures(int uid1, int uid2) {
+                        if (uid1 != 1000 || uid2 != app.applicationInfo.uid) throw new AssertionError();
+                        return result;
+                    }
+                    IPackageManager resolveContentProvider(String key, long flags, int user) {
+                        if (user != 0 || flags != 6 || !key.equals(PROVIDER)) throw new AssertionError();
+                        return this;
+                    }
+                }
+            }
+        }
+    }
+    static class Package {
+        String packageName = COMPANION, sharedUserId;
+        android.content.pm.ApplicationInfo applicationInfo = new android.content.pm.ApplicationInfo();
+        Package signingInfo = this;
+        Package[] signers = {this};
+        byte[] raw = {2};
+        Package[] getApkContentsSigners() { return signers; }
+        byte[] toByteArray() { return raw; }
+    }
+
+@TRUST@
+
+    static android.content.pm.IPackageManager pm = new android.content.pm.IPackageManager();
+    static int checks;
+    static void expect(boolean trusted) {
+        checks++;
+        if (isTrusted(new Context()) != trusted ||
+                isTrustedCompanion(new Context(), 10002) != trusted ||
+                isTrustedCompanion(new Context(), 10001) ||
+                isTrustedCompanion(new Context(), -1) || isTrusted(null)) {
+            throw new AssertionError("case " + checks);
+        }
+        if (APP_PIN == null && pm.queries != 0) throw new AssertionError("disabled lookup");
+        pm = new android.content.pm.IPackageManager();
+        processUser = ctxUser = 0;
+    }
+
+    public static void main(String[] args) {
+        if (args[0].equals("disabled")) {
+            expect(false);
+        } else {
+            expect(true);
+            ctxUser = 10; expect(false);
+            processUser = 10; expect(false);
+            pm.error = true; expect(false);
+            pm.recurse = true; expect(true);
+            pm.app = null; expect(false);
+            pm.app.signingInfo = null; expect(false);
+            pm.app.signers = null; expect(false);
+            pm.app.signers = new Package[0]; expect(false);
+            pm.app.signers = new Package[]{pm.app, pm.app}; expect(false);
+            pm.app.signers = new Package[]{null}; expect(false);
+            pm.app.raw = null; expect(false);
+            pm.app.raw = new byte[0]; expect(false);
+            pm.app.raw[0] = 1; expect(false);
+            pm.app.packageName = "other"; expect(false);
+            pm.app.sharedUserId = "shared"; expect(false);
+            pm.applicationInfo.uid = 110002; expect(false);
+            pm.applicationInfo.uid = 1000; expect(false);
+            pm.applicationInfo.packageName = "other"; expect(false);
+            pm.applicationInfo.enabled = false; expect(false);
+            pm.applicationInfo.system = false; expect(false);
+            pm.applicationInfo.update = true; expect(false);
+            pm.applicationInfo.sourceDir = ""; expect(false);
+            pm.packages = null; expect(false);
+            pm.packages = new String[0]; expect(false);
+            pm.packages = new String[]{"other"}; expect(false);
+            pm.packages = new String[]{COMPANION, "other"}; expect(false);
+            pm.result = 0; expect(false);
+            pm.result = -4; expect(false);
+            pm.authority = "other"; expect(false);
+            pm.name = "other"; expect(false);
+            pm.packageName = "other"; expect(false);
+            pm.directBootAware = false; expect(false);
+            pm.enabled = false; expect(false);
+            pm.exported = false; expect(false);
+            pm.applicationInfo = null; expect(false);
+            pm.applicationInfo = new android.content.pm.ApplicationInfo();
+            pm.applicationInfo.uid = 10003; expect(false);
+            pm.applicationInfo = new android.content.pm.ApplicationInfo();
+            pm.applicationInfo.sourceDir = "/data/test"; expect(false);
+            pm.applicationInfo = new android.content.pm.ApplicationInfo();
+            pm.applicationInfo.longVersionCode++; expect(false);
+            pm.applicationInfo = new android.content.pm.ApplicationInfo();
+            pm.applicationInfo.splitSourceDirs = new String[]{"example"}; expect(false);
+            expect(true);
+        }
+        System.out.println(checks + " " + args[0] + " standalone trust " + (checks == 1 ? "case" : "cases") + " passed");
+    }
+}

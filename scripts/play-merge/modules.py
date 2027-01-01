@@ -59,10 +59,17 @@ def digest(files):
 RESTRICTED_RESULT = "e0ee9025779a334f4a5c78a882f3e8cb8b2d91931e2206441c55e4cefc237571"
 
 
-def validate(files, *, restricted=False):
+STANDALONE_RESULT = "0f0e592e447d78919ada9f7ba49e2534700c08529ecb3285d1954a1f9609860f"
+
+
+def validate(files, *, restricted=False, standalone=False):
     """Verify the exact module set for one explicit stage, including its runtime source."""
     name = "{http://schemas.android.com/apk/res/android}name"
-    for prefix, role in [("", "companion"), ("lib/", "library")]:
+    expected_modules = [("", "companion"), ("lib/", "library")]
+    if standalone:
+        check(restricted and not any(n.startswith(APP + "lib/") for n in files), "Unexpected client module")
+        expected_modules.pop()
+    for prefix, role in expected_modules:
         bp = files[APP + prefix + "Android.bp"].decode()
         check(bp.count("android_app {") == 1 and "\n    enabled: false,\n" in bp
               and bp.count("certificate:") == 1 and f'":tiro_review_{role}_cert"' in bp
@@ -78,7 +85,8 @@ def validate(files, *, restricted=False):
         check([e.get(name) for e in manifest.findall("uses-permission")] == expected, "permission drift")
     check(sha256(files[APP + "assets/gmscompat_config"]).hexdigest() == CONFIG, "asset drift")
     actual = digest(files)
-    check(actual == (RESTRICTED_RESULT if restricted else RESULT), "Unexpected module overlay digest " + actual)
+    expected = STANDALONE_RESULT if standalone else RESTRICTED_RESULT if restricted else RESULT
+    check(actual == expected, "Unexpected module overlay digest " + actual)
     return actual
 
 

@@ -27,3 +27,23 @@ PINS = {
 }
 STOCK = "8eef4905df5461d2386a4750606fe667d86ddd0024f40686fbfe6a658b85096b"
 SOURCE = "3f5beba13032403c7138fbfe74ef8396c14ab52c5d0e1a6bf13a8aaae48aad48"
+
+# Companion only. No GmsCompatLib dependency or AIDL generator changes.
+STANDALONE = {
+    "public": (
+        "3eb78dbe92d5cada62701f7a6aa90e28405e783187905e2f823d6c7aac036fdc",
+        "dbb3838bb44b5363c193d092216025713f779ec535fadb629bc874cc0076dd06",
+    ),
+    "system": (
+        "88c3db370cd25bae9bdb5ae3a8fb4e100bac9508a99f4c1c56ef3a336210b053",
+        "002aff315d4613d0af7dd57107dd5c3379736c17f5826320372b3e88da54dda1",
+    ),
+    "module-lib": (
+        "0dd6a4d79c948b41b959761ddeaae982ad172d6f5133d4439df0b26910101e42",
+        "7248c6b644e698bf15b78bf20c8bc1ac859544cd5dcd2c2817be16f54502732c",
+    ),
+    "test": (
+        "db988e4872a7a07623f99b2d2c3d97e4ddc224a555c382af6a7b65c5865802fc",
+        "098f2aff8a6b3de923f919e62fe2fc923a5bec1c51426e5f1272c1b1e5e44086",
+    ),
+}

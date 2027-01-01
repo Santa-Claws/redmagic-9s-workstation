@@ -10,6 +10,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import boundary
 import restricted
+import standalone
 from boundary import check, preview
 sys.path.insert(0, str(HERE.parent / "graph"))
 import run as graph
@@ -56,12 +57,14 @@ def main():
     for name in ("source", "preview"):
         parser.add_argument(name, type=graph.path)
     parser.add_argument("destination", type=Path)
-    parser.add_argument("--restricted", action="store_true", help="also remove optional hooks and validate scope data")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--standalone", action="store_true", help="omit the client library and restore the default AIDL generator")
+    group.add_argument("--restricted", action="store_true", help="also remove optional hooks and validate scope data")
     parser.add_argument("--verify-only", action="store_true", help="check an existing overlay without writing")
     args = parser.parse_args()
     os.umask(0o077)
     derive(args.source, args.preview, args.destination.absolute(),
-           restricted if args.restricted else boundary, args.verify_only)
+           standalone if args.standalone else restricted if args.restricted else boundary, args.verify_only)
 
 
 if __name__ == "__main__":

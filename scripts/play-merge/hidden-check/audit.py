@@ -29,6 +29,9 @@ REVISIONS = {
     "c96f17f10dad0caf4024caabbcec5e2e086bb3d0007c7bb341ff5f5e9b7e1152": (
         6, "6c4d3c9cd8aca1ddc620c724a353b6789b921fd8e0b441d207078f1ced7378d6",
         "babbe02b5c543648b54fe96559364d7f5282068e4797a1cdc659e0723be05c68"),
+    "26906adb529a232dc1e91e89740198513fe85c0bba50c041ce13d1bbf5c5f46e": (
+        7, "2ef6bc5b71a55f0603b04c078389619cec0c5f79168b9e259c10d6f4814189e2",
+        "babbe02b5c543648b54fe96559364d7f5282068e4797a1cdc659e0723be05c68"),
 }
 RULE = b"rule m.platform-bootclasspath_android_common."
 BLOCKS = {
@@ -237,7 +240,7 @@ def main():
     if args.graph_out:
         candidate = args.graph_out.resolve(strict=True)
         narrow = candidate.parent / "narrow"
-        if pins[0] in (5, 6):
+        if pins[0] in (5, 6, 7):
             check(inventory(frozen, narrow) == pins, "wrong graph staging inventory")
         else:
             check(not narrow.exists(), "preview 4 predates graph narrowing")
@@ -245,6 +248,7 @@ def main():
     print("Verified preview", pins[0], "stock flags and static lists. Candidate graph checked:", bool(args.graph_out))
     members = compare(args.reports.resolve(strict=True), pins, out, frozen, lists) if args.reports else None
     if args.dex:
+        check(pins[0] != 7, "no client library in the standalone profile")
         library(frozen, out, boot, args.dex.resolve(strict=True), members, pins[0])
     print("Evidence check only. No runtime clearance.")
 

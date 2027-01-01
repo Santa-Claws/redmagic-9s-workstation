@@ -35,7 +35,7 @@ Omit --restricted only for the internal profile in materialize.py. With graph/ru
 
 * Four integration tests, independent drift checks for the two transformations, and 2,901 scope validation and restore assertions.
 * The isolated product graph accepted the disabled candidate. All 35 Metalava comparisons matched the frozen build across public (9), system (9), module library (9) and test (8) outputs. Existing diagnostics included 357, 458, 457 and 467 location shifts respectively, each checked against matching source. No API baselines were rewritten.
-* The second half of compile.sh generates the 339-file tree in disposable scratch. Only the checked resource inputs, AIDL compiler and annotation class are shared with the previous compile. The restricted pass compiles 126 core and location sources, 16 generated sources and 37 system server sources. It produced 955 framework and 168 server classes. It separately checks wiring, Settings and the two disabled app source sets.
+* The restricted pass in compile.sh generates the 339-file tree in disposable scratch. Only the checked resource inputs, AIDL compiler and annotation class are shared with the previous compile. The restricted pass compiles 126 core and location sources, 16 generated sources and 37 system server sources. It produced 955 framework and 168 server classes. It separately checks wiring, Settings and the two disabled app source sets.
 * The [hidden API review](play-hidden-api.md#restricted-profile) still flags 15 restricted library links. A matching Android API surface alone cannot validate an app's access to non-SDK members.
 
 ### Companion experiment
@@ -45,3 +45,5 @@ The integrated compile also runs the [public API substitutions](play-public-comp
 ## Before any active target
 
 Resolve the ordinary-app build and IPC boundary, [Store declaration and authentication](play-installer-identity.md), [configuration release](play-config-path.md), package updates, signer separation and explicit user prompts. Verify a real candidate boot classpath and hidden API encoding, individual provider decisions, signed policy and SELinux enforcement on a separate test target. A working graph or host compile does not establish a bootable ROM. Keep the daily phone on its installed build.
+
+The [standalone profile](play-standalone.md) removes the client loader and reruns these checks with the stock AIDL generator. Both profiles stay disabled.

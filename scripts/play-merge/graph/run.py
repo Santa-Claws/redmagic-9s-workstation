@@ -132,16 +132,18 @@ def main():
         parser.add_argument(arg, type=path)
     parser.add_argument("--run", action="store_true", help="explicitly execute the offline graph")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--standalone", action="store_true", help="check the companion-only profile")
     group.add_argument("--restricted", action="store_true", help="also remove optional hooks and validate scope data")
     group.add_argument("--internal", action="store_true", help="keep dormant APIs internal")
     args = parser.parse_args()
     os.umask(0o077)
     files = inputs(args.source, args.overlay, args.xml, args.scratch)
-    if args.internal or args.restricted:
+    if args.internal or args.restricted or args.standalone:
         sys.path.insert(0, str(HERE.parent / "api-replay"))
         import boundary
         import restricted
-        profile = restricted if args.restricted else boundary
+        import standalone
+        profile = standalone if args.standalone else restricted if args.restricted else boundary
         profile.verify(args.source, args.overlay)
         print("Verified internal API candidate", profile.AFTER, flush=True)
     env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
@@ -156,7 +158,7 @@ def main():
     print("Private output directory under scratch:", work.name, flush=True)
     stage(work, files)
     layer = args.overlay / "tree"
-    if args.internal or args.restricted:
+    if args.internal or args.restricted or args.standalone:
         layer = profile.materialize(args.source, args.overlay, work / "narrow")
     command = [
         "/usr/bin/unshare", "--user", "--map-root-user", "--mount", "--net",
@@ -168,7 +170,7 @@ def main():
                                 stdout=log, stderr=subprocess.STDOUT)
     require(result.returncode == 0 and (work / "tmp/graph-completed").is_file(),
             "offline graph failed, inspect private graph.log")
-    (work / "profile").write_text((profile.AFTER if args.internal or args.restricted else preview.EXPECTED) + "\n")
+    (work / "profile").write_text((profile.AFTER if args.internal or args.restricted or args.standalone else preview.EXPECTED) + "\n")
     print("lineage_tiro bp4a userdebug graph completed. No ROM target requested.")
 
 

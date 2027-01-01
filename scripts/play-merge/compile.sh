@@ -94,4 +94,6 @@ source "$here/services-kotlin.sh"
 source "$here/rpc.sh"
 source "$here/library.sh"
 source "$here/companion.sh"
-source "$here/restricted-compile.sh"
+for host_profile in restricted standalone; do
+    source "$here/restricted-compile.sh"
+done

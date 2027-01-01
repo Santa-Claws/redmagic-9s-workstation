@@ -30,7 +30,7 @@ def check_generated(root, revision):
     # Ignore only the tool invocation written into the generated block comment.
     # Android's AIDL generator records absolute paths and temporary output names.
     names = sorted(str(p.relative_to(root)) for p in root.rglob("*.java")
-                   if revision == 6 or p.name not in {"IPackageInstaller.java", "IPermissionManager.java", "IUsbManager.java"})
+                   if revision in (6, 7) or p.name not in {"IPackageInstaller.java", "IPermissionManager.java", "IUsbManager.java"})
     h, invocations = sha256(), 0
     for name in names:
         raw = regular(root, name).read_bytes()
@@ -42,7 +42,8 @@ def check_generated(root, revision):
             lines[2] = b" * Using: (host invocation)\n"
             raw = b"".join(lines)
         h.update(name.encode() + b"\x00" + sha256(raw).digest())
-    expected = ("5d9ee8f3cd39ff71e12936ddeeea1728aaf6e4dbf2968005d9654095b60e4fb3" if revision == 6 else
+    expected = ("114346ede6ca0f022931a5e709abf342004801ba911f5f08e6e3fb3b838bb4c5" if revision == 7 else
+                "5d9ee8f3cd39ff71e12936ddeeea1728aaf6e4dbf2968005d9654095b60e4fb3" if revision == 6 else
                 "01f1d464ea4842eceef49be7b866a7ef9be55f2cb801b0fcf85e7ca3e53fc499")
     check(invocations == 8 and h.hexdigest() == expected, "generated source inputs changed")
     return names
@@ -75,6 +76,10 @@ def run_probe(frozen, out, preview, host, lib, work):
     sources = [p for group in ("core", "location")
                for p in sorted((framework / group / "java").rglob("*.java"))]
     src = tree / "packages/apps/GmsCompat/lib/src"
+    if pins[0] == 7:
+        check(lib is None and not src.parent.exists(), "standalone profile must omit the library")
+    else:
+        check(lib is not None, "required library input missing")
     for path in src.rglob("*"):
         if path.is_file():
             check(regular(lib / "src", str(path.relative_to(src))).read_bytes() == path.read_bytes(),
@@ -94,6 +99,9 @@ def run_probe(frozen, out, preview, host, lib, work):
     with (work / "members.txt").open("wb") as members:
         run([*vm, "-jar", c2, "-m", "probe.jar"], stdout=members, **opts)
     data = compare(work, pins, out, frozen, lists)
+    if pins[0] == 7:
+        print("Standalone framework checked. No library present or runtime validation.")
+        return
     run([*vm, "-cp", d8, "com.android.tools.r8.D8", "--min-api", "36", "--output", "compat.zip",
          regular(lib, "relocated.jar")], **opts)
     library(frozen, out, boot, work / "compat.zip", data, pins[0])
@@ -102,9 +110,10 @@ def run_probe(frozen, out, preview, host, lib, work):
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
-    for key in ("frozen", "stock", "preview", "host", "library"):
+    for key in ("frozen", "stock", "preview", "host"):
         parser.add_argument(key, type=Path)
-    paths = [p.resolve(strict=True) for p in vars(parser.parse_args()).values()]
+    parser.add_argument("library", type=Path, nargs="?")
+    paths = [p.resolve(strict=True) if p else None for p in vars(parser.parse_args()).values()]
     check(all(":" not in str(p) for p in paths), "classpath separator in input")
     with TemporaryDirectory(prefix="tiro-hidden-") as tmp:
         run_probe(*paths, Path(tmp).resolve())

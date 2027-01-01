@@ -57,4 +57,4 @@ internal framework candidate to the stock build. The
 and [configuration 179 tests](../../docs/development/play-config-path.md)
 track separate blockers to running the Store.
 
-See the [restricted build and exact checks](../../docs/development/play-restricted.md) for the 339-file profile compiled at the end of compile.sh.
+See the [restricted build and exact checks](../../docs/development/play-restricted.md) for the 339-file profile. The last pass in compile.sh checks the [312-file standalone framework](../../docs/development/play-standalone.md) without the client loader or modified AIDL generator.

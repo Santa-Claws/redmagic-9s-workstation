@@ -1,4 +1,5 @@
 """Integration checks against the pinned pair of offline graphs."""
+from argparse import ArgumentParser
 from dataclasses import replace
 from pathlib import Path
 import sys
@@ -12,7 +13,7 @@ import extract
 class GraphTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.results = extract.load(graph, stock, source, preview)
+        cls.results = extract.load(graph, stock, source, preview, standalone=standalone)
         cls.before = extract.parse(stock, "public", stock=True)
         cls.after = cls.results["public"]
 
@@ -37,16 +38,23 @@ class GraphTests(unittest.TestCase):
             extract.parse(stock, "public")
         with patch.object(extract, "fragment", return_value=b"changed"):
             with self.assertRaisesRegex(ValueError, "module block"):
-                extract.parse(graph, "public")
+                extract.parse(graph, "public", standalone=standalone)
+
+    def test_distinct_graphs(self):
+        with self.assertRaisesRegex(ValueError, "conflicting graph profiles"):
+            extract.parse(stock, "public", stock=True, standalone=True)
+        for surface in self.results:
+            with self.subTest(surface=surface), self.assertRaisesRegex(ValueError, "module block"):
+                extract.parse(graph, surface, standalone=not standalone)
 
     def test_mutations(self):
         for field in ("outputs", "aidl_flags", "generated", "rsp", "dependencies", "aidl_groups"):
             changed = replace(self.after, **{field: getattr(self.after, field)[::-1]})
             with self.subTest(field=field), self.assertRaises(ValueError):
-                extract.compare("public", self.before, changed, stock, source, preview / "tree")
+                extract.compare("public", self.before, changed, stock, source, tree, standalone=standalone)
         with self.assertRaisesRegex(ValueError, "Metalava commands"):
             extract.compare("public", self.before, replace(self.after, manifest=Path(__file__)),
-                            stock, source, preview / "tree")
+                            stock, source, tree, standalone=standalone)
 
     def test_incomplete_dependencies(self):
         with self.assertRaisesRegex(ValueError, "stock generated"):
@@ -54,7 +62,13 @@ class GraphTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5:
-        sys.exit("Usage: test.py GRAPH_OUT STOCK_OUT FROZEN PREVIEW")
-    graph, stock, source, preview = (Path(s).resolve(strict=True) for s in sys.argv[1:])
+    parser = ArgumentParser(description=__doc__)
+    for name in ("graph", "stock", "source", "preview"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--standalone", action="store_true")
+    args = parser.parse_args()
+    standalone = args.standalone
+    graph, stock, source, preview = (p.resolve(strict=True) for p in
+                                     (args.graph, args.stock, args.source, args.preview))
+    tree = graph.parent / "narrow/tree" if standalone else preview / "tree"
     unittest.main(argv=sys.argv[:1])
