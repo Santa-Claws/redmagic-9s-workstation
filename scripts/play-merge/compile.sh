@@ -27,17 +27,10 @@ trap 'rm -rf -- "$build"' EXIT
 stage=$(dirname "$src")
 python3 -I "$here/held.py" "$orig" "$stage"
 bash "$here/config.sh" "$orig" "$out" "$stage" "$donor"
-cp -R "$src" "$build/review"
+python3 -IB "$here/preview.py" "$orig" "$build/overlay" --inputs "$src" "$donor" "$scopes"
+python3 -IB "$here/reviewed.py" "$orig" "$src" "$build" "$out"
 src=$build/review
-python3 -I "$here/trim.py" "$orig" "$src" --drop-config-api
-python3 -I "$here/appconf.py" "$orig" "$src"
-python3 -I "$here/dynamite.py" "$orig" "$src"
-python3 -I "$here/authority.py" "$orig" "$src"
-python3 -I "$here/owner.py" "$orig" "$src"
 cd "$src"
-digest=$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
-[[ $digest == '156c8a9851f69d3e9050c2a1b7160acf1c7922826c0485ea549b3fd0f5c9b454  -' ]] ||
-    { echo 'Unexpected trimmed source tree.' >&2; exit 1; }
 fw=frameworks/base/core/java
 cmp "$scopes/StorageScope.java" "$fw/android/app/StorageScope.java"
 cmp "$scopes/StorageScopesAppHooks.java" "$fw/com/android/internal/app/StorageScopesAppHooks.java"
@@ -81,7 +74,10 @@ media=$base/packages/providers/MediaProvider
 javac -J-Xmx768m "${opts[@]}" --patch-module java.base="$build/base" -cp "$build/classes:$media/apex/framework/framework-mediaprovider.impl/android_common_apex31/combined/framework-mediaprovider.jar:$media/MediaProvider/android_common_apex31/combined/MediaProvider.jar:$framework" -d "$build/providers" "$scopes"/{LocalCallingIdentity,StorageScopesHooks}.java
 test -s "$build/providers/com/android/providers/media/StorageScopesHooks.class"
 echo "MediaProvider storage hooks compiled"
+source "$here/storage-test.sh"
+source "$here/revoke.sh"
 source "$here/contacts.sh"
+bash "$here/contact-test/run.sh" "$orig" "$scopes" "$build/classes" "$framework"
 service=$base/frameworks/base/services
 server=$service/core/services.core.unboosted/android_common/combined/services.core.unboosted.jar
 server=$server:$base/art/libartservice/service/service-art.impl/android_common_apex31/combined/service-art.jar:$base/packages/modules/Permission/service/service-permission.impl/android_common_apex31/combined/service-permission.jar:$base/packages/modules/AdServices/sdksandbox/service/service-sdksandbox.impl/android_common_apex33/combined/service-sdksandbox.jar:$base/lineage-sdk/org.lineageos.platform.internal/android_common/turbine-combined/org.lineageos.platform.internal.jar
@@ -90,7 +86,7 @@ javac -J-Xmx3g "${opts[@]}" --patch-module java.base="$build/base" -cp "$build/c
 test -s "$build/server/com/android/server/pm/ext/PackageExtInit.class"
 test -s "$build/server/com/android/server/pm/PackageManagerService.class"
 echo "Compiled $(find "$build/server" -name '*.class' | wc -l) system server classes"
-python3 -I "$here/identity.py" "$build"
+python3 -IB "$here/disabled.py" "$build"
 source "$here/wiring.sh"
 source "$here/wiring-settings.sh"
 source "$here/services-kotlin.sh"

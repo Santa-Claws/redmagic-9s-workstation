@@ -26,6 +26,8 @@ The review5 `PackageInstallerSession.java` at 3735–3778, 4136–4147 and 6732f
 
 The host run applied the companion transform in a disposable copy, compiled StorePrompt against the local framework with a Store-name constant stub, and ran the Kotlin checks emitted by `pending.py --tests`. Session, package-name and handler tests passed, including wrong UID, alias, wrong class, disabled component and absent privilege. Android reports the existing uninstall action as deprecated. These checks exercise pure predicates only.
 
+The [API 36 fixture](play-prompt-fixture.md) passed resolver and empty session checks on the phone. Production prompts and the hidden privilege bit remain untested from the companion.
+
 For an approved disposable live trial, keep normal Android confirmations enabled and use a throwaway app. Record outcomes without account, package inventory or session identifiers.
 
 1. Check both handler classes and app flags from the companion context. Compare a fresh install and update for session visibility. Cancel each once and verify the installed version stays unchanged. Only approve an actual test installation separately.

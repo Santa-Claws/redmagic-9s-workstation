@@ -16,9 +16,15 @@ The probe uses [GrapheneOS provider source](https://github.com/GrapheneOS/platfo
 
 The pinned group filter also references `GroupMembership.MIMETYPE`, the column name. The temporary copy compares against the quoted `GroupMembership.CONTENT_ITEM_TYPE` MIME value. Recheck upstream revisions before carrying this adaptation forward.
 
+The scratch provider preserves caller predicates without the donor account
+rewrite. The pinned storage has no grant-time owner binding for individual
+phone or email rows. The scratch provider declines these grants. Whole-contact
+and group selection remain available in the builders. Query dispatch stays
+disabled.
+
 ## Synthetic checks
 
-The isolated helper passed javac, 24 selections and 20 owner lookups. The Java fixture extracts the adapted selection builders, inlines framework constants and substitutes small arrays, scope inputs and a deterministic owner lookup. Python runs each emitted lookup separately against in-memory SQLite and checks that its result agrees with the substitute. Two fictional contacts include a non-group row whose value matches a group ID.
+The isolated helper uses synthetic grant-time owner bindings for the table below. It passed javac, 24 selections and 20 owner lookups. The Java fixture extracts the adapted selection builders, inlines framework constants and substitutes small arrays, scope inputs and a deterministic owner lookup. Python runs each emitted lookup separately against in-memory SQLite and checks that its result agrees with the substitute. Two fictional contacts include a non-group row whose value matches a group ID.
 
 | Scope | Contact and raw contact results | Data and entity results |
 | --- | --- | --- |
@@ -28,6 +34,10 @@ The isolated helper passed javac, 24 selections and 20 owner lookups. The Java f
 | Email only | Selected owner only | Name and selected email |
 
 These checks cover the synthetic schema and fixed IDs only. They do not exercise Android's provider SQL validator, real storage decoding, Binder identity, cursor output, observers or permission enforcement. Never package these temporary sources.
+
+The [extended host probe](play-contact-test.md) also checks the earlier behavior,
+the restricted builders with synthetic bindings and the unbound provider fallback.
+It covers changing membership, stale owners, MIME changes and caller predicates.
 
 ## Integration gates
 

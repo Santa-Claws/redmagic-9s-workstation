@@ -11,7 +11,69 @@ def replace_once(source, old, new):
     return source.replace(old, new)
 
 
-def prepare(orig, scopes):
+def restrict(scoped):
+    # Preserve the caller predicate verbatim instead of introducing a new OR.
+    a = scoped.index("            String accountFragment =")
+    b = scoped.index("            sel.append(')');", a)
+    scoped = scoped[:a] + "            sel.append(origSelection);\n" + scoped[b:]
+
+    # ContactScopesStorage only stores row IDs. A current lookup cannot prove
+    # the original owner. The provider always declines unbound data grants.
+    a = scoped.index("    private long[] getDataTableContactIds(")
+    b = scoped.index("    private long[] queryContactIdsFromDataTable(", a)
+    scoped = scoped[:a] + """
+    private static long trustedOwner(ContactScopesStorage css, int type, long id) {
+        return 0; // No trusted grant-time owner binding in the pinned storage.
+    }
+
+    private static boolean appendBoundData(ContactScopesStorage css, StringBuilder out,
+            String dataColumn, String ownerColumn, String mimeColumn) {
+        long[] numbers = css.getIds(TYPE_NUMBER);
+        long[] emails = css.getIds(TYPE_EMAIL);
+        boolean added = false;
+        out.append("(0");
+        if (numbers.length <= 100 && emails.length <= 100 - numbers.length) {
+            for (int type : new int[] { TYPE_NUMBER, TYPE_EMAIL }) {
+                String mime = type == TYPE_NUMBER
+                        ? ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE
+                        : ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE;
+                for (long id : type == TYPE_NUMBER ? numbers : emails) {
+                    if (id <= 0) continue;
+                    long owner = trustedOwner(css, type, id);
+                    if (owner <= 0) continue;
+                    out.append(" OR (").append(dataColumn).append('=').append(id)
+                            .append(" AND ").append(ownerColumn).append('=').append(owner)
+                            .append(" AND ").append(mimeColumn).append("='").append(mime)
+                            .append("')");
+                    added = true;
+                }
+            }
+        }
+        out.append(')');
+        return added;
+    }
+
+    private long[] getDataTableContactIds(ContactScopesStorage css) {
+        var sel = new StringBuilder();
+        if (!appendBoundData(css, sel, BaseColumns._ID,
+                ContactsContract.Data.CONTACT_ID, ContactsContract.Data.MIMETYPE)) {
+            return EmptyArray.LONG;
+        }
+        return queryContactIdsFromDataTable(sel.toString());
+    }
+
+""" + scoped[b:]
+    a = scoped.index("    private static void addDataTableIds(")
+    b = scoped.index("    private void getDataOrEntityViewSelection(", a)
+    scoped = scoped[:a] + scoped[b:]
+    a = scoped.index("        addDataTableIds(css, ids);")
+    b = scoped.index("        addAll(ids, getGroupsContactIds", a)
+    return scoped[:a] + """        appendBoundData(css, b, dataColumn, contactIdColumn, mimeTypeColumn);
+
+""" + scoped[b:]
+
+
+def prepare(orig, scopes, baseline=False):
     provider = (orig / "packages/providers/ContactsProvider/src/com/android/providers/"
                 "contacts/ContactsProvider2.java").read_bytes()
     if hashlib.sha256(provider).hexdigest() != "5234b6a814bcee2b9ac073d066785ad69c46e66e3cb40077bc627a6216a8c0ac":
@@ -35,12 +97,19 @@ def prepare(orig, scopes):
     # GroupMembership.MIMETYPE is the column name. Require the group MIME value.
     scoped = replace_once(scoped, " + '=' + ContactsContract.CommonDataKinds.GroupMembership.MIMETYPE);",
                           """ + "='" + ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE + "'");""")
+    if not baseline:
+        scoped = restrict(scoped)
     Path("ScopedContactsProvider.java").write_text(scoped)
 
     methods = (scoped[scoped.index("    private static final int CHARS_PER_ID"):
                       scoped.index("    private long[] queryContactIdsFromDataTable(")]
                + scoped[scoped.index("    private LongArray getContactIds("):scoped.index("    static Uri getUri(")]
                + scoped[scoped.index("    private static void appendSelectionList(LongArray"):scoped.rindex("}")])
+    if not baseline:
+        # Only the SQL fixtures have trusted, synthetic grant snapshots.
+        methods = replace_once(methods,
+            "return 0; // No trusted grant-time owner binding in the pinned storage.",
+            "return fixtureOwner(type, id);")
     template = Path(__file__).with_name("contacts-fixture.java.in").read_text()
     Path("Filters.java").write_text(replace_once(template, "    // INSERT SELECTION BUILDERS", methods))
 
@@ -90,7 +159,7 @@ def check():
 if __name__ == "__main__":
     if sys.argv[1:] == ["check"]:
         check()
-    elif len(sys.argv) == 4 and sys.argv[1] == "prepare":
-        prepare(Path(sys.argv[2]), Path(sys.argv[3]))
+    elif len(sys.argv) == 4 and sys.argv[1] in ("prepare", "baseline"):
+        prepare(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[1] == "baseline")
     else:
         raise SystemExit("use contacts.sh")

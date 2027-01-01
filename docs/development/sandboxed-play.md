@@ -56,4 +56,6 @@ The baseline showed SELinux enforcing and no Play services, Store or Google Serv
 
 ## Implementation
 
+The [disabled integration preview](play-preview.md) compiles on the host. It does not provide a working Store on the phone.
+
 See the [upstream baseline](gmscompat-port.md), [merged framework and package manager tests](../../scripts/play-merge/README.md), [Instagram review](../../scripts/privacy/README.md) and [tested Settings navigation](app-routing.md#settings-validation-on-tiro). The companion and scopes remain host prototypes. A test-only [Binder fixture](../../scripts/play-merge/fixture/README.md) passed on API 36. No Google package, scope enforcement or new privileged service has been deployed.

@@ -33,8 +33,8 @@ BinderGms2Gca.kt is the implementation. The donor records UID and PID on connect
 | showMissingPostNotifsPermissionNotification | NotificationManager.java 832 | Eligible, own. Verify before allocating a notification ID or suppression action. |
 | maybeShowContactsSyncNotification | GmsCompatApp.java 54–77, 304 | Core. Preserve account and missing-permission conditions without reading contact data. |
 | maybeShowGmsCoreRestrictedBackgroundDataNotif | GmsCompatApp.java 54–77, 319 | Core. Recheck restriction and throttle repeats. |
-| onUncaughtException | GmsHooks.java 149–163 | Eligible, own report package. Validate type, application attribution and size before handling. Keep crash data private. |
-| requestConfigUpdate | PlayStoreHooks.java 89 | Store for incoming RPC. Preserve the internal callback overload used by crash handling. Avoid trusting an unverified updater authority. |
+| onUncaughtException | Removed from the preview | Reject every call. Keep the stock crash report parcel and do not process reports. |
+| requestConfigUpdate | PlayStoreHooks.java | Check Store identity and return the pinned configuration. No updater or crash callback. |
 | privSettingsGetString | Settings.java 3746, GmsModuleHooks.java 109 | Eligible. Restrict names to emulated keys and namespaces. |
 | privSettingsPutString | Settings.java 3664, GmsModuleHooks.java 113 | Eligible. Validate key, namespace and value bounds before writing. Preserve nullable values. |
 | privSettingsPutStrings | GmsModuleHooks.java 117, GmsCompatApp.java 188–199 | Eligible. Require a DeviceConfig namespace, equal array lengths and bounded entries. Validate the entire batch first. |

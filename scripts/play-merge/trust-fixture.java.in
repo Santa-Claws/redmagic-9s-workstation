@@ -1,0 +1,108 @@
+// Plain JVM test doubles for this predicate only. No Android services or signing keys.
+final class TrustFixture {
+    static class Context { int getUserId() { return 0; } }
+    static class PackageManager {
+        static final int GET_SIGNING_CERTIFICATES = 1, MATCH_SYSTEM_ONLY = 2, MATCH_DIRECT_BOOT_AWARE = 4;
+    }
+    static class android {
+        static class os {
+            static class Process { static boolean isApplicationUid(int uid) { return uid >= 10000; } }
+            static class UserHandle {
+                static final int USER_SYSTEM = 0;
+                static int getUserId(int uid) { return uid / 100000; }
+                static int myUserId() { return 0; }
+            }
+            static class RemoteException extends Exception {}
+        }
+        static class util {
+            static class PackageUtils {
+                static String computeSha256Digest(byte[] bytes) {
+                    try {
+                        return java.util.HexFormat.of().withUpperCase().formatHex(
+                            java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+                    } catch (java.security.NoSuchAlgorithmException e) { throw new AssertionError(e); }
+                }
+            }
+        }
+        static class app {
+            static class ActivityThread {
+                static content.pm.IPackageManager getPackageManager() { return backend; }
+            }
+        }
+        static class content {
+            static class pm {
+                static class ApplicationInfo {
+                    boolean enabled = true, sys = true, updated;
+                    boolean isSystemApp() { return sys; }
+                    boolean isUpdatedSystemApp() { return updated; }
+                    String packageName, sourceDir = "/system/example";
+                    String[] splitSourceDirs;
+                    int uid, longVersionCode;
+                }
+                static class IPackageManager {
+                    Record lib = new Record(LIBRARY, 10001, 1), app = new Record(COMPANION, 10002, 2);
+                    String authority = PROVIDER, name = PROVIDER, packageName = COMPANION;
+                    boolean exported = true, enabled = true, directBootAware = true, recurse, error;
+                    ApplicationInfo applicationInfo = app.applicationInfo;
+                    Record getPackageInfo(String key, long flags, int user) throws os.RemoteException {
+                        if (error) throw new os.RemoteException();
+                        if (recurse && isTrusted(new Context())) throw new AssertionError("reentry");
+                        return key.equals(LIBRARY) ? lib : app;
+                    }
+                    IPackageManager resolveContentProvider(String key, long flags, int user) { return this; }
+                }
+            }
+        }
+    }
+    static class Record {
+        String packageName, sharedUserId;
+        android.content.pm.ApplicationInfo applicationInfo = new android.content.pm.ApplicationInfo();
+        Record signingInfo = this;
+        Record[] signers = {this};
+        byte[] synthetic;
+        Record(String name, int uid, int value) {
+            packageName = applicationInfo.packageName = name;
+            applicationInfo.uid = uid;
+            synthetic = new byte[] {(byte) value};
+        }
+        Record[] getApkContentsSigners() { return signers; }
+        byte[] toByteArray() { return synthetic; }
+    }
+
+@POLICY@
+
+    static android.content.pm.IPackageManager backend;
+    static void expect(boolean expected) {
+        if (isTrusted(new Context()) != expected) throw new AssertionError("expected " + expected);
+        backend = new android.content.pm.IPackageManager();
+    }
+    public static void main(String[] args) {
+        backend = new android.content.pm.IPackageManager();
+        if (args[0].equals("disabled")) { expect(false); return; }
+        expect(true);
+        backend.error = true; expect(false);
+        backend.recurse = true; expect(true);
+        backend.app = null; expect(false);
+        backend.lib = null; expect(false);
+        backend.lib.signingInfo = null; expect(false);
+        backend.lib.signers = new Record[0]; expect(false);
+        backend.app.signers = new Record[]{backend.app, backend.lib}; expect(false);
+        backend.app.signers = backend.lib.signers; expect(false);
+        backend.lib.signers = backend.app.signers; expect(false);
+        backend.app.sharedUserId = "shared"; expect(false);
+        backend.app.applicationInfo.uid = 10001; expect(false);
+        backend.lib.applicationInfo.uid = 110001; expect(false);
+        backend.app.applicationInfo.enabled = false; expect(false);
+        backend.lib.applicationInfo.sys = false; expect(false);
+        backend.lib.applicationInfo.updated = true; expect(false);
+        backend.app.applicationInfo.updated = true; expect(false);
+        backend.applicationInfo = backend.lib.applicationInfo; expect(false);
+        backend.name = "different"; expect(false);
+        backend.packageName = "different"; expect(false);
+        backend.authority = "different"; expect(false);
+        backend.directBootAware = false; expect(false);
+        backend.exported = false; expect(false);
+        backend.enabled = false; expect(false);
+        expect(true);
+    }
+}

@@ -117,21 +117,10 @@ def trim_updates():
     text = cut(text, '        // Config holder update event', '        if (!persistentFgServiceLatch.await')
     text = cut(text, '    fun parseAndUpdateConfig()', '    @Volatile\n    var gmsCoreFileProxyService')
     text = once(text, '    @Volatile\n    var gmsCoreFileProxyService: IFileProxyService? = null\n')
-    text = once(text, '        var checkForConfigUpdate = false\n')
-    text = cut(text, '            if (ts - prevConfigUpdate', '            if (stackTraceId == prev')
-    text = cut(text, '        if (checkForConfigUpdate)', '    private fun showAndroidAutoMissingBaselinePermsNotif()',
-               '        if (showNotification) showGmsCrashNotification(aer)\n    }\n\n')
-    text = once(text, '    private var prevConfigUpdateCheckTimestamp = 0L\n')
-    text = cut(text, '        val TAG = "requestConfigUpdate"', '    private fun shouldIgnoreCrash',
+    text = cut(text, '        val TAG = "requestConfigUpdate"', '    private val privSettings =',
                '        return config\n    }\n\n')
-    text = once(text, '            Log.d(TAG, "showGmsCrashNotification: ignored $stackTrace")\n')
-    text = cut(text, '        val intent = Intent(Intent.ACTION_APP_ERROR)',
-               '        Notifications.builder(Notifications.CH_GMS_CRASHED).run {',
-               '''        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.fromParts("package", aer.packageName, null))
-
-''')
-    path.write_text(once(text, '            addAction(reportAction)\n'))
+    check('aer.' not in text and 'showGmsCrashNotification' not in text, 'Crash report handling')
+    path.write_text(text)
 
 
 def main():

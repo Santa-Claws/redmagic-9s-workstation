@@ -1,0 +1,67 @@
+    // Build-time policy. Never infer trust from the installed packages or runtime properties.
+    private static final String LIBRARY = "app.grapheneos.gmscompat.lib";
+    private static final String COMPANION = "app.grapheneos.gmscompat";
+    private static final String PROVIDER = COMPANION + ".RpcProvider";
+    private static final String LIB_PIN = @LIB_PIN@;
+    private static final String APP_PIN = @APP_PIN@;
+    private static final ThreadLocal<Boolean> checking = new ThreadLocal<>();
+
+    private static boolean factory(android.content.pm.ApplicationInfo app, String name) {
+        return app != null && name.equals(app.packageName) && app.enabled && app.isSystemApp()
+                && !app.isUpdatedSystemApp() && app.sourceDir != null && !app.sourceDir.isEmpty()
+                && android.os.Process.isApplicationUid(app.uid)
+                && android.os.UserHandle.getUserId(app.uid) == android.os.UserHandle.USER_SYSTEM;
+    }
+
+    private static boolean same(android.content.pm.ApplicationInfo expected,
+            android.content.pm.ApplicationInfo actual) {
+        return factory(actual, expected.packageName) && expected.uid == actual.uid
+                && expected.longVersionCode == actual.longVersionCode
+                && expected.sourceDir.equals(actual.sourceDir)
+                && java.util.Arrays.equals(expected.splitSourceDirs, actual.splitSourceDirs);
+    }
+
+    private static android.content.pm.ApplicationInfo verified(android.content.pm.IPackageManager pm,
+            String name, String pin) throws android.os.RemoteException {
+        var pkg = pm.getPackageInfo(name, PackageManager.GET_SIGNING_CERTIFICATES
+                | PackageManager.MATCH_SYSTEM_ONLY, android.os.UserHandle.USER_SYSTEM);
+        if (pkg == null || !name.equals(pkg.packageName) || pkg.sharedUserId != null
+                || !factory(pkg.applicationInfo, name) || pkg.signingInfo == null) return null;
+        var signers = pkg.signingInfo.getApkContentsSigners();
+        if (signers == null || signers.length != 1 || signers[0] == null) return null;
+        byte[] cert = signers[0].toByteArray();
+        if (cert == null || cert.length == 0 || !pin.equalsIgnoreCase(
+                android.util.PackageUtils.computeSha256Digest(cert))) return null;
+        return pkg.applicationInfo;
+    }
+
+    // Direct PM calls avoid compatibility wrappers. Never call from get() or BinderProxy.
+    private static android.content.pm.ApplicationInfo trustedLibrary(Context ctx) {
+        if (LIB_PIN == null || APP_PIN == null || LIB_PIN.equals(APP_PIN)
+                || ctx == null || checking.get() != null) return null;
+        checking.set(Boolean.TRUE);
+        try {
+            if (ctx.getUserId() != android.os.UserHandle.USER_SYSTEM
+                    || android.os.UserHandle.myUserId() != android.os.UserHandle.USER_SYSTEM) return null;
+            var pm = android.app.ActivityThread.getPackageManager();
+            var lib = verified(pm, LIBRARY, LIB_PIN);
+            if (lib == null) return null;
+            var app = verified(pm, COMPANION, APP_PIN);
+            if (app == null || app.uid == lib.uid) return null;
+            var p = pm.resolveContentProvider(PROVIDER, PackageManager.MATCH_SYSTEM_ONLY
+                    | PackageManager.MATCH_DIRECT_BOOT_AWARE, android.os.UserHandle.USER_SYSTEM);
+            if (p == null || !PROVIDER.equals(p.authority) || !PROVIDER.equals(p.name)
+                    || !COMPANION.equals(p.packageName) || !p.exported || !p.enabled
+                    || !p.directBootAware || !same(app, p.applicationInfo)) return null;
+            return lib;
+        } catch (android.os.RemoteException | RuntimeException unavailable) {
+            return null;
+        } finally {
+            checking.remove();
+        }
+    }
+
+    /** @hide */
+    public static boolean isTrusted(Context ctx) {
+        return trustedLibrary(ctx) != null;
+    }

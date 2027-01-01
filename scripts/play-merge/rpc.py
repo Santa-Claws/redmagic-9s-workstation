@@ -88,9 +88,8 @@ checkActivity(callerPkg, intent.creatorPackage, intent.creatorUid, intent.isImmu
     'maybeShowGmsCoreRestrictedBackgroundDataNotif': core,
     'getMediaProjectionNotification': core,
     'maybeShowRcsRequirementsNotification': core,
-    'onUncaughtException': '''val reporter = requireRole(ctx, aer.packageName ?: throw SecurityException())
-if (aer.type != ApplicationErrorReport.TYPE_CRASH || aer.applicationInfo?.packageName != reporter ||
-    aer.applicationInfo?.uid != Binder.getCallingUid() || (aer.crashInfo?.stackTrace?.length ?: 0) !in 1..131072) return''',
+    # Stock ApplicationErrorReport is preserved. No forwarding or crash payloads.
+    'onUncaughtException': 'throw SecurityException()',
     'privSettingsGetString': eligible + '\ncheckSetting(ns, key)',
     'privSettingsPutString': eligible + '\ncheckSetting(ns, key, value)',
     'privSettingsPutStrings': eligible + '\ncheckBatch(ns, keys, values)',
@@ -101,6 +100,11 @@ if (!allowLift(caller, targetPkg, durationMs)) return''',
 }
 name = 'BinderGms2Gca.kt'
 code = guard(read(name), restricted)
+start = code.index('    override fun onUncaughtException(aer: ApplicationErrorReport) {\n')
+end = code.index('    override fun requestConfigUpdate(', start)
+if not code[start:end].splitlines()[1] == '        throw SecurityException()':
+    raise ValueError('Crash forwarding must be disabled')
+code = code[:start] + ''.join(code[start:].splitlines(keepends=True)[:2]) + '    }\n\n' + code[end:]
 code = once(code, '''        if (fileProxyService != null) {
             gmsCoreFileProxyService = fileProxyService
         }

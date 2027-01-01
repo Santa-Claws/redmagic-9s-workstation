@@ -23,6 +23,18 @@ final class Filters {
         }
     }
 
+    // Immutable synthetic grants. Never infer the grant-time owner from
+    // the current database, including after deletion or replacement.
+    private static long fixtureOwner(int type, long id) {
+        if (type == TYPE_NUMBER && id == 11) return 1;
+        if (type == TYPE_EMAIL) {
+            if (id == 12) return 1;
+            if (id == 22) return 2;
+            if (id == 32) return 3;
+        }
+        return 0;
+    }
+
     // All selected rows in these fixtures belong to synthetic contact 1.
     // Validate this result separately in SQLite for every emitted lookup.
     private long[] queryContactIdsFromDataTable(String selection) {

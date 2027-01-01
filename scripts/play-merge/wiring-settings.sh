@@ -2,28 +2,37 @@
 (
     set -euo pipefail
     dir=$(mktemp -d "$build/owner-settings.XXXXXXXX")
-    app=$src/packages/apps/Settings
+    app=$dir/app
+    cp -R "$build/overlay/tree/packages/apps/Settings" "$app"
+    for name in AndroidManifest.xml res/xml/private_space_settings.xml res/values/attrs.xml; do
+        cmp "$src/packages/apps/Settings/$name" "$orig/packages/apps/Settings/$name"
+        cp "$orig/packages/apps/Settings/$name" "$app/$name"
+    done
     root=$base/packages/apps/Settings
     core=$root/Settings-core/android_common
     prod=$root/Settings/android_common
     cd "$out/.."
-    pref=("$base"/prebuilts/sdk/current/androidx/m2repository/androidx/preference/preference/*/androidx.preference_preference/android_common/aar/androidx.preference_preference.jar)
-    test "${#pref[@]}" = 1
-    lib="$base/frameworks/base/packages/SettingsLib/SettingsLib/android_common/turbine-combined/SettingsLib.jar"
-    controller=com/android/settings/applications/GmsCompatAppController
-    javac -J-Xmx768m "${opts[@]}" --patch-module java.base="$build/base" \
-        -cp "$build/classes:$framework:$core/turbine/Settings-core.jar:$pref:$lib" \
-        -d "$dir/classes" "$app/src/$controller.java"
-    test -s "$dir/classes/$controller.class"
+    cp_args=$(paste -sd: "$core/turbine/classpath.rsp")
+    mapfile -t sources < <(find "$app/src" -name '*.java' | LC_ALL=C sort)
+    test "${#sources[@]}" = 5
+    javac -J-Xmx1g "${opts[@]}" --patch-module java.base="$build/base" \
+        -cp "$build/classes:$framework:$core/turbine/Settings-core.jar:$cp_args" \
+        -d "$dir/classes" "${sources[@]}"
+    for name in "${sources[@]}"; do
+        class=${name#"$app/src/"}
+        test -s "$dir/classes/${class%.java}.class"
+    done
 
     # Replace only the Settings-core archive, using its original resource order
     # and the rebuilt XML and values from the disposable review.
     mkdir "$dir/flat"
-    "$aapt" compile -o "$dir/flat" "$app"/res/{values,xml}/*.xml
+    "$aapt" compile -o "$dir/flat" "$app"/res/{drawable,values,xml}/*.xml
     tr ' ' '\n' < "$prod/aapt2/overlay.list" |
         grep -v '/Settings-core/android_common/package-res.apk$' > "$dir/overlay.list"
+    # Remove only resources whose replacements were compiled above.
+    find "$dir/flat" -type f -printf '/%f\n' > "$dir/replacing"
     tr ' ' '\n' < "$core/aapt2/overlay.list" |
-        grep -Ev '/(xml_(apps|private_space_settings)\.xml|values_attrs\.arsc)\.flat$' >> "$dir/overlay.list"
+        grep -Fvf "$dir/replacing" >> "$dir/overlay.list"
     printf '\n%s\n' "$dir"/flat/* >> "$dir/overlay.list"
     "$out/host/linux-x86/bin/aconfig" dump \
         --cache "$prod/merged_aconfig_files/system_ext/aconfig_merged.pb" \
@@ -39,7 +48,7 @@
         --min-sdk-version 36 --feature-flags "$flags" -o "$dir/settings.apk" \
         --manifest "$app/AndroidManifest.xml" --no-resource-deduping \
         --no-resource-removal --auto-add-overlay -R @"$dir/overlay.list"
-    for name in apps private_space_settings; do
+    for name in apps private_space_settings app_data_usage tiro_nubia top_level_settings top_level_settings_expressive; do
         "$aapt" dump xmltree --file "res/xml/$name.xml" "$dir/settings.apk" > "$dir/$name"
     done
     test "$(grep -Fc '="sandboxed_google_play"' "$dir/apps")" = 1
@@ -49,5 +58,14 @@
         echo 'Unexpected secondary profile link' >&2
         exit 1
     fi
-    echo 'Owner-only controller compiled and Settings resource link passed'
+    for name in top_level_settings top_level_settings_expressive; do
+        test "$(grep -Fc '="top_level_nubia"' "$dir/$name")" = 1
+        test "$(grep -Fc '="com.android.settings.nubia.NubiaDashboardFragment"' "$dir/$name")" = 1
+    done
+    for key in tiro_nubia_fan tiro_nubia_triggers; do
+        test "$(grep -Fc "=\"$key\"" "$dir/tiro_nubia")" = 1
+    done
+    test "$(grep -Fc '="tiro_vpn_settings"' "$dir/app_data_usage")" = 1
+    test "$(grep -Fc '="com.android.settings.vpn2.VpnSettings"' "$dir/app_data_usage")" = 1
+    echo 'Owner link, Nubia controls and VPN summary compiled together and passed resource checks'
 )

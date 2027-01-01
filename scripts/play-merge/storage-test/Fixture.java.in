@@ -1,0 +1,176 @@
+package com.android.providers.media;
+
+import android.annotation.Nullable;
+import android.app.StorageScope;
+import android.content.Intent;
+import android.content.pm.GosPackageState;
+import android.content.pm.GosPackageStateFlag;
+import com.android.internal.app.StorageScopesAppHooks;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
+import static android.app.StorageScope.*;
+import static android.content.pm.PackageManager.PERMISSION_GRANTED;
+import static android.ext.DerivedPackageFlag.*;
+import static com.android.providers.media.LocalUriMatcher.*;
+
+// Only the permission predicate and lazy scope cache come from upstream.
+final class LocalCallingIdentity {
+    static final int PERMISSION_READ_MEDIA_VISUAL_USER_SELECTED = 1;
+    static final int PERMISSION_READ_IMAGES = 2;
+    static final int PERMISSION_READ_VIDEO = 4;
+    final int pid = 42;
+    final int uid = 10042;
+    int perms;
+    GosPackageState state;
+    LocalCallingIdentity(GosPackageState state) { this.state = state; }
+    GosPackageState getGosPackageState() { return state; }
+    boolean hasPermission(int flag, boolean forDataDelivery) { return (perms & flag) != 0; }
+    boolean isOwned(long id) { return id == 99; }
+    public String getSharedPackagesAsString() { return "('test.synthetic')"; }
+    // SELECTED
+    // CACHE
+}
+
+final class Fixture {
+    record Uri(int type, long id) {}
+    static class ContentUris { static long parseId(Uri uri) { return uri.id; } }
+    final ThreadLocal<LocalCallingIdentity> mCallingIdentity = new ThreadLocal<>();
+    final Map<Uri, Integer> grants = new HashMap<>();
+    boolean isCallingPackageSelf() { return false; }
+    boolean isCallingPackageShell() { return false; }
+    boolean isCallingPackageManager() { return false; }
+    int matchUri(Uri uri, boolean ignored) { return uri.type; }
+    Fixture getContext() { return this; }
+    int checkUriPermission(Uri uri, int pid, int uid, int mode) {
+        require(pid == 42 && uid == 10042);
+        return (grants.getOrDefault(uri, 0) & mode) == mode ? PERMISSION_GRANTED : -1;
+    }
+    // GLOBAL
+    // URI
+
+    static void require(boolean value) {
+        if (!value) throw new AssertionError();
+    }
+
+    static void emit(String key, String sql) {
+        if (sql == null || sql.isBlank()) throw new AssertionError(key);
+        System.out.println(key + " " + sql);
+    }
+
+    void lineage(LocalCallingIdentity caller) {
+        mCallingIdentity.set(caller);
+        var item = new Uri(IMAGES_MEDIA_ID, 11);
+        var collection = new Uri(IMAGES_MEDIA, 0);
+        require(!checkCallingPermissionGlobal(item, false));
+        grants.put(item, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        grants.put(collection, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        require(checkCallingPermissionGlobal(item, false));
+        require(!checkCallingPermissionGlobal(item, true));
+        require(!checkCallingPermissionGlobal(new Uri(IMAGES_MEDIA_ID, 12), false));
+        require(!checkCallingPermissionGlobal(collection, false));
+        grants.put(item, Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        require(checkCallingPermissionGlobal(item, true));
+        grants.clear();
+        require(!checkCallingPermissionGlobal(item, true));
+        require(!checkCallingPermissionGlobal(item, false));
+        require(checkCallingPermissionGlobal(new Uri(IMAGES_MEDIA_ID, 99), false));
+
+        int selected = LocalCallingIdentity.PERMISSION_READ_MEDIA_VISUAL_USER_SELECTED;
+        for (int perms = 0; perms < 8; perms++) {
+            caller.perms = perms;
+            for (int type : new int[]{IMAGES_MEDIA, VIDEO_MEDIA_ID, FILES, DOWNLOADS,
+                    IMAGES_THUMBNAILS, VIDEO_THUMBNAILS}) {
+                require(AccessChecker.hasUserSelectedAccess(caller, type, false) == (perms == selected));
+                require(!AccessChecker.hasUserSelectedAccess(caller, type, true));
+            }
+            require(!AccessChecker.hasUserSelectedAccess(caller, AUDIO_MEDIA, false));
+        }
+        caller.perms = selected;
+        emit("selected", AccessChecker.getWhereForUserSelectedAccess(caller, IMAGES_MEDIA));
+        emit("thumb", AccessChecker.getWhereForUserSelectedAccess(caller, IMAGES_THUMBNAILS));
+        emit("latest", AccessChecker.getWhereForLatestSelection(caller, VIDEO_MEDIA));
+        caller.perms = 0;
+        require(!AccessChecker.hasUserSelectedAccess(caller, IMAGES_MEDIA, false));
+    }
+
+    static GosPackageState state(StorageScope... scopes) {
+        return new GosPackageState(1L << GosPackageStateFlag.STORAGE_SCOPES_ENABLED, serializeArray(scopes));
+    }
+
+    static void paths() throws Exception {
+        var dir = Files.createDirectory(Path.of("selected")).toAbsolutePath();
+        var file = Files.createFile(Path.of("one.jpg")).toAbsolutePath();
+        var selected = new StorageScope(file.toString(), 0);
+        var folder = new StorageScope(dir.toString(), FLAG_IS_DIR | FLAG_ALLOW_WRITES);
+        var caller = new LocalCallingIdentity(state(selected, folder));
+        require(StorageScopesHooks.isAllowedPath(file.toString(), caller, false));
+        require(!StorageScopesHooks.isAllowedPath(file.toString(), caller, true));
+        require(!StorageScopesHooks.isAllowedPath(file + ".bak", caller, false));
+        require(StorageScopesHooks.isAllowedPath(dir.toString(), caller, true));
+        require(StorageScopesHooks.isAllowedPath(dir.resolve("child.jpg").toString(), caller, true));
+        require(!StorageScopesHooks.isAllowedPath(dir + "-other/child.jpg", caller, false));
+        Files.delete(file);
+        Files.createDirectory(file);
+        require(!StorageScopesHooks.isAllowedPath(file.toString(), caller, false));
+    }
+
+    static void scopes() {
+        var file = new StorageScope("/synthetic/it's.jpg", 0);
+        var dir = new StorageScope("/synthetic/set%_1", FLAG_IS_DIR | FLAG_ALLOW_WRITES);
+        var limit = new StorageScope[maxArrayLength()];
+        java.util.Arrays.fill(limit, file);
+        require(deserializeArray(state(limit)).length == limit.length);
+        try {
+            var extra = java.util.Arrays.copyOf(limit, limit.length + 1);
+            extra[limit.length] = file;
+            state(extra);
+            throw new AssertionError("writer accepted more than the scope limit");
+        } catch (IllegalStateException expected) {
+            // Writer caps the number of scopes.
+        }
+        var ps = state(file, dir);
+        require(java.util.Arrays.equals(deserializeArray(ps), new StorageScope[]{file, dir}));
+        var caller = new LocalCallingIdentity(ps);
+        var noScopes = new GosPackageState(0, ps.storageScopes);
+        var read = StorageScopesHooks.getWhereClause(caller, false);
+        emit("read", read);
+        emit("write", StorageScopesHooks.getWhereClause(caller, true));
+        require(StorageScopesHooks.getWhereClause(new LocalCallingIdentity(state(file)), true) == null);
+        StorageScopesHooks.inhibitQueryBuilderHook();
+        try {
+            require(StorageScopesHooks.getWhereClause(caller, false) == null);
+        } finally {
+            StorageScopesHooks.uninhibitQueryBuilderHook();
+        }
+        require(read.equals(StorageScopesHooks.getWhereClause(caller, false)));
+
+        // Revocation needs a new identity. Replacing the backing state alone is insufficient.
+        caller.state = state();
+        require(read.equals(StorageScopesHooks.getWhereClause(caller, false)));
+        require(StorageScopesHooks.getWhereClause(new LocalCallingIdentity(caller.state), false) == null);
+        require(StorageScopesHooks.getWhereClause(new LocalCallingIdentity(noScopes), false) == null);
+        var replacement = new LocalCallingIdentity(state(dir));
+        emit("reduced", StorageScopesHooks.getWhereClause(replacement, false));
+
+        String images = "android.permission.READ_MEDIA_IMAGES";
+        StorageScopesAppHooks.maybeEnable(noScopes);
+        require(!StorageScopesAppHooks.shouldSpoofSelfPermissionCheck(images));
+        ps.derivedFlags = HAS_READ_MEDIA_IMAGES_DECLARATION;
+        StorageScopesAppHooks.maybeEnable(ps);
+        require(StorageScopesAppHooks.shouldSpoofSelfPermissionCheck(images));
+        require(!StorageScopesAppHooks.shouldSpoofSelfPermissionCheck("android.permission.READ_MEDIA_VIDEO"));
+        require(!StorageScopesAppHooks.shouldSpoofSelfPermissionCheck("android.permission.READ_CONTACTS"));
+        StorageScopesAppHooks.maybeEnable(noScopes);
+        // This donor hook latches for the life of the process.
+        require(StorageScopesAppHooks.shouldSpoofSelfPermissionCheck(images));
+    }
+
+    public static void main(String[] args) throws Exception {
+        new Fixture().lineage(new LocalCallingIdentity(state()));
+        paths();
+        scopes();
+        System.out.println("complete");
+    }
+}

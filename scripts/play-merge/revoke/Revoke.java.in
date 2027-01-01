@@ -1,0 +1,117 @@
+package com.android.providers.media;
+
+import android.annotation.NonNull;
+import android.annotation.Nullable;
+import android.app.StorageScope;
+import android.content.pm.GosPackageState;
+import android.content.pm.GosPackageStateFlag;
+import com.android.internal.app.StorageScopesAppHooks;
+import java.util.concurrent.FutureTask;
+import static android.app.StorageScope.*;
+import static android.ext.DerivedPackageFlag.*;
+
+final class LocalCallingIdentity {
+    final String pkg;
+    final int user;
+    LocalCallingIdentity(String pkg, int user) {
+        this.pkg = pkg;
+        this.user = user;
+    }
+    String getPackageName() { return pkg; }
+    int getUser() { return user; }
+    static final int PERMISSION_IS_LEGACY_GRANTED = 1 << 9;
+    static final int PERMISSION_IS_LEGACY_READ = 1 << 10;
+    static final int PERMISSION_IS_LEGACY_WRITE = 1 << 11;
+    int hasPermissionResolved = ~0;
+    int hasPermission = PERMISSION_IS_LEGACY_GRANTED | PERMISSION_IS_LEGACY_READ;
+    boolean hasPermissionInternal(int permission, boolean delivery) { throw new AssertionError(); }
+    // GETTERS
+}
+
+final class Revoke {
+    static final String IMAGES = "android.permission.READ_MEDIA_IMAGES";
+    static final String VIDEO = "android.permission.READ_MEDIA_VIDEO";
+    static final String A = "/synthetic/first";
+    static final String B = "/synthetic/second";
+
+    static void require(boolean result) {
+        if (!result) throw new AssertionError();
+    }
+
+    static GosPackageState state(int declarations, StorageScope... scopes) {
+        return new GosPackageState(true, declarations, serializeArray(scopes));
+    }
+
+    static void update(LocalCallingIdentity identity, GosPackageState state) {
+        GosPackageState.set(identity.pkg, identity.user, state);
+    }
+
+    static void check(LocalCallingIdentity caller, String read, String write) {
+        for (boolean forWrite : new boolean[]{true, false}) {
+            String expected = forWrite ? write : read;
+            String sql = StorageScopesHooks.getWhereClause(caller, forWrite);
+            require((expected == null) == (sql == null));
+            for (String path : new String[]{A, B}) {
+                boolean allow = path.equals(expected);
+                require(StorageScopesHooks.isAllowedPath(path + "/child", caller, forWrite) == allow);
+                require((sql != null && sql.contains(path + "/%")) == allow);
+            }
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        var active = new LocalCallingIdentity("synthetic.target", 0);
+        var fuse = new LocalCallingIdentity(active.pkg, active.user);
+        var otherApp = new LocalCallingIdentity("synthetic.other", 0);
+        var otherUser = new LocalCallingIdentity(active.pkg, 10);
+        var writable = state(HAS_READ_MEDIA_IMAGES_DECLARATION, new StorageScope(A, FLAG_IS_DIR | FLAG_ALLOW_WRITES));
+        var readOnly = state(HAS_READ_MEDIA_VIDEO_DECLARATION, new StorageScope(B, FLAG_IS_DIR));
+        var empty = state(0);
+        var disabled = new GosPackageState(false, writable.derivedFlags, writable.storageScopes);
+        update(otherApp, writable);
+        update(otherUser, writable);
+        update(active, disabled);
+        require(active.hasPermission(LocalCallingIdentity.PERMISSION_IS_LEGACY_READ, true));
+        require(!active.hasPermission(LocalCallingIdentity.PERMISSION_IS_LEGACY_WRITE, true));
+        update(active, writable);
+        require(!active.hasPermission(LocalCallingIdentity.PERMISSION_IS_LEGACY_READ, true));
+        require(!active.hasPermission(LocalCallingIdentity.PERMISSION_IS_LEGACY_GRANTED, true));
+        StorageScopesAppHooks.maybeEnable(writable);
+        require(StorageScopesAppHooks.shouldSpoofSelfPermissionCheck(IMAGES));
+        check(active, A, A);
+        check(fuse, A, A);
+
+        // Deliver a complete replacement from another thread, then reuse both callers.
+        var task = new FutureTask<Void>(() -> {
+            update(active, readOnly);
+            StorageScopesAppHooks.maybeEnable(readOnly);
+            return null;
+        });
+        new Thread(task).start();
+        task.get();
+        check(active, B, null);
+        check(fuse, B, null);
+        require(!StorageScopesAppHooks.shouldSpoofSelfPermissionCheck(IMAGES));
+        require(StorageScopesAppHooks.shouldSpoofSelfPermissionCheck(VIDEO));
+        update(active, empty);
+        StorageScopesAppHooks.maybeEnable(empty);
+        require(StorageScopesAppHooks.isEnabled());
+        require(!StorageScopesAppHooks.shouldSpoofSelfPermissionCheck(VIDEO));
+        require(active.getStorageScopes().length == 0);
+        check(active, null, null);
+        check(fuse, null, null);
+        update(active, writable);
+        StorageScopesAppHooks.maybeEnable(writable);
+        check(active, A, A);
+        update(active, disabled);
+        StorageScopesAppHooks.maybeEnable(disabled);
+        require(!StorageScopesAppHooks.isEnabled());
+        require(!StorageScopesAppHooks.shouldSpoofSelfPermissionCheck(IMAGES));
+        require(active.getStorageScopes() == null);
+        check(active, null, null);
+        check(fuse, null, null);
+        check(otherApp, A, A);
+        check(otherUser, A, A);
+        System.out.println("Scope refresh host prototype passed for retained callers and delivered app updates");
+    }
+}
