@@ -1,6 +1,6 @@
 # Rebuilding one Android 16 framework with the 1011 transport
 
-**Experimental. Keep Play disabled.** The [private build](../../scripts/play-merge/services-bundle/test.py) now compiles the revised callers and all their Android framework dependencies in the overlay together. The diagnostic companion, historical companion, prebuilt overlay classes and generated app resources stay off that final compile classpath. The [server](play-services-bundle-server.md) and [auxiliary callers](play-services-bundle-extra.md) consume this same output. Keep these host results separate from a daily phone.
+**Experimental. Keep Play disabled.** The [private build](../../scripts/play-merge/services-bundle/test.py) now compiles the revised callers and all their Android framework dependencies in the overlay together. The diagnostic companion, historical companion, prebuilt overlay classes and generated app resources stay off that final compile classpath. The [server](play-services-bundle-server.md) and [auxiliary callers](play-services-bundle-extra.md) consume this same output. The [app diagnostic](play-services-bundle-app.md) records nine Kotlin errors and an incompatible provider in the full companion. Keep these host results separate from a daily phone.
 
 ## Offline replay
 
