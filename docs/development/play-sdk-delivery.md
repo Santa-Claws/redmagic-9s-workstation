@@ -1,6 +1,6 @@
 # Installed configuration holder on Android 16
 
-**Host-only validation passed. Play remains disabled.** The [existing parser trial](../../scripts/play-merge/sdk-holder-parser/) uses an authenticated APK from its own assets. This experiment selects the separate installed configuration package instead. No app is built, installed or started. No change is made to the disabled companion, its manifest or its embedded version 170 path.
+**Host validation passed. Play remains disabled.** The [existing parser trial](../../scripts/play-merge/sdk-holder-parser/) uses an authenticated APK from its own assets. This experiment selects the separate installed configuration package instead. This host check runs without a device. A [separate Android 16 trial](play-sdk-delivery-trial.md) verified visibility, replacement and rejection with disposable identities. No change is made to the disabled companion, its manifest or its embedded version 170 path.
 
 ## Reproduce offline
 
