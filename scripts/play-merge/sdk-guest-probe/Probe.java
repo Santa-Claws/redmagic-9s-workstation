@@ -15,7 +15,9 @@ public class Probe extends Activity {
     private String result;
 
     private static void report(Context c, String code) {
-        Log.i("TiroProvider", (c.getPackageName().endsWith(".single") ? "S " : "L ") + code);
+        String prefix = c.getPackageName().endsWith(".swap") ? "R "
+                : c.getPackageName().endsWith(".single") ? "S " : "L ";
+        Log.i("TiroProvider", prefix + code);
     }
 
     @Override protected void onCreate(Bundle state) {

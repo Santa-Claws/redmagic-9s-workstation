@@ -19,10 +19,10 @@ PINS = {
 }
 
 
-def manifest(package, single):
+def manifest(package, single, version):
     extra = 'android:singleUser="true"' if single else ''
     return f"""<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="{package}" android:versionCode="1">
+    package="{package}" android:versionCode="{version}">
   <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
   <application android:allowBackup="false">
     <activity android:name="{BASE}.Probe$Inspect" android:process=":inspect" android:exported="true"
@@ -63,11 +63,12 @@ def main():
         run(jdk / "keytool", "-genkeypair", "-keystore", key, "-storepass", "disposable",
             "-alias", "trial", "-keyalg", "RSA", "-keysize", "3072", "-validity", "7",
             "-dname", "CN=Offline Synthetic Trial")
-        for name in ("local", "single"):
-            single = name == "single"
-            package = BASE + "." + name
+        builds = [("local", "local", False, 1), ("single", "single", True, 1)]
+        builds.extend(("swap" + str(i), "swap", i % 2 == 0, i) for i in range(1, 4))
+        for name, suffix, single, version in builds:
+            package = BASE + "." + suffix
             xml = root / "AndroidManifest.xml"
-            xml.write_text(manifest(package, single))
+            xml.write_text(manifest(package, single, version))
             raw = root / (name + "-raw.apk")
             aligned = root / (name + "-aligned.apk")
             apk = out / ("provider-" + name + ".apk")
@@ -84,6 +85,7 @@ def main():
                     ["manifest", "uses-sdk", "application", "activity", "activity", "provider"]
                     or re.findall(r":exported\(\w+\)=(\w+)", tree) != ["true", "true", "false"]
                     or re.findall(r":singleUser\(\w+\)=(\w+)", tree) != (["true"] if single else [])
+                    or re.findall(r":versionCode\(\w+\)=(\w+)", tree) != [str(version)]
                     or tree.count('="android.permission.DUMP"') != 2
                     or f'package="{package}"' not in tree
                     or any(key in tree for key in ("debuggable", "testOnly", "sharedUserId"))):
