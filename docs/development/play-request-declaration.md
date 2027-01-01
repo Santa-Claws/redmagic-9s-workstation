@@ -39,3 +39,5 @@ All source paths are under `frameworks/base`.
 For ordinary distribution, the clean next input is a publisher-authenticated release with its own request, followed by review of these side effects and [update constraints](play-update-policy.md). If only the regular install prompt may be reachable, even a natively declared source needs a broader design review. Keep stock source approval, caller attribution, user restrictions and [fresh per-session confirmation](play-prompts.md). The host tests provide no route to install from the current Store.
 
 A [session ownership and transfer check](play-ordinary-path.md) also ruled out handing an existing Store transaction to a separate ordinary installer.
+
+See [installer storage and visibility](play-installer-storage.md) for the effects of a potential source approval beyond a package installation.

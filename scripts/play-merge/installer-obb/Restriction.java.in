@@ -1,0 +1,111 @@
+    // Synthetic values stand in for a trusted, coherent PM snapshot. No external inputs.
+    static final String SIGNER = "@CURRENT@", INVENTORY = "@FILE_SET@";
+    static final long VERSION = @VERSION@L;
+    record Verified(int uid, String pkg, String signer, long version, String inventory,
+                    long generation, boolean ordinary, boolean singleUid) {}
+    Verified selected;
+    long packageGeneration;
+    boolean enabled;
+
+    boolean restrictObb(int uid, String[] members) {
+        final Verified v = selected;
+        return enabled && v != null && v.ordinary() && v.singleUid()
+            && UserHandle.getUserId(uid) == 0 && UserHandle.isApp(uid)
+            && uid == v.uid() && members.length == 1 && APP.equals(members[0])
+            && APP.equals(v.pkg()) && SIGNER.equals(v.signer())
+            && VERSION == v.version() && INVENTORY.equals(v.inventory())
+            && packageGeneration > 0 && packageGeneration == v.generation();
+    }
+
+    // ProcessList stands in for a fresh process. Synthetic GIDs and mount constants.
+    static class Zygote {
+        static final int MOUNT_EXTERNAL_INSTALLER = StorageManager.MOUNT_MODE_EXTERNAL_INSTALLER,
+            MOUNT_EXTERNAL_ANDROID_WRITABLE = StorageManager.MOUNT_MODE_EXTERNAL_ANDROID_WRITABLE,
+            MOUNT_EXTERNAL_PASS_THROUGH = StorageManager.MOUNT_MODE_EXTERNAL_PASS_THROUGH,
+            MOUNT_EXTERNAL_NONE = StorageManager.MOUNT_MODE_EXTERNAL_NONE;
+    }
+    static class ProcessRecord {
+        int uid, mode;
+        int getMountMode() { return mode; }
+    }
+    static class StorageManagerInternal { boolean isExternalStorageService(int uid) { return false; } }
+    boolean mVoldAppDataIsolationEnabled = true;
+    boolean trial, privileged;
+    int caller = 11345;
+    String name = APP;
+
+    void verify(boolean narrower) {
+        int stock = getMountModeInternal(caller, name);
+        int expected = narrower ? StorageManager.MOUNT_MODE_EXTERNAL_DEFAULT : stock;
+        if (narrower) check(stock == StorageManager.MOUNT_MODE_EXTERNAL_INSTALLER, true, "positive control");
+        trial = true;
+        int mode = getExternalStorageMountMode(caller, name);
+        check(mode == expected, true, "policy mode");
+        check(restrictedMount(caller, null) == expected, true, "null attribution");
+        check(restrictedMount(caller, "test.mismatched") == expected, true, "UID binding");
+        boolean installer = expected == StorageManager.MOUNT_MODE_EXTERNAL_INSTALLER;
+        check(isCallingIdentityAllowedAccessToDataOrObbPath("Android/obb/third.app/main.obb"),
+                installer, "FUSE private path decision");
+        check(isCallingIdentityAllowedAccessToDataOrObbPath("Android/data/third.app/cache"),
+                false, "third-party data");
+        if (APP.equals(name)) {
+            check(isCallingIdentityAllowedAccessToDataOrObbPath("Android/obb/" + APP + "/main.obb"),
+                    true, "own expansion file");
+        }
+        int[] groups = computeGidsForProcess(mode, caller, new int[]{21}, false);
+        check(Arrays.stream(groups).anyMatch(g -> g == Process.EXT_OBB_RW_GID), installer, "OBB group");
+        check(Arrays.stream(groups).anyMatch(g -> g == 21), true, "unrelated group");
+        var record = new ProcessRecord();
+        record.uid = caller;
+        record.mode = mode;
+        check(needsStorageDataIsolation(new StorageManagerInternal(), record),
+                UserHandle.isApp(caller) && !installer, "isolation eligibility");
+    }
+    void review() {
+        packageGeneration = 1;
+        final int id = caller;
+        final Verified exact = new Verified(id, APP, SIGNER, VERSION, INVENTORY, 1, true, true);
+        selected = exact;
+        allowed = APP;
+        verify(false); // Disabled.
+        enabled = true;
+        verify(true);
+        allowed = null;
+        verify(false);
+        allowed = APP;
+        shared = true;
+        verify(false);
+        allowed = OTHER;
+        verify(false);
+        shared = false;
+        name = allowed = OTHER;
+        verify(false);
+        name = allowed = APP;
+        privileged = true;
+        verify(false);
+        privileged = false;
+        caller = id + 1;
+        verify(false);
+        for (int other : new int[]{101, 111345, 1011345}) {
+            caller = other;
+            selected = new Verified(other, APP, SIGNER, VERSION, INVENTORY, 1, true, true);
+            verify(false);
+        }
+        caller = id;
+        selected = null;
+        verify(false);
+        for (var bad : List.of(
+                new Verified(id, OTHER, SIGNER, VERSION, INVENTORY, 1, true, true),
+                new Verified(id, APP, "different", VERSION, INVENTORY, 1, true, true),
+                new Verified(id, APP, SIGNER, VERSION+1, INVENTORY, 1, true, true),
+                new Verified(id, APP, SIGNER, VERSION, "changed", 1, true, true),
+                new Verified(id, APP, SIGNER, VERSION, INVENTORY, 1, false, true),
+                new Verified(id, APP, SIGNER, VERSION, INVENTORY, 1, true, false))) {
+            selected = bad;
+            verify(false);
+        }
+        selected = exact;
+        packageGeneration++;
+        verify(false);
+        System.out.println("PASS " + checks + " additional mount, group, isolation and path checks");
+    }

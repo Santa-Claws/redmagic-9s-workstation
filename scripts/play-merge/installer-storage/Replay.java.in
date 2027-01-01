@@ -1,0 +1,116 @@
+import java.util.*;
+import java.util.regex.*;
+
+class Replay {
+    @interface NonNull {}
+    @interface Nullable {}
+    static class Manifest {
+        static class permission { static final String QUERY_ALL_PACKAGES = "android.permission.QUERY_ALL_PACKAGES"; }
+    }
+    record AndroidPackage(Set<String> getRequestedPermissions) {}
+    static class Process {
+        static boolean isIsolated(int uid) { return false; }
+        static boolean isSdkSandboxUid(int uid) { return false; }
+    }
+    static class ArrayUtils { static boolean isEmpty(String[] a) { return a == null || a.length == 0; } }
+    static class RemoteException extends Exception {}
+    static class UserHandle {
+        static int getAppId(int uid) { return uid; }
+        static int getUserId(int uid) { return 0; }
+    }
+    static class Binder {
+        static long clearCallingIdentity() { return 0; }
+        static void restoreCallingIdentity(long token) {}
+    }
+    static class StorageManager {
+        static final int MOUNT_MODE_EXTERNAL_NONE = 0, MOUNT_MODE_EXTERNAL_DEFAULT = 1,
+            MOUNT_MODE_EXTERNAL_INSTALLER = 2, MOUNT_MODE_EXTERNAL_ANDROID_WRITABLE = 3,
+            MOUNT_MODE_EXTERNAL_PASS_THROUGH = 4;
+    }
+    static class ApplicationInfo { boolean isSignedWithPlatformKey() { return false; } }
+    static class GosPackageStateFlag { static final int ALLOW_ACCESS_TO_OBB_DIRECTORY = 1; }
+    record GosPackageState(boolean obb) { boolean hasFlag(int flag) { return obb && flag == 1; } }
+    static class SdkLevel { static boolean isAtLeastS() { return true; } }
+    static class CallingIdentity {}
+    static class Log { static void w(String tag, String msg, Exception e) { throw new AssertionError(e); } }
+    static final String TAG = "test", APP = "test.store", OTHER = "test.peer";
+    final int mDownloadsAuthorityAppId = -1, mExternalStorageAuthorityAppId = -1,
+        OP_REQUEST_INSTALL_PACKAGES = 1, ACCESS_MTP = 2, INSTALL_PACKAGES = 3,
+        MODE_ALLOWED = 0, PERMISSION_GRANTED = 0;
+    final Replay mIPackageManager = this, mPmInternal = this, mStorageManagerInternal = this,
+        mIAppOpsService = this, mStorageManager = this;
+    boolean donor, obb, shared;
+    String allowed;
+    int checks;
+    int getCallingUidOrSelf() { return 11345; }
+    String getCallingPackage() { return APP; }
+    String[] getPackagesForUid(int uid) throws RemoteException {
+        return shared ? new String[]{APP, OTHER} : new String[]{APP};
+    }
+    boolean isCallingIdentitySharedPackageName(String name) { return APP.equals(name) || shared && OTHER.equals(name); }
+    int checkUidPermission(int perm, int uid) { return -1; }
+    int checkOperation(int op, int uid, String pkg) {
+        if (op != OP_REQUEST_INSTALL_PACKAGES) throw new AssertionError();
+        return pkg.equals(allowed) ? MODE_ALLOWED : 1;
+    }
+    ApplicationInfo getApplicationInfo(String name, int flags, int user) { return null; }
+    boolean isInstantApp(String name, int user) { return false; }
+    boolean isExternalStorageService(int uid) { return false; }
+    GosPackageState getGosPackageState(String pkg, int user) { return new GosPackageState(obb); }
+    int getExternalStorageMountMode(int uid, String pkg) {
+        return donor ? donorMount(uid, pkg) : getMountModeInternal(uid, pkg);
+    }
+    CallingIdentity clearCallingIdentity() { return new CallingIdentity(); }
+    void restoreCallingIdentity(CallingIdentity token) {}
+    boolean isCallingIdentityDownloadProvider() { throw new AssertionError(); }
+    boolean isCallingIdentityExternalStorageProvider() { throw new AssertionError(); }
+    boolean isCallingIdentityMtp() { throw new AssertionError(); }
+    boolean isCallingIdentityAllowedInstallerAccess() { throw new AssertionError(); }
+
+    // EXTRACT
+
+    void check(boolean actual, boolean expected, String where) {
+        if (actual != expected) throw new AssertionError(where);
+        checks++;
+    }
+    void paths(boolean expected) {
+        check(getExternalStorageMountMode(getCallingUidOrSelf(), APP)
+                == StorageManager.MOUNT_MODE_EXTERNAL_INSTALLER, expected, "installer mode");
+        for (String path : List.of("Android/obb", "Android/obb/test.different/main.obb",
+                "Android/OBB/test.different")) {
+            check(isCallingIdentityAllowedAccessToDataOrObbPath(path), expected, path);
+        }
+        check(isCallingIdentityAllowedAccessToDataOrObbPath("Android/data/test.different/cache"), false, "data");
+        check(isCallingIdentityAllowedAccessToDataOrObbPath("Android/data/test.store/cache"), true, "own");
+        check(isCallingIdentityAllowedAccessToDataOrObbPath("Android/obb/test.store/main.obb"), true, "own");
+    }
+    void run() {
+        for (boolean request : List.of(false, true)) {
+            for (boolean query : List.of(false, true)) {
+                Set<String> declarations = new HashSet<>(Set.of("android.permission.INSTALL_PACKAGES"));
+                if (request) declarations.add("android.permission.REQUEST_INSTALL_PACKAGES");
+                if (query) declarations.add(Manifest.permission.QUERY_ALL_PACKAGES);
+                check(requestsQueryAllPackages(new AndroidPackage(declarations)), query, "query");
+            }
+        }
+        for (boolean graph : List.of(false, true)) {
+            donor = graph;
+            for (boolean flag : List.of(false, true)) {
+                obb = flag;
+                shared = false;
+                allowed = null;
+                paths(false);
+                allowed = APP;
+                paths(!donor || obb);
+                allowed = null;
+                paths(false);
+                allowed = OTHER;
+                paths(false);
+                shared = true;
+                paths(!donor || obb);
+            }
+        }
+        System.out.println("PASS " + checks + " host assertions, no installer or device exercised");
+    }
+    public static void main(String[] args) { new Replay().run(); }
+}
