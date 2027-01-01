@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.gmscompat;
+
+import android.app.compat.gms.GmsCompat;
+import android.os.Build;
+import android.os.Parcel;
+import static org.junit.Assert.*;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.LooperMode;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+@LooperMode(LooperMode.Mode.PAUSED)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+public class TransportTest {
+    private final long word = Exercise.WORD;
+    private final Caps data = Caps.decode(word);
+
+    @Before @After public void reset() {
+        assertEquals(36, Build.VERSION.SDK_INT);
+        GmsCompat.enabled = false;
+        GmsCompat.instance = null;
+        GmsCompat.grants = GmsCompat.calls = GmsCompat.contextCalls = 0;
+    }
+
+    private static byte[] encode(GmsCompatConfig original) {
+        Parcel p = Parcel.obtain();
+        try {
+            original.writeToParcel(p, 0);
+            assertFalse(p.hasFileDescriptors());
+            assertEquals(p.dataSize(), p.dataPosition());
+            assertTrue(p.dataSize() > 0);
+            return p.marshall();
+        } finally {
+            p.recycle();
+        }
+    }
+
+    private static GmsCompatConfig decode(byte[] bytes, boolean enabled) {
+        GmsCompat.enabled = enabled;
+        Parcel p = Parcel.obtain();
+        try {
+            p.unmarshall(bytes, 0, bytes.length);
+            p.setDataPosition(0);
+            int before = GmsCompat.contextCalls;
+            GmsCompatConfig result = GmsCompatConfig.CREATOR.createFromParcel(p);
+            assertEquals(0, p.dataAvail());
+            assertEquals(before + (enabled ? 1 : 0), GmsCompat.contextCalls);
+            return result;
+        } finally {
+            p.recycle();
+        }
+    }
+
+    @Test public void enabledCopiesKeepGuards() {
+        var input = Projection.fromWord(word);
+        Exercise.verify(data, input);
+        var bytes = encode(input);
+        input.flags.clear();
+        input.gservicesFlags.clear();
+        input.forceDefaultFlagsMap.clear();
+        input.forceComponentEnabledSettingsMap.clear();
+        for (int i = 0; i < 2; i++) {
+            var copy = decode(bytes, true);
+            Exercise.verify(data, copy);
+            GmsCompat.instance = copy;
+            for (int grants : new int[]{0, 1, 3, 2, 0}) Exercise.exercise(data, copy, grants);
+            bytes = encode(copy);
+            copy.spoofSelfPermissionChecks.add("example.invalid");
+            copy.flags.clear();
+        }
+    }
+
+    @Test public void disabledReadIsDataOnly() {
+        var initial = Projection.fromWord(word);
+        initial.spoofSelfPermissionChecks.add("example.cache_only");
+        var disabled = decode(encode(initial), false);
+        Exercise.compare(data, disabled);
+        assertNull(disabled.spoofSelfPermissionChecks);
+        assertEquals(0, GmsCompat.contextCalls);
+        // This is the transport hazard. Never use the disabled copy as an active policy.
+        assertThrows(NullPointerException.class,
+                () -> disabled.shouldSpoofSelfPermissionCheck("example.cache_only"));
+        var reloaded = decode(encode(disabled), true);
+        Exercise.verify(data, reloaded);
+        assertFalse(reloaded.shouldSpoofSelfPermissionCheck("example.cache_only"));
+    }
+
+    @Test public void derivedCacheUsesOnlyCurrentConsumer() {
+        var input = Projection.fromWord(word);
+        var list = new java.util.ArrayList<String>();
+        list.add("example.selected");
+        input.spoofSelfPermissionChecksMap.put("example.consumer", list);
+        input.spoofSelfPermissionChecksMap.put("example.other",
+                new java.util.ArrayList<>(java.util.List.of("example.unrelated")));
+        var bytes = encode(input);
+        list.clear();
+        var copy = decode(bytes, true);
+        assertTrue(copy.shouldSpoofSelfPermissionCheck("example.selected"));
+        assertFalse(copy.shouldSpoofSelfPermissionCheck("example.unrelated"));
+        assertEquals(1, copy.spoofSelfPermissionChecks.size());
+        copy.spoofSelfPermissionChecksMap.get("example.consumer").clear();
+        assertTrue(copy.shouldSpoofSelfPermissionCheck("example.selected"));
+        assertTrue(decode(encode(copy), true).spoofSelfPermissionChecks.isEmpty());
+        assertNull(decode(bytes, false).spoofSelfPermissionChecks);
+        assertEquals(0, GmsCompat.calls);
+    }
+}

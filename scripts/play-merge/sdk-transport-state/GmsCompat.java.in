@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+package android.app.compat.gms;
+
+import android.annotation.NonNull;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.pm.IPackageManager;
+import android.content.pm.PackageManager;
+import android.os.RemoteException;
+import com.android.internal.gmscompat.GmsCompatConfig;
+
+/** Host controls. No real app context or package manager. */
+public final class GmsCompat {
+    public static GmsCompatConfig instance;
+    public static boolean enabled;
+    public static int grants;
+    public static int calls;
+    public static int contextCalls;
+
+    public static boolean isEnabled() { return enabled; }
+    public static Context appContext() {
+        if (!enabled) throw new AssertionError("context queried while disabled");
+        contextCalls++;
+        return new ContextWrapper(null) {
+            @Override public String getPackageName() { return "example.consumer"; }
+            @Override public int checkSelfPermission(String permission) {
+                int bit = switch (permission) {
+                    case "android.permission.ACCESS_COARSE_LOCATION" -> 1;
+                    case "android.permission.READ_CONTACTS" -> 2;
+                    default -> throw new AssertionError("unexpected permission");
+                };
+                calls++;
+                return (grants & bit) == 0 ? PackageManager.PERMISSION_DENIED
+                        : PackageManager.PERMISSION_GRANTED;
+            }
+        };
+    }
+    private static class GmsHooks { static GmsCompatConfig config() { return instance; } }
+    private static class ActivityThread {
+        static IPackageManager getPackageManager() { throw new AssertionError("unexpected spoof"); }
+    }
+    // INSERT_HAS_PERMISSION
+}

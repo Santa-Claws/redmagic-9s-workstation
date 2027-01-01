@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+package trial;
+
+import static org.junit.Assert.*;
+import android.os.Build;
+import android.os.Parcel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+@LooperMode(LooperMode.Mode.PAUSED)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+public class LabTest {
+    @Test public void isolated() throws Exception {
+        assertEquals(36, Build.VERSION.SDK_INT);
+        assertEquals("/tmp", System.getenv("HOME"));
+        for (String path : new String[]{"/home", "/sys", "/dev/bus/usb", "/root", "/run/user"}) {
+            Path p = Path.of(path);
+            if (Files.exists(p)) {
+                try (var list = Files.list(p)) { assertEquals(0, list.count()); }
+            }
+        }
+        try (var devices = Files.lines(Path.of("/proc/net/dev"))) {
+            assertTrue(devices.skip(2).allMatch(line -> line.trim().startsWith("lo:")));
+        }
+        Parcel p = Parcel.obtain();
+        try {
+            p.writeString("Owner");
+            p.setDataPosition(0);
+            assertEquals("Owner", p.readString());
+            assertEquals(0, p.dataAvail());
+        } finally {
+            p.recycle();
+        }
+    }
+}
