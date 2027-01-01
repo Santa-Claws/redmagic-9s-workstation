@@ -1,0 +1,151 @@
+    // Service doubles for the extracted single-package, non-staged paths only.
+    static class Flags { static boolean sdkDependencyInstaller() { return false; } }
+    final Server params = this, mDependencyInstallerEnabled = this;
+    final boolean isAutoInstallDependenciesEnabled = false;
+    void set(boolean value) { throw new AssertionError(); }
+
+    record Signature(byte[] toByteArray) {}
+    record SigningDetails(Signature[] getSignatures, Signature[] getPastSigningCertificates) {}
+    /* MATCH */
+    static final Signature OLD = new Signature(new byte[]{1}), NOW = new Signature(new byte[]{2});
+    static final Signature[] CHAIN = {OLD, NOW};
+    SigningDetails signer = new SigningDetails(new Signature[]{NOW}, CHAIN);
+
+    // Fictional publisher only. The reserved name is a denial selector, never a credential.
+    static final String SOURCE = "test.publisher";
+    String name = SOURCE;
+    String[] members = {SOURCE};
+    String allowedPackage = SOURCE;
+    boolean passesVerification = true;
+    boolean approved = true, explicitRequest = true, restricted, privileged, shared;
+    boolean verifiedFiles = true, ownerOnly = true, plainSession = true;
+    Object generation = new Object();
+    final Object atPrompt = generation;
+    PackageInstallerSession current = session;
+    int uid = 10101;
+    boolean eligible() throws Exception {
+        return current == session && mSessions.get(ID) == session && generation == atPrompt
+            && ownerOnly && uid == 10101 && SOURCE.equals(name) && !shared
+            && Arrays.equals(members, new String[]{SOURCE}) && !privileged
+            && explicitRequest && approved && !restricted && verifiedFiles
+            && matches(signer, List.of(digest(OLD.toByteArray()), digest(NOW.toByteArray())))
+            && plainSession && session.isSealed() && session.isCommitted()
+            && !session.hasParentSessionId() && !session.isPreapprovalRequested();
+    }
+
+    // Monotone one-shot veto. Stages are host events, not a replacement installer.
+    enum Phase { RESPONSE, RESUME, DISPATCH, FINISHED }
+    Phase next = Phase.RESPONSE;
+    boolean consume(Phase stage) throws Exception {
+        var expected = next;
+        next = Phase.FINISHED;
+        if (stage != expected || stage == Phase.FINISHED || !eligible()) return false;
+        next = Phase.values()[stage.ordinal() + 1];
+        return true;
+    }
+
+    static class StorageManager {
+        static final int MOUNT_MODE_EXTERNAL_INSTALLER = 1, MOUNT_MODE_EXTERNAL_DEFAULT = 0;
+    }
+    final Server mIPackageManager = this, mIAppOpsService = this;
+    static final int INSTALL_PACKAGES = 1, OP_REQUEST_INSTALL_PACKAGES = 2;
+    static final int MODE_ALLOWED = 0, PERMISSION_GRANTED = 0;
+    int checkUidPermission(int permission, int uid) { return privileged ? 0 : -1; }
+    int checkOperation(int op, int uid, String pkg) { return approved && allowedPackage.equals(pkg) ? 0 : -1; }
+    boolean containsReserved(String[] names) {
+        for (String n : names) if (n == null || SOURCE.equals(n)) return true;
+        return false;
+    }
+    int stock(String[] packagesForUid) { /* ORIGINAL */ }
+    int restricted(String[] packagesForUid) { /* LIMITED */ }
+
+    enum Change {
+        NONE, REVOKE, REAPPROVE, REPLACE, REQUEST_REMOVED, DIFFERENT_UID, DIFFERENT_PACKAGE,
+        HIDDEN_SHARED, NEW_MEMBER, SYSTEM, WRONG_CURRENT, MULTIPLE_SIGNERS, HISTORY, NO_SIGNER,
+        FILES, USER, POLICY, PREAPPROVAL, UNCOMMITTED, PARENT, STAGED_OR_SPECIAL, SESSION_REUSED;
+        void apply(Server s) {
+            switch (this) {
+                case NONE -> {}
+                case REVOKE -> s.approved = false;
+                case REAPPROVE -> { s.approved = false; s.generation = new Object(); s.approved = true; }
+                case REPLACE -> s.generation = new Object();
+                case REQUEST_REMOVED -> s.explicitRequest = false;
+                case DIFFERENT_UID -> s.uid++;
+                case DIFFERENT_PACKAGE -> s.name = "test.other";
+                case HIDDEN_SHARED -> s.shared = true;
+                case NEW_MEMBER -> s.members = new String[]{"test.other", SOURCE};
+                case SYSTEM -> s.privileged = true;
+                case WRONG_CURRENT -> s.signer = new SigningDetails(new Signature[]{OLD}, CHAIN);
+                case MULTIPLE_SIGNERS -> s.signer = new SigningDetails(CHAIN, CHAIN);
+                case HISTORY -> s.signer = new SigningDetails(new Signature[]{NOW}, new Signature[]{NOW, OLD});
+                case NO_SIGNER -> s.signer = null;
+                case FILES -> s.verifiedFiles = false;
+                case USER -> s.ownerOnly = false;
+                case POLICY -> s.restricted = true;
+                case PREAPPROVAL -> s.session.preapproval = true;
+                case UNCOMMITTED -> s.session.committed = false;
+                case PARENT -> s.session.parent = s.new PackageInstallerSession();
+                case STAGED_OR_SPECIAL -> s.plainSession = false;
+                case SESSION_REUSED -> s.current = s.new PackageInstallerSession();
+            }
+        }
+    }
+    static void check(boolean value) { if (!value) throw new AssertionError(); }
+    void run(Change change, int when, boolean guard, boolean accept) throws Exception {
+        systemResponder = true;
+        if (when == 0) change.apply(this);
+        // Leave Android's own responder enforcement and decision unchanged.
+        if (!accept) next = Phase.FINISHED;
+        if (!accept || !guard || consume(Phase.RESPONSE)) {
+            setPermissionsResult(ID, accept);
+        }
+        if (when == 1) change.apply(this);
+        if (events.contains("resume") && (!guard || consume(Phase.RESUME))
+                && session.acceptedBranch() == 1) {
+            if (when == 2) change.apply(this);
+            if (!passesVerification || !guard || consume(Phase.DISPATCH))
+                session.verified(passesVerification ? 1 : -1);
+        }
+        check(events.contains("dispatch") == (accept && passesVerification && (!guard || change == Change.NONE)));
+        if (guard) check(!consume(Phase.RESPONSE));
+        if (!accept) check(events.contains("aborted") && !session.mPermissionsManuallyAccepted);
+    }
+    public static void main(String[] args) throws Exception {
+        new Server().negativeControls();
+        new Server().childRefusal();
+        int paths = 0;
+        for (int at = 0; at < 3; at++) {
+            new Server().run(Change.REVOKE, at, false, true);
+            new Server().run(Change.NONE, at, true, false);
+            for (var change : Change.values()) {
+                new Server().run(change, at, true, true);
+                paths++;
+            }
+        }
+        var s = new Server();
+        s.passesVerification = false;
+        s.run(Change.NONE, 2, true, true);
+        check(s.events.contains("failed"));
+        s = new Server();
+        check(!s.consume(Phase.RESUME) && !s.consume(Phase.RESPONSE));
+        s = new Server();
+        check(s.consume(Phase.RESPONSE) && !s.consume(Phase.RESPONSE) && !s.consume(Phase.RESUME));
+        for (var change : Change.values()) {
+            s = new Server();
+            change.apply(s);
+            check(s.stock(s.members) == (s.privileged || s.approved ? 1 : 0));
+            check(s.restricted(s.members) == (s.privileged ? 1 : 0));
+        }
+        s = new Server();
+        s.allowedPackage = "test.other";
+        String[] other = {s.allowedPackage};
+        check(s.stock(other) == 1 && s.restricted(other) == 1);
+        for (var both : List.of(new String[]{SOURCE, s.allowedPackage},
+                new String[]{s.allowedPackage, SOURCE})) {
+            check(s.stock(both) == 1 && s.restricted(both) == 0);
+        }
+        s.approved = false;
+        check(s.stock(other) == 0 && s.restricted(other) == 0);
+        System.out.println(paths + " guarded traces, 3 stock stale responses, 3 refusals, "
+                + Change.values().length + " storage pairs, sequence and responder controls passed");
+    }
